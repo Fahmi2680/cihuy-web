@@ -1,0 +1,376 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-K-13 — Pending Transaction Recovery | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div id="drawer-backdrop" onclick="toggleDrawer(false)" class="hidden fixed inset-0 bg-on-surface/40 z-40 lg:hidden"></div>
+
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Desktop Sidebar / Collapsible Tablet & Mobile Drawer -->
+    <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-50 w-[260px] bg-surface-container-lowest border-r border-outline-variant flex flex-col justify-between transform -translate-x-full lg:translate-x-0 lg:static lg:min-h-[1024px] transition-transform duration-surface-enter" data-stitch-vh="lg:min-h-[1024px]===lg:min-h-screen">
+      <div class="flex flex-col gap-gutter-lg p-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm px-gutter-xs py-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCDM31Q8CyMgjAjzdB6NIqdHvAabcvGpzuDfd3hGbPgrA33ySwn6UKCkvOsjVbD0moQya9HDG7GRP_VThM_JW9ZKjEvHgk6TQWqRnMRqpmxO_M8jmfy79QznZ6coYJb4i3jihf1UXePKwRf4cTSiKrG27srmyeP7dZMLXDcHPryUfGLZvxXBCnrTJfPAJSvJKwmtS7X0S_5iJVQ4Xmi3Os5-wJgeqtcQj8cILLftj6_ZTsuwo79SeYu23WZ" alt="Logo Dimsum Mentai Cihuy" class="w-10 h-10 object-contain rounded border border-outline-variant bg-surface-container-lowest p-0.5 shrink-0">
+            <div class="flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">Dimsum Cihuy</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Cabang Plaju</span>
+            </div>
+          </div>
+          <button type="button" onclick="toggleDrawer(false)" aria-label="Tutup menu" class="lg:hidden p-gutter-xs text-on-surface-variant hover:text-on-surface rounded min-w-[44px] min-h-[44px] inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <nav aria-label="Navigasi Kasir" class="flex flex-col gap-gutter-xs">
+          <a href="../scr-k-02-dashboard-kasir-shift-aktif/DashboardKasirShiftAktif.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <a href="../scr-k-06-katalog-pos-keranjang-terisi/KatalogPosKeranjangTerisi.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded bg-primary-container text-on-primary-container font-label text-label-lg">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">point_of_sale</span>
+            <span data-design-text-token="label-lg">Catat Penjualan</span>
+          </a>
+          <a href="#terima-stok" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory_2</span>
+            <span data-design-text-token="label-lg">Terima Kiriman Stok</span>
+          </a>
+          <a href="#riwayat" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span>
+            <span data-design-text-token="label-lg">Riwayat Transaksi</span>
+          </a>
+          <a href="#tutup-shift" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">lock_clock</span>
+            <span data-design-text-token="label-lg">Tutup Shift</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-outline-variant flex flex-col gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm px-gutter-xs">
+          <div class="w-9 h-9 rounded-full bg-surface-container-low border border-outline-variant flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">person</span>
+          </div>
+          <div class="flex flex-col min-w-0">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Rina Sari</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Kasir Pagi • kasir.pagi</span>
+          </div>
+        </div>
+        <a href="../scr-k-01-login/Login.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded border border-outline-variant text-on-surface hover:bg-error-container hover:text-on-error-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Keluar</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Sticky Top Contextual Header -->
+      <header class="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant px-gutter-md lg:px-gutter-xl min-h-[64px] flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <button type="button" onclick="toggleDrawer(true)" aria-label="Buka menu navigasi" class="lg:hidden inline-flex items-center justify-center w-[44px] h-[44px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+          </button>
+          <div class="flex flex-col min-w-0">
+            <h1 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Pemulihan Transaksi</h1>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Verifikasi status transaksi tertunda di server</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-gutter-sm shrink-0">
+          <span class="hidden sm:inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-surface-container-low border border-outline-variant text-on-surface-variant">
+            <span class="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">storefront</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Cabang Plaju</span>
+          </span>
+        </div>
+      </header>
+
+      <!-- Main Recovery Content -->
+      <main class="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-3xl w-full mx-auto">
+
+        <!-- Design Demo State Switcher -->
+        <div class="bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs flex flex-wrap items-center gap-gutter-xs">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Status:</span>
+          <button type="button" onclick="setRecoveryState(&#39;unknown&#39;)" data-k13-btn="unknown" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">
+            <span data-design-text-token="label-md">D. Belum Pasti</span>
+          </button>
+          <button type="button" onclick="setRecoveryState(&#39;checking&#39;)" data-k13-btn="checking" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">
+            <span data-design-text-token="label-md">A. Memeriksa</span>
+          </button>
+          <button type="button" onclick="setRecoveryState(&#39;recorded&#39;)" data-k13-btn="recorded" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">
+            <span data-design-text-token="label-md">B. Berhasil Tercatat</span>
+          </button>
+          <button type="button" onclick="setRecoveryState(&#39;rejected&#39;)" data-k13-btn="rejected" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">
+            <span data-design-text-token="label-md">C. Ditolak Definitif</span>
+          </button>
+          <button type="button" onclick="setRecoveryState(&#39;offline&#39;)" data-k13-btn="offline" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">
+            <span data-design-text-token="label-md">E. Koneksi Putus</span>
+          </button>
+          <button type="button" onclick="setRecoveryState(&#39;storage-fail&#39;)" data-k13-btn="storage-fail" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">
+            <span data-design-text-token="label-md">F. Jurnal Lokal Gagal</span>
+          </button>
+        </div>
+
+        <!-- Status Alert Card -->
+        <section id="k13-status-card" role="status" class="p-gutter-lg rounded-md bg-warning-container border border-warning/30 text-on-warning-container flex items-start gap-gutter-md">
+          <span id="k13-status-icon" class="material-symbols-outlined text-[28px] text-warning shrink-0 mt-0.5" aria-hidden="true">help</span>
+          <div class="flex flex-col gap-gutter-xs">
+            <span id="k13-status-badge" class="self-start px-gutter-sm py-0.5 rounded-full bg-surface-container-lowest/80 font-label text-label-sm">Belum Dapat Dipastikan</span>
+            <h2 id="k13-status-title" data-design-text-token="title-lg" class="font-title text-title-lg">Status: Hasil Transaksi Belum Dapat Dipastikan</h2>
+            <p id="k13-status-desc" data-design-text-token="body-md" class="font-body text-body-md">
+              Koneksi terputus saat mengirim transaksi. Penjualan ini <strong>mungkin sudah tercatat di server</strong>. Jangan membuat transaksi baru untuk pesanan yang sama sebelum status dipastikan.
+            </p>
+          </div>
+        </section>
+
+        <!-- Original Transaction Snapshot Card -->
+        <section class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-sm">
+            <h3 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Identitas Transaksi Asli</h3>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md px-gutter-sm py-0.5 rounded bg-surface-container-low border border-outline-variant text-on-surface">TRX-20261211-013</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Total Nominal Asli</span>
+              <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tabular-nums">Rp48.000</span>
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Metode Pembayaran</span>
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Tunai (Uang Diterima Rp50.000)</span>
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Waktu Transaksi Asli</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface tabular-nums">11 Des 2026 • 11.52 WIB</span>
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Referensi Shift</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Shift Pagi (08.00–14.00) • Rina Sari</span>
+            </div>
+          </div>
+
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant bg-surface-container-low p-gutter-sm px-gutter-md rounded border border-outline-variant">
+            Catatan: Data pemulihan tetap valid dan dapat diperiksa meskipun shift asli telah ditutup.
+          </p>
+        </section>
+
+        <!-- Recovery Actions -->
+        <div id="k13-actions" class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-gutter-md">
+          <a href="../scr-k-02-dashboard-kasir-shift-aktif/DashboardKasirShiftAktif.html" class="min-h-[44px] px-gutter-lg py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low text-on-surface font-label text-label-lg inline-flex items-center justify-center">
+            <span data-design-text-token="label-lg">Kembali ke Dashboard</span>
+          </a>
+          <button id="k13-primary-btn" type="button" onclick="setRecoveryState(&#39;checking&#39;)" class="min-h-[48px] px-gutter-xl py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">sync</span>
+            <span data-design-text-token="label-lg">Periksa Status Transaksi</span>
+          </button>
+        </div>
+
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-outline text-center">SCR-K-13 • Cabang Plaju</span>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function setRecoveryState(state) {
+      document.querySelectorAll('[data-k13-btn]').forEach(function(b) {
+        b.className = b.getAttribute('data-k13-btn') === state
+          ? 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary'
+          : 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low';
+      });
+
+      var card = document.getElementById('k13-status-card');
+      var icon = document.getElementById('k13-status-icon');
+      var badge = document.getElementById('k13-status-badge');
+      var title = document.getElementById('k13-status-title');
+      var desc = document.getElementById('k13-status-desc');
+      var btn = document.getElementById('k13-primary-btn');
+
+      if (state === 'checking') {
+        card.className = 'p-gutter-lg rounded-md bg-info-container border border-info/30 text-on-info-container flex items-start gap-gutter-md';
+        icon.className = 'material-symbols-outlined text-[28px] text-info animate-spin shrink-0 mt-0.5';
+        icon.textContent = 'progress_activity';
+        badge.textContent = 'Memeriksa Server';
+        title.textContent = 'Sedang Memeriksa Status Transaksi...';
+        desc.innerHTML = 'Menghubungi server untuk memastikan apakah <strong>TRX-20261211-013</strong> sudah tercatat.';
+        btn.disabled = true;
+        btn.className = 'min-h-[48px] px-gutter-xl py-gutter-sm rounded bg-surface-container text-on-surface-variant font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs cursor-not-allowed';
+        btn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin" aria-hidden="true">progress_activity</span><span data-design-text-token="label-lg">Memeriksa...</span>';
+      } else if (state === 'recorded') {
+        card.className = 'p-gutter-lg rounded-md bg-success-container border border-success/30 text-on-success-container flex items-start gap-gutter-md';
+        icon.className = 'material-symbols-outlined text-[28px] text-success shrink-0 mt-0.5';
+        icon.textContent = 'check_circle';
+        badge.textContent = 'Tercatat di Server';
+        title.textContent = 'Transaksi Berhasil Tercatat';
+        desc.innerHTML = 'Server mengonfirmasi transaksi <strong>TRX-20261211-013</strong> telah berhasil disimpan dan stok telah diperbarui.';
+        btn.disabled = false;
+        btn.onclick = function() { window.location.href = '../scr-k-14-struk-transaksi/StrukTransaksi.html'; };
+        btn.className = 'min-h-[48px] px-gutter-xl py-gutter-sm rounded bg-success text-on-success font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs';
+        btn.innerHTML = '<span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span><span data-design-text-token="label-lg">Lihat Struk Transaksi</span>';
+      } else if (state === 'rejected') {
+        card.className = 'p-gutter-lg rounded-md bg-error-container border border-error/30 text-on-error-container flex items-start gap-gutter-md';
+        icon.className = 'material-symbols-outlined text-[28px] text-error shrink-0 mt-0.5';
+        icon.textContent = 'cancel';
+        badge.textContent = 'Ditolak Definitif';
+        title.textContent = 'Transaksi Ditolak dan Terverifikasi';
+        desc.innerHTML = 'Server memastikan transaksi <strong>TRX-20261211-013</strong> tidak tercatat (mis. stok tidak mencukupi). Stok tidak berubah.';
+        btn.disabled = false;
+        btn.onclick = function() { window.location.href = '../scr-k-06-katalog-pos-keranjang-terisi/KatalogPosKeranjangTerisi.html'; };
+        btn.className = 'min-h-[48px] px-gutter-xl py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs';
+        btn.innerHTML = '<span class="material-symbols-outlined text-[20px]" aria-hidden="true">shopping_cart</span><span data-design-text-token="label-lg">Kembali ke Katalog POS</span>';
+      } else if (state === 'offline') {
+        card.className = 'p-gutter-lg rounded-md bg-error-container border border-error/30 text-on-error-container flex items-start gap-gutter-md';
+        icon.className = 'material-symbols-outlined text-[28px] text-error shrink-0 mt-0.5';
+        icon.textContent = 'wifi_off';
+        badge.textContent = 'Koneksi Tidak Tersedia';
+        title.textContent = 'Koneksi Server Tidak Tersedia';
+        desc.innerHTML = 'Tidak dapat memeriksa status <strong>TRX-20261211-013</strong>. Data jurnal tetap disimpan aman; periksa jaringan lalu periksa status kembali.';
+        btn.disabled = false;
+        btn.onclick = function() { setRecoveryState('checking'); };
+        btn.className = 'min-h-[48px] px-gutter-xl py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs';
+        btn.innerHTML = '<span class="material-symbols-outlined text-[20px]" aria-hidden="true">sync</span><span data-design-text-token="label-lg">Periksa Status Transaksi</span>';
+      } else if (state === 'storage-fail') {
+        card.className = 'p-gutter-lg rounded-md bg-error-container border border-error/30 text-on-error-container flex items-start gap-gutter-md';
+        icon.className = 'material-symbols-outlined text-[28px] text-error shrink-0 mt-0.5';
+        icon.textContent = 'sd_card_alert';
+        badge.textContent = 'Gagal Simpan Jurnal Lokal';
+        title.textContent = 'Gagal Menyimpan Jurnal Pemulihan Sebelum Pengiriman';
+        desc.innerHTML = 'Transaksi <strong>tidak dikirim ke server</strong> karena penyimpanan lokal gagal. Keranjang Anda tetap dipertahankan agar tidak terjadi transaksi ganda.';
+        btn.disabled = false;
+        btn.onclick = function() { window.location.href = '../scr-k-06-katalog-pos-keranjang-terisi/KatalogPosKeranjangTerisi.html'; };
+        btn.className = 'min-h-[48px] px-gutter-xl py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs';
+        btn.innerHTML = '<span class="material-symbols-outlined text-[20px]" aria-hidden="true">shopping_cart</span><span data-design-text-token="label-lg">Kembali ke Keranjang Tersimpan</span>';
+      } else {
+        card.className = 'p-gutter-lg rounded-md bg-warning-container border border-warning/30 text-on-warning-container flex items-start gap-gutter-md';
+        icon.className = 'material-symbols-outlined text-[28px] text-warning shrink-0 mt-0.5';
+        icon.textContent = 'help';
+        badge.textContent = 'Belum Dapat Dipastikan';
+        title.textContent = 'Status: Hasil Transaksi Belum Dapat Dipastikan';
+        desc.innerHTML = 'Koneksi terputus saat mengirim transaksi. Penjualan ini <strong>mungkin sudah tercatat di server</strong>. Jangan membuat transaksi baru untuk pesanan yang sama sebelum status dipastikan.';
+        btn.disabled = false;
+        btn.onclick = function() { setRecoveryState('checking'); };
+        btn.className = 'min-h-[48px] px-gutter-xl py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs';
+        btn.innerHTML = '<span class="material-symbols-outlined text-[20px]" aria-hidden="true">sync</span><span data-design-text-token="label-lg">Periksa Status Transaksi</span>';
+      }
+    }
+
+    function toggleDrawer(open) {
+      var sidebar = document.getElementById('app-sidebar');
+      var backdrop = document.getElementById('drawer-backdrop');
+      if (open) {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+    }
+  </script>
+
+
+</body></html>

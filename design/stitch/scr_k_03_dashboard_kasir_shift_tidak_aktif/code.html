@@ -1,0 +1,520 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-K-03 — Dashboard Kasir (Shift Tidak Aktif) | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <!-- Mobile & Tablet Drawer Backdrop -->
+  <div id="drawer-backdrop" onclick="toggleDrawer(false)" class="hidden fixed inset-0 bg-on-surface/40 z-40 lg:hidden"></div>
+
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Desktop Sidebar / Collapsible Tablet & Mobile Drawer -->
+    <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-50 w-[260px] bg-surface-container-lowest border-r border-outline-variant flex flex-col justify-between transform -translate-x-full lg:translate-x-0 lg:static lg:min-h-[1024px] transition-transform duration-surface-enter" data-stitch-vh="lg:min-h-[1024px]===lg:min-h-screen">
+      <div class="flex flex-col gap-gutter-lg p-gutter-md">
+        <!-- Brand Header -->
+        <div class="flex items-center justify-between gap-gutter-sm px-gutter-xs py-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCDM31Q8CyMgjAjzdB6NIqdHvAabcvGpzuDfd3hGbPgrA33ySwn6UKCkvOsjVbD0moQya9HDG7GRP_VThM_JW9ZKjEvHgk6TQWqRnMRqpmxO_M8jmfy79QznZ6coYJb4i3jihf1UXePKwRf4cTSiKrG27srmyeP7dZMLXDcHPryUfGLZvxXBCnrTJfPAJSvJKwmtS7X0S_5iJVQ4Xmi3Os5-wJgeqtcQj8cILLftj6_ZTsuwo79SeYu23WZ" alt="Logo Dimsum Mentai Cihuy" class="w-10 h-10 object-contain rounded border border-outline-variant bg-surface-container-lowest p-0.5 shrink-0">
+            <div class="flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">Dimsum Cihuy</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Cabang Plaju</span>
+            </div>
+          </div>
+          <button type="button" onclick="toggleDrawer(false)" aria-label="Tutup menu" class="lg:hidden p-gutter-xs text-on-surface-variant hover:text-on-surface rounded">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <!-- Navigation Links -->
+        <nav aria-label="Navigasi Kasir" class="flex flex-col gap-gutter-xs">
+          <a href="#dashboard" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded bg-primary-container text-on-primary-container font-label text-label-lg">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <a href="#buka-shift" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">play_circle</span>
+            <span data-design-text-token="label-lg">Buka Shift</span>
+          </a>
+          <a href="#riwayat" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span>
+            <span data-design-text-token="label-lg">Riwayat Shift &amp; Transaksi</span>
+          </a>
+        </nav>
+      </div>
+
+      <!-- Cashier Identity & Logout -->
+      <div class="p-gutter-md border-t border-outline-variant flex flex-col gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm px-gutter-xs">
+          <div class="w-9 h-9 rounded-full bg-surface-container-low border border-outline-variant flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">person</span>
+          </div>
+          <div class="flex flex-col min-w-0">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Rina Sari</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Kasir Pagi • kasir.pagi</span>
+          </div>
+        </div>
+        <a href="../scr-k-01-login/Login.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded border border-outline-variant text-on-surface hover:bg-error-container hover:text-on-error-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Keluar</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="flex-1 flex flex-col min-w-0 pb-24 lg:pb-0">
+
+      <!-- Sticky Top Contextual Header -->
+      <header class="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant px-gutter-md lg:px-gutter-xl min-h-[64px] flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <button type="button" onclick="toggleDrawer(true)" aria-label="Buka menu navigasi" class="lg:hidden inline-flex items-center justify-center w-[40px] h-[40px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+          </button>
+          <div class="flex flex-col">
+            <h1 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Dashboard Kasir</h1>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant tabular-nums">Jumat, 11 Des 2026 • 08.05 WIB</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-gutter-sm shrink-0">
+          <span class="hidden sm:inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-surface-container-low border border-outline-variant text-on-surface-variant">
+            <span class="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">storefront</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Cabang Plaju</span>
+          </span>
+          <span data-component-id="badge-warning" data-component-type="badge" data-component-variant="warning" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-warning-container text-on-warning-container">
+            <span class="w-2 h-2 rounded-full bg-warning" aria-hidden="true"></span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Belum Ada Shift Aktif</span>
+          </span>
+        </div>
+      </header>
+
+      <!-- Page Content -->
+      <main class="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl pb-24 lg:pb-gutter-xl flex flex-col gap-gutter-lg max-w-6xl w-full mx-auto">
+
+        <!-- Greeting & Design Demo State Switcher -->
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs">
+            <h2 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface">Selamat Pagi, Rina Sari</h2>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">
+              Akun: <span class="font-medium text-on-surface">Kasir Pagi</span> • Jadwal Shift Pagi 08.00–14.00 WIB • <span class="text-outline">Data contoh</span>
+            </p>
+          </div>
+          <!-- Design Demonstration State Switcher (Not in Production App) -->
+          <div class="flex flex-wrap items-center gap-gutter-xs bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs self-start">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Status:</span>
+            <button type="button" onclick="setKasirInactiveState(&#39;normal&#39;)" data-k3-btn="normal" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">
+              <span data-design-text-token="label-md">Belum Ada Shift</span>
+            </button>
+            <button type="button" onclick="setKasirInactiveState(&#39;other-shift&#39;)" data-k3-btn="other-shift" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">
+              <span data-design-text-token="label-md">Shift User Lain</span>
+            </button>
+            <button type="button" onclick="setKasirInactiveState(&#39;loading&#39;)" data-k3-btn="loading" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">
+              <span data-design-text-token="label-md">Memuat</span>
+            </button>
+            <button type="button" onclick="setKasirInactiveState(&#39;empty&#39;)" data-k3-btn="empty" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">
+              <span data-design-text-token="label-md">Kosong</span>
+            </button>
+            <button type="button" onclick="setKasirInactiveState(&#39;server-error&#39;)" data-k3-btn="server-error" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">
+              <span data-design-text-token="label-md">Server Gangguan</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Server Unavailable Alert (Hidden by default) -->
+        <div id="k3-server-error" role="alert" class="hidden items-center justify-between gap-gutter-md p-gutter-md rounded-md bg-error-container text-on-error-container border border-outline-variant">
+          <div class="flex items-start gap-gutter-sm">
+            <span class="material-symbols-outlined text-[20px] shrink-0 mt-0.5" aria-hidden="true">cloud_off</span>
+            <div class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Koneksi ke server Cabang Plaju terputus</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm">Status shift dan stok sistem tidak dapat dimuat. Mode transaksi offline tidak tersedia; periksa koneksi Wi-Fi lalu muat ulang.</span>
+            </div>
+          </div>
+          <button type="button" onclick="setKasirInactiveState(&#39;normal&#39;)" class="shrink-0 min-h-[44px] px-gutter-md py-gutter-xs rounded bg-surface-container-lowest border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container-low">
+            <span data-design-text-token="label-md">Coba Lagi</span>
+          </button>
+        </div>
+
+        <!-- Operational Status Card + Stock Metric -->
+        <section class="grid grid-cols-1 lg:grid-cols-3 gap-gutter-md items-stretch">
+
+          <!-- State A: No Active Shift Card (2 cols) -->
+          <article id="k3-no-shift-card" data-component-id="card-action" data-component-type="card" data-component-variant="action" class="lg:col-span-2 bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md">
+            <div class="flex items-start gap-gutter-md">
+              <div class="w-12 h-12 rounded-md bg-warning-container text-on-warning-container flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">schedule</span>
+              </div>
+              <div class="flex flex-col gap-gutter-xs">
+                <div class="flex flex-wrap items-center gap-gutter-sm">
+                  <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Belum Ada Shift Aktif</h3>
+                  <span class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-warning-container text-on-warning-container font-label text-label-md">
+                    <span data-design-text-token="label-md">Wajib Buka Shift</span>
+                  </span>
+                </div>
+                <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant text-pretty">
+                  Shift harus dibuka terlebih dahulu sebelum Anda dapat mencatat transaksi penjualan atau menerima kiriman stok di Cabang Plaju. Pastikan stok fisik sesuai dengan stok sistem saat membuka shift.
+                </p>
+              </div>
+            </div>
+
+            <footer class="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-md border-t border-outline-variant">
+              <div class="flex items-center gap-gutter-sm text-on-surface-variant">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">info</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm">Maksimal 1 shift aktif pada satu waktu</span>
+              </div>
+              <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">play_arrow</span>
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Buka Shift</span>
+              </button>
+            </footer>
+          </article>
+
+          <!-- State C: Active Shift Owned by Another User (Hidden by default) -->
+          <article id="k3-other-shift-card" class="hidden lg:col-span-2 bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg shadow-sm flex-col justify-between gap-gutter-md">
+            <div class="flex items-start gap-gutter-md">
+              <div class="w-12 h-12 rounded-md bg-info-container text-on-info-container flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">lock_person</span>
+              </div>
+              <div class="flex flex-col gap-gutter-xs">
+                <div class="flex flex-wrap items-center gap-gutter-sm">
+                  <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Shift Aktif Dijalankan Operator Lain</h3>
+                  <span class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-info-container text-on-info-container font-label text-label-md">
+                    <span data-design-text-token="label-md">Shift Sore Aktif</span>
+                  </span>
+                </div>
+                <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant text-pretty">
+                  Cabang Plaju saat ini sedang menjalankan <span class="font-medium text-on-surface">Shift Sore (14.00–22.00)</span> oleh <span class="font-medium text-on-surface">Andi Pratama (Kasir Sore)</span> sejak pukul 14.02 WIB.
+                </p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">
+                  Anda tidak dapat membuka shift baru atau mengakses operasi POS hingga Andi Pratama menutup shift yang sedang berjalan.
+                </p>
+              </div>
+            </div>
+
+            <footer class="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-md border-t border-outline-variant">
+              <div class="flex items-center gap-gutter-sm text-on-surface-variant">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">block</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm">Buka Shift &amp; Catat Penjualan dinonaktifkan</span>
+              </div>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Menunggu shift ditutup</span>
+            </footer>
+          </article>
+
+          <!-- Current System Stock Card (1 col) -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md">
+            <header class="flex items-center justify-between gap-gutter-sm">
+              <h3 data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface-variant">Stok Sistem Saat Ini</h3>
+              <span class="material-symbols-outlined text-[22px] text-primary" aria-hidden="true">inventory_2</span>
+            </header>
+            <div class="flex flex-col gap-gutter-xs">
+              <p id="k3-stock-val" data-design-text-token="display-md" class="font-display text-display-md text-on-surface tabular-nums">85 buah</p>
+              <div id="k3-stock-skeleton" class="hidden h-9 w-32 rounded-sm bg-surface-container animate-pulse"></div>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">
+                Cabang Plaju • Diperbarui saat tutup shift terakhir
+              </p>
+            </div>
+            <div class="pt-gutter-sm border-t border-outline-variant flex items-center justify-between">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Status stok</span>
+              <span class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container font-label text-label-md">
+                <span data-design-text-token="label-md">Stok Aman</span>
+              </span>
+            </div>
+          </article>
+
+        </section>
+
+        <!-- Recent Personal Shift & Transaction History -->
+        <section id="riwayat" class="bg-surface-container-lowest border border-outline-variant rounded-md shadow-sm flex flex-col">
+          <header class="p-gutter-lg border-b border-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div class="flex flex-col gap-gutter-xs">
+              <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Riwayat Shift Pribadi Terbaru</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Catatan shift yang pernah Anda jalankan di Cabang Plaju</p>
+            </div>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-outline">SCR-K-03</span>
+          </header>
+
+          <!-- Normal Table State -->
+          <div id="k3-history-table" class="w-full overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-surface-container-low border-b border-outline-variant">
+                <tr>
+                  <th scope="col" class="px-gutter-lg py-gutter-sm text-on-surface-variant">
+                    <span data-design-text-token="label-md" class="font-label text-label-md">Tanggal &amp; Shift</span>
+                  </th>
+                  <th scope="col" class="px-gutter-lg py-gutter-sm text-on-surface-variant">
+                    <span data-design-text-token="label-md" class="font-label text-label-md">Jam Operasional</span>
+                  </th>
+                  <th scope="col" class="px-gutter-lg py-gutter-sm text-on-surface-variant text-right">
+                    <span data-design-text-token="label-md" class="font-label text-label-md">Transaksi</span>
+                  </th>
+                  <th scope="col" class="px-gutter-lg py-gutter-sm text-on-surface-variant text-right">
+                    <span data-design-text-token="label-md" class="font-label text-label-md">Total Penjualan</span>
+                  </th>
+                  <th scope="col" class="px-gutter-lg py-gutter-sm text-on-surface-variant">
+                    <span data-design-text-token="label-md" class="font-label text-label-md">Status</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-outline-variant">
+                <tr class="hover:bg-surface-container-low transition-colors duration-state-change">
+                  <td class="px-gutter-lg py-gutter-md">
+                    <div class="flex flex-col">
+                      <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Kamis, 10 Des 2026</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Shift Pagi</span>
+                    </div>
+                  </td>
+                  <td class="px-gutter-lg py-gutter-md">
+                    <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant tabular-nums">08.02 – 14.04 WIB</span>
+                  </td>
+                  <td class="px-gutter-lg py-gutter-md text-right">
+                    <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface tabular-nums">19 transaksi</span>
+                  </td>
+                  <td class="px-gutter-lg py-gutter-md text-right">
+                    <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface tabular-nums">Rp1.140.000</span>
+                  </td>
+                  <td class="px-gutter-lg py-gutter-md">
+                    <span class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container font-label text-label-md">
+                      <span data-design-text-token="label-md">Selesai</span>
+                    </span>
+                  </td>
+                </tr>
+                <tr class="hover:bg-surface-container-low transition-colors duration-state-change">
+                  <td class="px-gutter-lg py-gutter-md">
+                    <div class="flex flex-col">
+                      <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Rabu, 9 Des 2026</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Shift Pagi</span>
+                    </div>
+                  </td>
+                  <td class="px-gutter-lg py-gutter-md">
+                    <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant tabular-nums">08.00 – 14.01 WIB</span>
+                  </td>
+                  <td class="px-gutter-lg py-gutter-md text-right">
+                    <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface tabular-nums">16 transaksi</span>
+                  </td>
+                  <td class="px-gutter-lg py-gutter-md text-right">
+                    <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface tabular-nums">Rp960.000</span>
+                  </td>
+                  <td class="px-gutter-lg py-gutter-md">
+                    <span class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container font-label text-label-md">
+                      <span data-design-text-token="label-md">Selesai</span>
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Loading Skeleton State -->
+          <div id="k3-history-loading" class="hidden p-gutter-lg flex-col gap-gutter-md" aria-busy="true">
+            <div class="h-10 w-full rounded-sm bg-surface-container animate-pulse"></div>
+            <div class="h-10 w-full rounded-sm bg-surface-container-low animate-pulse"></div>
+          </div>
+
+          <!-- Empty State -->
+          <div id="k3-history-empty" class="hidden p-gutter-xl flex-col items-center justify-center text-center gap-gutter-sm">
+            <div class="w-12 h-12 rounded-full bg-surface-container-low flex items-center justify-center text-outline">
+              <span class="material-symbols-outlined text-[24px]" aria-hidden="true">history</span>
+            </div>
+            <h4 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Belum ada riwayat shift</h4>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant max-w-sm">
+              Riwayat shift dan transaksi pribadi Anda akan muncul di sini setelah Anda menyelesaikan shift pertama.
+            </p>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Sticky Primary Action Bar -->
+  <div id="k3-mobile-dock" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-container-lowest border-t border-outline-variant p-gutter-sm px-gutter-md flex items-center justify-between gap-gutter-md">
+    <div class="flex flex-col">
+      <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Stok: 85 buah</span>
+      <span id="k3-mobile-status" data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface">Shift belum dibuka</span>
+    </div>
+    <button id="k3-mobile-open-btn" type="button" class="inline-flex items-center justify-center gap-gutter-xs min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-lg">
+      <span class="material-symbols-outlined text-[20px]" aria-hidden="true">play_arrow</span>
+      <span data-design-text-token="label-lg">Buka Shift</span>
+    </button>
+  </div>
+
+  <script>
+    function toggleDrawer(open) {
+      const sidebar = document.getElementById('app-sidebar');
+      const backdrop = document.getElementById('drawer-backdrop');
+      if (open) {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+    }
+
+    function setKasirInactiveState(state) {
+      const table = document.getElementById('k3-history-table');
+      const loading = document.getElementById('k3-history-loading');
+      const empty = document.getElementById('k3-history-empty');
+      const stockVal = document.getElementById('k3-stock-val');
+      const stockSkel = document.getElementById('k3-stock-skeleton');
+      const noShiftCard = document.getElementById('k3-no-shift-card');
+      const otherShiftCard = document.getElementById('k3-other-shift-card');
+      const serverErr = document.getElementById('k3-server-error');
+      const mobileOpenBtn = document.getElementById('k3-mobile-open-btn');
+      const mobileStatus = document.getElementById('k3-mobile-status');
+
+      table.classList.add('hidden');
+      loading.classList.add('hidden');
+      loading.classList.remove('flex');
+      empty.classList.add('hidden');
+      empty.classList.remove('flex');
+      stockVal.classList.remove('hidden');
+      stockSkel.classList.add('hidden');
+      noShiftCard.classList.remove('hidden');
+      otherShiftCard.classList.add('hidden');
+      otherShiftCard.classList.remove('flex');
+      serverErr.classList.add('hidden');
+      serverErr.classList.remove('flex');
+      mobileOpenBtn.classList.remove('hidden');
+      mobileStatus.textContent = 'Shift belum dibuka';
+
+      document.querySelectorAll('[data-k3-btn]').forEach(btn => {
+        if (btn.dataset.k3Btn === state) {
+          btn.classList.add('bg-primary', 'text-on-primary');
+          btn.classList.remove('text-on-surface-variant', 'hover:bg-surface-container-low');
+        } else {
+          btn.classList.remove('bg-primary', 'text-on-primary');
+          btn.classList.add('text-on-surface-variant', 'hover:bg-surface-container-low');
+        }
+      });
+
+      if (state === 'normal') {
+        table.classList.remove('hidden');
+      } else if (state === 'other-shift') {
+        table.classList.remove('hidden');
+        noShiftCard.classList.add('hidden');
+        otherShiftCard.classList.remove('hidden');
+        otherShiftCard.classList.add('flex');
+        mobileOpenBtn.classList.add('hidden');
+        mobileStatus.textContent = 'Shift Sore aktif (Andi Pratama)';
+      } else if (state === 'loading') {
+        loading.classList.remove('hidden');
+        loading.classList.add('flex');
+        stockVal.classList.add('hidden');
+        stockSkel.classList.remove('hidden');
+      } else if (state === 'empty') {
+        empty.classList.remove('hidden');
+        empty.classList.add('flex');
+      } else if (state === 'server-error') {
+        table.classList.remove('hidden');
+        serverErr.classList.remove('hidden');
+        serverErr.classList.add('flex');
+      }
+    }
+  </script>
+
+
+</body></html>

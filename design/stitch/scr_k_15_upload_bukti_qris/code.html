@@ -1,0 +1,234 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-K-15 — Upload Bukti QRIS | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div class="min-h-[1024px] bg-on-surface/40 flex flex-col items-center justify-center p-gutter-md gap-gutter-md" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Design Demo State Switcher -->
+    <div class="bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs flex flex-wrap items-center gap-gutter-xs shadow-sm">
+      <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Status:</span>
+      <button type="button" onclick="setUploadState(&#39;preview&#39;)" data-k15-btn="preview" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">
+        <span data-design-text-token="label-md">Pratinjau File</span>
+      </button>
+      <button type="button" onclick="setUploadState(&#39;uploading&#39;)" data-k15-btn="uploading" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">
+        <span data-design-text-token="label-md">Progres Unggah (65%)</span>
+      </button>
+    </div>
+
+    <!-- Upload Evidence Modal -->
+    <section role="dialog" aria-modal="true" aria-labelledby="k15-title" class="w-full max-w-lg bg-surface-container-lowest border border-outline-variant rounded-lg shadow-lg p-gutter-lg flex flex-col gap-gutter-lg">
+      <header class="flex items-start justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-md">
+        <div class="flex flex-col">
+          <h1 id="k15-title" data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Upload Bukti Pembayaran QRIS</h1>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Lampiran arsip rekonsiliasi • bukan verifikasi otomatis</p>
+        </div>
+        <a href="../scr-k-14-struk-transaksi/StrukTransaksi.html" aria-label="Tutup dialog" class="min-w-[44px] min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low inline-flex items-center justify-center">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </a>
+      </header>
+
+      <!-- Associated Committed Sale Info -->
+      <div class="p-gutter-md rounded-md bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-md">
+        <div class="flex flex-col">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Transaksi Terkait (Sudah Tercatat)</span>
+          <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface">TRX-20261211-014</span>
+        </div>
+        <div class="flex flex-col items-end">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Nominal QRIS</span>
+          <span data-design-text-token="title-lg" class="font-title text-title-lg text-primary tabular-nums">Rp48.000</span>
+        </div>
+      </div>
+
+      <!-- Distinction Notice -->
+      <div role="status" class="flex items-start gap-gutter-sm p-gutter-sm px-gutter-md rounded-md bg-info-container border border-info/20 text-on-info-container">
+        <span class="material-symbols-outlined text-[18px] text-info shrink-0 mt-0.5" aria-hidden="true">info</span>
+        <span data-design-text-token="body-sm" class="font-body text-body-sm">
+          File ini disimpan sebagai <strong>Bukti Pembayaran QRIS</strong> (berbeda dari foto produk) dan tidak digunakan sebagai verifikasi pembayaran otomatis.
+        </span>
+      </div>
+
+      <!-- Selected File Preview Card -->
+      <div class="border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-md">
+        <div class="h-36 rounded bg-surface-container-low border border-dashed border-outline-variant flex flex-col items-center justify-center gap-gutter-xs text-on-surface-variant">
+          <span class="material-symbols-outlined text-[36px] text-info" aria-hidden="true">receipt</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface">bukti-qris-trx-014.jpg</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Pratinjau Bukti Pembayaran QRIS • 420 KB</span>
+        </div>
+
+        <!-- File & Camera Capture Controls -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-gutter-xs">
+          <label class="min-h-[44px] px-gutter-sm rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low text-on-surface font-label text-label-md inline-flex items-center justify-center gap-gutter-xs cursor-pointer">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">upload_file</span>
+            <span data-design-text-token="label-md">Pilih File</span>
+            <input type="file" accept="image/*" class="sr-only">
+          </label>
+          <label class="min-h-[44px] px-gutter-sm rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low text-on-surface font-label text-label-md inline-flex items-center justify-center gap-gutter-xs cursor-pointer">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">photo_camera</span>
+            <span data-design-text-token="label-md">Ambil Foto</span>
+            <input type="file" accept="image/*" capture="environment" class="sr-only">
+          </label>
+          <button type="button" class="min-h-[44px] px-gutter-sm rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low text-on-surface font-label text-label-md inline-flex items-center justify-center gap-gutter-xs">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">swap_horiz</span>
+            <span data-design-text-token="label-md">Ganti File</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Upload Progress Bar (Shown in uploading state) -->
+      <div id="k15-progress" class="hidden flex-col gap-gutter-xs">
+        <div class="flex items-center justify-between text-body-sm">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Mengunggah bukti pembayaran...</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-primary tabular-nums">65%</span>
+        </div>
+        <div class="w-full h-2 rounded-full bg-surface-container overflow-hidden">
+          <div class="h-full bg-primary rounded-full" style="width: 65%;"></div>
+        </div>
+      </div>
+
+      <!-- Actions -->
+      <footer class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-gutter-sm">
+        <a href="../scr-k-14-struk-transaksi/StrukTransaksi.html" class="min-h-[44px] px-gutter-md py-gutter-sm rounded border border-outline-variant text-on-surface hover:bg-surface-container-low font-label text-label-lg inline-flex items-center justify-center">
+          <span data-design-text-token="label-lg">Lewati</span>
+        </a>
+        <a id="k15-upload-btn" href="../scr-k-16-upload-bukti-qris-gagal/UploadBuktiQrisGagal.html" class="min-h-[48px] px-gutter-lg py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">cloud_upload</span>
+          <span data-design-text-token="label-lg">Unggah Bukti</span>
+        </a>
+      </footer>
+
+      <span data-design-text-token="label-sm" class="font-label text-label-sm text-outline text-center">SCR-K-15 • Cabang Plaju</span>
+    </section>
+
+  </div>
+
+  <script>
+    function setUploadState(state) {
+      document.querySelectorAll('[data-k15-btn]').forEach(function(b) {
+        b.className = b.getAttribute('data-k15-btn') === state
+          ? 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary'
+          : 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low';
+      });
+      var prog = document.getElementById('k15-progress');
+      var btn = document.getElementById('k15-upload-btn');
+      if (state === 'uploading') {
+        prog.classList.remove('hidden');
+        prog.classList.add('flex');
+        btn.className = 'min-h-[48px] px-gutter-lg py-gutter-sm rounded bg-primary/70 text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs pointer-events-none';
+        btn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin" aria-hidden="true">progress_activity</span><span data-design-text-token="label-lg">Mengunggah...</span>';
+      } else {
+        prog.classList.add('hidden');
+        prog.classList.remove('flex');
+        btn.className = 'min-h-[48px] px-gutter-lg py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs';
+        btn.innerHTML = '<span class="material-symbols-outlined text-[20px]" aria-hidden="true">cloud_upload</span><span data-design-text-token="label-lg">Unggah Bukti</span>';
+      }
+    }
+  </script>
+
+
+</body></html>

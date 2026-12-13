@@ -1,0 +1,384 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-P1-01 — Manajemen Foto Produk | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div id="drawer-backdrop" onclick="toggleDrawer(false)" class="hidden fixed inset-0 bg-on-surface/40 z-40 lg:hidden"></div>
+
+  <!-- Delete Photo Confirmation Dialog -->
+  <div id="del-photo-modal" role="dialog" aria-modal="true" aria-labelledby="del-photo-title" class="hidden fixed inset-0 z-50 bg-on-surface/40 items-center justify-center p-gutter-md">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg max-w-md w-full flex flex-col gap-gutter-md shadow-lg">
+      <div class="flex items-start gap-gutter-sm">
+        <span class="material-symbols-outlined text-[24px] text-error shrink-0">delete</span>
+        <div class="flex flex-col gap-gutter-xs">
+          <h3 id="del-photo-title" class="font-title text-title-lg text-on-surface">Hapus Foto Produk?</h3>
+          <p class="font-body text-body-md text-on-surface-variant">
+            Foto produk akan dihapus dari tampilan katalog dan POS. Produk tetap aktif dan dapat menggunakan foto baru kapan saja.
+          </p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-gutter-sm">
+        <button type="button" onclick="toggleDelModal(false)" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface font-label text-label-lg">Batal</button>
+        <button type="button" onclick="toggleDelModal(false); setP1State(&#39;empty&#39;);" class="min-h-[44px] px-gutter-md rounded bg-error text-on-error font-label text-label-lg">Ya, Hapus Foto</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Owner Sidebar (10 items) -->
+    <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-50 w-[260px] bg-surface-container-lowest border-r border-outline-variant flex flex-col justify-between transform -translate-x-full lg:translate-x-0 lg:static lg:min-h-[1024px] transition-transform duration-surface-enter" data-stitch-vh="lg:min-h-[1024px]===lg:min-h-screen">
+      <div class="flex flex-col gap-gutter-md p-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm px-gutter-xs py-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCDM31Q8CyMgjAjzdB6NIqdHvAabcvGpzuDfd3hGbPgrA33ySwn6UKCkvOsjVbD0moQya9HDG7GRP_VThM_JW9ZKjEvHgk6TQWqRnMRqpmxO_M8jmfy79QznZ6coYJb4i3jihf1UXePKwRf4cTSiKrG27srmyeP7dZMLXDcHPryUfGLZvxXBCnrTJfPAJSvJKwmtS7X0S_5iJVQ4Xmi3Os5-wJgeqtcQj8cILLftj6_ZTsuwo79SeYu23WZ" alt="Logo Dimsum Mentai Cihuy" class="w-10 h-10 object-contain rounded border border-outline-variant bg-surface-container-lowest p-0.5 shrink-0">
+            <div class="flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">Dimsum Cihuy</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Cabang Plaju</span>
+            </div>
+          </div>
+          <button type="button" onclick="toggleDrawer(false)" aria-label="Tutup menu" class="lg:hidden p-gutter-xs text-on-surface-variant hover:text-on-surface rounded min-w-[44px] min-h-[44px] inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <nav aria-label="Navigasi Owner" class="flex flex-col gap-gutter-xs">
+          <a href="../scr-o-01-dashboard-owner-shift-tidak-aktif/DashboardOwnerShiftTidakAktif.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <a href="../scr-o-03-pos-owner/PosOwner.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">point_of_sale</span>
+            <span data-design-text-token="label-lg">Kasir / POS</span>
+          </a>
+          <a href="../scr-o-04-manajemen-katalog/ManajemenKatalog.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded bg-primary-container text-on-primary-container font-label text-label-lg">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">restaurant_menu</span>
+            <span data-design-text-token="label-lg">Produk</span>
+          </a>
+          <a href="../scr-o-08-inventori-dan-mutasi-stok/InventoriDanMutasiStok.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory_2</span>
+            <span data-design-text-token="label-lg">Inventori</span>
+          </a>
+          <a href="../scr-o-09-manajemen-akun/ManajemenAkun.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">badge</span>
+            <span data-design-text-token="label-lg">Akun Kasir</span>
+          </a>
+          <a href="#riwayat" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span>
+            <span data-design-text-token="label-lg">Riwayat</span>
+          </a>
+          <a href="../scr-o-10-koreksi-transaksi/KoreksiTransaksi.html" class="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">tune</span>
+              <span data-design-text-token="label-lg">Koreksi</span>
+            </span>
+            <span class="inline-flex items-center justify-center min-w-[20px] h-[20px] px-gutter-xs rounded-full bg-warning-container text-on-warning-container font-label text-label-md tabular-nums">1</span>
+          </a>
+          <a href="#rekonsiliasi-qris" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">qr_code_scanner</span>
+            <span data-design-text-token="label-lg">Rekonsiliasi QRIS</span>
+          </a>
+          <a href="#laporan" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">analytics</span>
+            <span data-design-text-token="label-lg">Laporan</span>
+          </a>
+          <a href="../scr-o-17/BackupRecovery.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg">Pengaturan</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-outline-variant flex flex-col gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm px-gutter-xs">
+          <div class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">verified_user</span>
+          </div>
+          <div class="flex flex-col min-w-0">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Budi Santoso</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Owner • owner.cihuy</span>
+          </div>
+        </div>
+        <a href="../scr-k-01-login/Login.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded border border-outline-variant text-on-surface hover:bg-error-container hover:text-on-error-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Keluar</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Sticky Top Contextual Header -->
+      <header class="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant px-gutter-md lg:px-gutter-xl min-h-[64px] flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <button type="button" onclick="toggleDrawer(true)" aria-label="Buka menu navigasi" class="lg:hidden inline-flex items-center justify-center w-[44px] h-[44px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+          </button>
+          <a href="../scr-o-04-manajemen-katalog/ManajemenKatalog.html" aria-label="Kembali ke Manajemen Katalog" class="inline-flex items-center justify-center w-[44px] h-[44px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_back</span>
+          </a>
+          <div class="flex flex-col min-w-0">
+            <h1 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Manajemen Foto Produk</h1>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Opsional (Fase P1) • Terpisah dari penyimpanan bukti pembayaran QRIS</p>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Content -->
+      <main class="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-4xl w-full mx-auto">
+
+        <!-- Demo State Switcher -->
+        <div class="bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs flex flex-wrap items-center gap-gutter-xs self-start">
+          <span class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Status:</span>
+          <button type="button" onclick="setP1State(&#39;has-photo&#39;)" data-p1-btn="has-photo" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">Ada Foto</button>
+          <button type="button" onclick="setP1State(&#39;empty&#39;)" data-p1-btn="empty" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Belum Ada Foto</button>
+          <button type="button" onclick="setP1State(&#39;invalid-format&#39;)" data-p1-btn="invalid-format" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Format Salah</button>
+          <button type="button" onclick="setP1State(&#39;too-large&#39;)" data-p1-btn="too-large" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Ukuran &gt; 5 MB</button>
+          <button type="button" onclick="setP1State(&#39;upload-fail&#39;)" data-p1-btn="upload-fail" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Gagal Unggah</button>
+          <button type="button" onclick="setP1State(&#39;saved&#39;)" data-p1-btn="saved" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Tersimpan</button>
+        </div>
+
+        <!-- Feedback Banners -->
+        <div id="p1-err-format" role="alert" class="hidden items-center gap-gutter-sm p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container">
+          <span class="material-symbols-outlined text-[20px] text-error shrink-0">error</span>
+          <span class="font-body text-body-md">Format berkas tidak didukung. Gunakan gambar JPEG, PNG, atau WebP.</span>
+        </div>
+
+        <div id="p1-err-size" role="alert" class="hidden items-center gap-gutter-sm p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container">
+          <span class="material-symbols-outlined text-[20px] text-error shrink-0">error</span>
+          <span class="font-body text-body-md">Ukuran berkas melebihi batas maksimum 5 MB. Kompres gambar lalu unggah ulang.</span>
+        </div>
+
+        <div id="p1-err-upload" role="alert" class="hidden items-center gap-gutter-sm p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container">
+          <span class="material-symbols-outlined text-[20px] text-error shrink-0">cloud_off</span>
+          <span class="font-body text-body-md">Gagal mengunggah foto ke server. Periksa koneksi lalu coba lagi.</span>
+        </div>
+
+        <div id="p1-saved" role="status" class="hidden items-center gap-gutter-sm p-gutter-md rounded-md bg-success-container border border-success/30 text-on-success-container">
+          <span class="material-symbols-outlined text-[20px] text-success shrink-0">check_circle</span>
+          <span class="font-body text-body-md">Foto produk berhasil disimpan dan diperbarui di katalog.</span>
+        </div>
+
+        <!-- Product Photo Card -->
+        <section class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-lg">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-md">
+            <div class="flex flex-col gap-0.5">
+              <span class="font-label text-label-md text-on-surface-variant">Produk Terpilih</span>
+              <h2 class="font-title text-title-lg text-on-surface">Dimsum Mentai (Paket 8 buah)</h2>
+            </div>
+            <span class="px-gutter-sm py-1 rounded-full bg-surface-container-low border border-outline-variant font-label text-label-sm self-start sm:self-auto">JPEG / PNG / WebP • Maks 5 MB</span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg items-center">
+            <!-- Photo Preview Box -->
+            <div id="p1-preview-box" class="aspect-[4/3] rounded-md border border-outline-variant bg-surface-container-low overflow-hidden flex items-center justify-center">
+              <img id="p1-img" src="../../images/dimsum-mentai.jpg" alt="Foto Dimsum Mentai" class="w-full h-full object-cover">
+              <div id="p1-placeholder" class="hidden flex-col items-center gap-gutter-xs text-on-surface-variant p-gutter-md text-center">
+                <span class="material-symbols-outlined text-[40px]">add_photo_alternate</span>
+                <span class="font-label text-label-md">Belum ada foto produk</span>
+              </div>
+            </div>
+
+            <!-- Action Controls -->
+            <div class="flex flex-col gap-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-md text-on-surface">Unggah atau Perbarui Foto</span>
+                <p class="font-body text-body-sm text-on-surface-variant">Foto produk bersifat opsional untuk membantu kasir mengenali varian lebih cepat di layar POS.</p>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-gutter-sm">
+                <button type="button" onclick="setP1State(&#39;has-photo&#39;)" class="min-h-[44px] px-gutter-md rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-lg inline-flex items-center gap-gutter-xs">
+                  <span class="material-symbols-outlined text-[20px]">upload_file</span>
+                  <span id="p1-pick-label">Ganti Foto</span>
+                </button>
+                <button type="button" onclick="setP1State(&#39;has-photo&#39;)" class="min-h-[44px] px-gutter-md rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-lg inline-flex items-center gap-gutter-xs">
+                  <span class="material-symbols-outlined text-[20px]">photo_camera</span>
+                  <span>Ambil Foto</span>
+                </button>
+                <button id="p1-del-btn" type="button" onclick="toggleDelModal(true)" class="min-h-[44px] px-gutter-md rounded border border-error text-error hover:bg-error-container/40 font-label text-label-lg inline-flex items-center gap-gutter-xs">
+                  <span class="material-symbols-outlined text-[20px]">delete</span>
+                  <span>Hapus Foto</span>
+                </button>
+              </div>
+
+              <div class="pt-gutter-md border-t border-outline-variant flex items-center justify-end gap-gutter-sm">
+                <a href="../scr-o-04-manajemen-katalog/ManajemenKatalog.html" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface font-label text-label-lg inline-flex items-center">Batal</a>
+                <button type="button" onclick="setP1State(&#39;saved&#39;)" class="min-h-[44px] px-gutter-lg rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg">Simpan</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function toggleDrawer(open) {
+      var sidebar = document.getElementById('app-sidebar');
+      var backdrop = document.getElementById('drawer-backdrop');
+      if (open) {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+    }
+
+    function toggleDelModal(open) {
+      var modal = document.getElementById('del-photo-modal');
+      if (open) {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      } else {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+    }
+
+    function setP1State(state) {
+      document.querySelectorAll('[data-p1-btn]').forEach(function(btn) {
+        var active = btn.getAttribute('data-p1-btn') === state;
+        btn.className = active
+          ? 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary'
+          : 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low';
+      });
+      var ef = document.getElementById('p1-err-format');
+      var es = document.getElementById('p1-err-size');
+      var eu = document.getElementById('p1-err-upload');
+      var sv = document.getElementById('p1-saved');
+      [ef, es, eu, sv].forEach(function(el) { el.classList.add('hidden'); el.classList.remove('flex'); });
+
+      var img = document.getElementById('p1-img');
+      var ph = document.getElementById('p1-placeholder');
+      var pick = document.getElementById('p1-pick-label');
+      var del = document.getElementById('p1-del-btn');
+
+      if (state === 'empty') {
+        img.classList.add('hidden');
+        ph.classList.remove('hidden'); ph.classList.add('flex');
+        pick.textContent = 'Pilih Foto';
+        del.classList.add('hidden');
+      } else {
+        img.classList.remove('hidden');
+        ph.classList.add('hidden'); ph.classList.remove('flex');
+        pick.textContent = 'Ganti Foto';
+        del.classList.remove('hidden');
+      }
+
+      if (state === 'invalid-format') { ef.classList.remove('hidden'); ef.classList.add('flex'); }
+      else if (state === 'too-large') { es.classList.remove('hidden'); es.classList.add('flex'); }
+      else if (state === 'upload-fail') { eu.classList.remove('hidden'); eu.classList.add('flex'); }
+      else if (state === 'saved') { sv.classList.remove('hidden'); sv.classList.add('flex'); }
+    }
+  </script>
+
+
+</body></html>

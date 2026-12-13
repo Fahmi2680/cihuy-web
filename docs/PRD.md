@@ -1,0 +1,1159 @@
+# PRD.md — Versi 1.1 Draft
+
+# STAGE 3.1 — PRODUCT REQUIREMENTS DOCUMENT (PRD)
+Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
+
+================================================================================
+1. DOCUMENT CONTROL
+================================================================================
+
+| Atribut | Nilai |
+|---------|-------|
+| Nama dokumen | PRD — Dimsum Mentai Cihuy Responsive Web POS & Inventory |
+| Versi | 1.2.1 |
+| Status | TECHNICAL BASELINE APPROVED — PENDING BUSINESS AND ACADEMIC APPROVAL |
+| Tanggal | 11 Des 2026 |
+| Repository sumber | C:\capstone\cihuy-android |
+| Repository target | C:\capstone\cihuy-web |
+| File output | C:\capstone\cihuy-web\docs\PRD.md |
+| Referensi wajib | PROJECT_SCOPE.md (v1.0 Draft), MIGRATION_AUDIT.md (v1.1) |
+| Pemilik dokumen | Tim pengembang capstone |
+| Persetujuan | Tim pengembang (TECHNICAL BASELINE APPROVED); dosen pembimbing dan mitra UMKM (PENDING) |
+
+Histori revisi:
+| Versi | Tanggal | Perubahan | Penulis | Status |
+|-------|---------|-----------|---------|--------|
+| 1.0 Draft | 11 Des 2026 | Dokumen awal disusun berdasarkan PROJECT_SCOPE.md dan MIGRATION_AUDIT.md v1.1 | Hermes Agent | Awaiting Review and Approval |
+| 1.1 Draft | 11 Des 2026 | Revisi STAGE 3.1: koreksi jumlah requirement (FR 27, NFR 18, BR 18, SEC 10), klarifikasi shift (satu aktif per cabang), payment rules (QRIS konfirmasi merchant, bukti terkait sale_id), pending transaction idempotency (6 kondisi), global rupiah standard (Rp0, Rp1.000, -Rp85.000), scope alignment (laporan P0, PDF P1, foto P1), BUG-10 proposed business rule, regression prevention matrix, visual acceptance, non-functional acceptance, status labels terpisah | Hermes Agent | Awaiting Final Review and Approval |
+| 1.2 | 11 Des 2026 | Finalisasi STAGE 3.2: baseline teknis disetujui oleh pengembang proyek (APPROVED BY PROJECT DEVELOPER): role Owner+Kasir, tidak ada Admin, HttpOnly Cookie, Same-origin + Reverse Proxy, SQLite, file system server, BUG-10 handling; status TECHNICAL BASELINE APPROVED, bisnis dan akademik tetap PENDING | Hermes Agent | TECHNICAL BASELINE APPROVED — PENDING BUSINESS AND ACADEMIC APPROVAL |
+
+Keputusan teknis yang disetujui eksplisit oleh pengembang proyek (APPROVED BY PROJECT DEVELOPER):
+| # | Keputusan | Nilai disetujui | Sumber |
+|---|---------|-----------------|--------|
+| 1 | Role | Owner dan Kasir (tidak ada role Admin terpisah pada v1) | STAGE 3.2 A2 |
+| 2 | Autentikasi browser | HttpOnly Cookie | STAGE 3.2 A2 |
+| 3 | Arsitektur API | Same-origin + Reverse Proxy (CORS tidak diperlukan) | STAGE 3.2 A2 |
+| 4 | Database | SQLite untuk satu cabang | STAGE 3.2 A2 |
+| 5 | Penyimpanan foto | File system server | STAGE 3.2 A2 |
+| 6 | BUG-10 | Pencatatan selisih dan persetujuan owner | STAGE 3.2 A2/A3 |
+
+Keputusan yang tetap PENDING (belum disetujui):
+| # | Keputusan | Status | Keterangan |
+|---|---------|--------|------------|
+| 1 | Kebijakan operasional BUG-10 (batasan penjualan ketika stok fisik < stok sistem) | PENDING MITRA APPROVAL | Butuh konfirmasi mitra UMKM |
+| 2 | Persetujuan bisnis dan akademik atas PRD v1.2 | PENDING | Butuh dosen pembimbing dan mitra UMKM |
+
+Catatan: Label "APPROVED BY PROJECT DEVELOPER" hanya berlaku untuk baseline teknis. Tidak mengklaim persetujuan dosen pembimbing atau mitra UMKM yang belum tersedia.
+
+================================================================================
+2. EXECUTIVE SUMMARY
+================================================================================
+
+Dimsum Mentai Cihuy adalah UMKM POS dan manajemen inventori yang sebelumnya
+berbasis Native Android. Proyek ini bermigrasi ke aplikasi web responsif
+menggunakan React dan TypeScript, dengan backend Python existing yang diadaptasi
+dan database SQLite yang dipertahankan. Cakupan implementasi versi awal adalah
+satu cabang (Plaju) dengan dua shift (Pagi dan Sore) yang bergantian, maksimal
+satu shift aktif pada satu cabang dalam satu waktu. Bahasa antarmuka adalah
+Indonesia dengan format nominal rupiah. Tidak ada integrasi payment gateway
+otomatis, transaksi offline, multi-cabang, atau aplikasi Native baru pada v1.
+
+Dokumen PRD v1.1 ini menyusun kebutuhan fungsional, aturan bisnis, kebutuhan
+nonfungsional, user flow, matriks pencegahan regresi, dan kriteria penerimaan
+sebagai dasar untuk tahap desain UI/UX (Google Stitch) dan implementasi.
+Keputusan yang belum dikonfirmasi mitra ditandai sebagai Proposed business rule
+atau Pending approval.
+
+================================================================================
+3. PRODUCT BACKGROUND
+================================================================================
+
+Berdasarkan Laporan Capstone Pertemuan 9, proses pencatatan penjualan, stok,
+serah terima shift, dan penyusunan laporan Dimsum Mentai Cihuy masih dilakukan
+secara manual menggunakan buku. Pembayaran QRIS tercatat pada aplikasi merchant
+terpisah sehingga rekonsiliasi pembayaran masih membutuhkan pencatatan dan
+pemeriksaan manual.
+
+Tiga kandidat masalah yang teridentifikasi:
+1. Kesalahan pencatatan dan perhitungan transaksi yang dapat menimbulkan kerugian.
+2. Kesulitan memperoleh data stok secara real-time dan serah terima stok antar
+   shift tanpa validasi sistem.
+3. Pencatatan transaksi berulang karena belum tersedia sistem POS terintegrasi.
+
+Proyek versi web mempertahankan permasalahan bisnis tersebut dan mengubah
+platform implementasi dari Native Android menjadi web responsif. Repository
+Android (`cihuy-android`) tetap dipertahankan sebagai referensi fungsional.
+
+================================================================================
+4. PROBLEM STATEMENT
+================================================================================
+
+| Masalah | Dampak | Sumber |
+|---------|--------|--------|
+| Pencatatan transaksi manual menggunakan buku | Rentan kesalahan perhitungan nominal dan pencatatan ganda | PROJECT_SCOPE.md §1 |
+| Pembayaran QRIS tercatat di aplikasi merchant terpisah | Rekonsiliasi membutuhkan pencatatan manual, risiko ketidakcocokan data | PROJECT_SCOPE.md §1 |
+| Tidak ada data stok real-time | Serah terima stok antar shift tidak tervalidasi sistem | PROJECT_SCOPE.md §1 |
+| Platform Native Android memerlukan instalasi APK per perangkat | Akses melalui browser pada HP, tablet, laptop belum tersedia | PROJECT_SCOPE.md §2 |
+
+================================================================================
+5. PRODUCT OBJECTIVES
+================================================================================
+
+1. Mendigitalisasi pencatatan transaksi penjualan dan mengotomatisasi
+   perhitungan nominal.
+2. Mengintegrasikan data penjualan, stok, shift, dan laporan dalam satu sistem
+   terpusat.
+3. Membantu kasir melakukan transaksi secara efisien dan mengurangi risiko
+   kesalahan input.
+4. Membantu owner memperoleh informasi penjualan dan stok serta menyusun
+   laporan bulanan dengan mudah.
+5. Mendukung akses melalui browser pada HP, tablet, dan laptop tanpa instalasi
+   APK.
+
+================================================================================
+6. SUCCESS METRICS
+================================================================================
+
+Indikator mitra dari wawancara Q34 (PROJECT_SCOPE.md §9):
+1. Laporan bulanan dapat dibuat dengan mudah.
+2. Sistem dapat menangani penjualan eceran dan paket.
+3. Stok sistem sesuai dengan stok fisik di kedai.
+
+Kriteria penerimaan teknis (PROJECT_SCOPE.md §9, AC01-AC08):
+| ID | Kriteria penerimaan versi web | Status |
+|----|------------------------------|--------|
+| AC01 | Pengguna dapat login dan menjalankan fungsi sesuai role; akses tidak sah ditolak oleh server. | Web requirement |
+| AC02 | Kasir dapat membuka shift, melakukan transaksi satu atau beberapa produk, dan menutup shift sesuai aturan. | Web requirement |
+| AC03 | Transaksi tunai, QRIS, dan kombinasi yang valid berhasil, sedangkan nominal tidak valid ditolak; total dan kembalian benar. | Web requirement |
+| AC04 | Transaksi eceran/paket mengurangi stok secara tepat; transaksi gagal atau duplikat tidak mengurangi stok dua kali. | Web requirement |
+| AC05 | Riwayat transaksi, struk, dashboard, dan laporan bulanan menampilkan data konsisten dengan transaksi tersimpan. | Web requirement |
+| AC06 | Alur utama kasir dan owner dapat digunakan pada viewport HP, tablet, dan desktop tanpa kontrol utama terhalang. | Web requirement |
+| AC07 | Seluruh nilai rupiah menggunakan format konsisten; kuantitas tidak negatif; status transaksi tidak ambigu; kegagalan tidak menyebabkan loading tanpa akhir. | Web requirement |
+| AC08 | Skenario UAT inti lulus; tidak ada bug kritis yang diketahui terkait keamanan akses, pembayaran, transaksi ganda, atau integritas stok sebelum rilis. | Web requirement |
+
+================================================================================
+7. STAKEHOLDERS
+================================================================================
+
+| Stakeholder | Peran | Kebutuhan utama |
+|-------------|-------|-----------------|
+| Mitra UMKM Dimsum Mentai Cihuy | Pemilik usaha / Owner | Laporan penjualan, stok, rekonsiliasi QRIS, audit setoran |
+| Kasir Pagi | Aplikasi POS shift Pagi | Buka shift, transaksi, pembayaran, tutup shift |
+| Kasir Sore | Aplikasi POS shift Sore | Buka shift, transaksi, pembayaran, tutup shift |
+| Tim pengembang capstone | Implementasi | Backend adaptasi, frontend React, pengujian |
+| Dosen pembimbing | Review akademis | Konsistensi dengan laporan capstone, dokumen terstruktur |
+
+================================================================================
+8. USER PERSONAS
+================================================================================
+
+### 8.1 Kasir (Pagi/Sore)
+- **Tujuan:** Melayani transaksi pelanggan, membuka/tutup shift, menerima
+  pembayaran tunai/QRIS/kombinasi, mencetak struk.
+- **Keterbatasan:** Tidak dapat mengakses fungsi owner (laporan semua shift,
+  manajemen akun, rekonsiliasi QRIS).
+- **Alur:** Login → Buka shift → Pilih produk → Keranjang → Pembayaran → Struk →
+  Tutup shift.
+
+### 8.2 Owner
+- **Tujuan:** Memantau penjualan dan stok, mengelola akun kasir, katalog produk,
+  foto produk, koreksi transaksi, rekonsiliasi QRIS, laporan bulanan.
+- **Keterbatasan:** Tidak ada (akses penuh dalam satu cabang).
+- **Alur:** Login → Dashboard → Manajemen katalog/akun → Laporan → Rekonsiliasi QRIS.
+
+================================================================================
+9. PRODUCT SCOPE
+================================================================================
+
+### 9.1 In Scope (P0 — versi pertama)
+
+| ID | Modul | Cakupan | Sumber | Prioritas | Status |
+|----|-------|---------|--------|-----------|--------|
+| S01 | Autentikasi dan otorisasi | Login, logout, pembatasan akses berdasarkan role, pengelolaan akun sesuai kewenangan. | PROJECT_SCOPE.md | Must Have | Web requirement |
+| S02 | Master produk | Pengelolaan nama, kategori, harga, status produk, konfigurasi eceran/paket, keterkaitan stok. | PROJECT_SCOPE.md | Must Have | Web requirement |
+| S03 | Point of Sale | Katalog, keranjang, kuantitas, subtotal, total, konfirmasi, penjualan eceran/paket. | PROJECT_SCOPE.md | Must Have | Web requirement |
+| S04 | Pembayaran | Tunai, QRIS dengan konfirmasi, kombinasi tunai–QRIS. | PROJECT_SCOPE.md | Must Have | Web requirement |
+| S05 | Manajemen inventori | Stok awal, stok masuk, pengurangan otomatis, stok akhir, penyesuaian, riwayat. | PROJECT_SCOPE.md | Must Have | Web requirement |
+| S06 | Manajemen shift | Buka/tutup shift, kas dan stok, serah terima, pencatatan selisih. | PROJECT_SCOPE.md | Must Have | Web requirement |
+| S07 | Riwayat transaksi dan struk | Riwayat penjualan, rincian transaksi, struk browser. | PROJECT_SCOPE.md | Must Have | Web requirement |
+| S08 | Dashboard dan laporan | Ringkasan penjualan, metode pembayaran, stok, laporan harian dan bulanan, laporan shift owner. | PROJECT_SCOPE.md | Must Have | Web requirement |
+
+### 9.2 P1 — setelah P0 stabil
+
+| ID | Modul | Cakupan | Sumber | Prioritas | Status |
+|----|-------|---------|--------|-----------|--------|
+| S09 | Foto produk | Unggah, ubah, tampilkan foto katalog dan halaman pengelolaan produk. | PROJECT_SCOPE.md | Could Have | Future development |
+| S10 | Ekspor laporan PDF | Unduh laporan penjualan dalam format PDF. | PROJECT_SCOPE.md | Could Have | Future development |
+
+### 9.3 Out of Scope (v1)
+
+- Pengelolaan dan konsolidasi banyak cabang.
+- Aplikasi Native Android/iOS baru atau distribusi APK untuk versi web.
+- Marketplace, pemesanan pelanggan secara online, delivery, dan integrasi layanan pesan antar.
+- Pembelian bahan baku, pengelolaan supplier, dan proses produksi.
+- Akuntansi lengkap, penggajian, loyalty, dan CRM.
+- Integrasi otomatis payment gateway, QRIS dinamis, atau verifikasi webhook pembayaran.
+- Transaksi offline dengan sinkronisasi, PWA installable, serta integrasi langsung printer thermal/Bluetooth.
+
+### 9.4 Koreksi Transaksi, Retur, Refund, Rekonsiliasi, dan Backup
+
+| Fitur | Prioritas | Status | Keterangan |
+|-------|-----------|--------|------------|
+| Koreksi transaksi dan stok | Must Have | Web requirement | Dalam S05/S06, detail diverifikasi audit |
+| Retur dan refund | Must Have | Web requirement | Dalam S05, owner-only |
+| Rekonsiliasi QRIS | Must Have | Web requirement | Dalam S04/S08, owner-only |
+| Backup dan recovery database | Must Have | Web requirement | Non-fungsional, sistem-level |
+| Laporan harian dan bulanan | Must Have | Web requirement | Dalam S08 |
+| Ekspor laporan PDF | Could Have | Future development | S10, P1 |
+| Foto produk | Could Have | Future development | S09, P1 |
+
+================================================================================
+10. USER ROLES AND PERMISSIONS
+================================================================================
+
+### 10.1 Role existing (diberikan oleh audit)
+
+| Role | Sumber | Keterangan |
+|------|--------|------------|
+| Owner | cashier.role = 'owner' | Akses penuh: laporan semua shift, manajemen akun, katalog, koreksi, rekonsiliasi QRIS |
+| Kasir | cashier.role = 'kasir' | Buka/tutup shift miliknya, transaksi, pembayaran, struk, lihat stok |
+
+Kasir Pagi dan Kasir Sore adalah akun berbeda dengan role Kasir yang sama;
+tidak perlu role baru hanya untuk membedakan shift (PROJECT_SCOPE.md §4).
+
+### 10.2 Aturan Shift (Klarifikasi)
+
+| Aturan | Deskripsi |
+|--------|-----------|
+| Maksimal satu shift aktif per cabang dalam satu waktu | Tidak boleh ada dua shift aktif secara bersamaan di cabang yang sama |
+| Slot Pagi dan Sore digunakan secara bergantian | Shift Pagi (08.00–14.00) dan Sore (14.00–22.00) |
+| Owner dapat membuka, menjalankan, dan menutup shift miliknya | Owner memiliki akses penuh terhadap shift yang dibukanya |
+| Kasir hanya dapat beroperasi pada shift yang menjadi kewenangannya | Kasir tidak dapat membuka atau menutup shift kasir lain |
+| Owner tetap dapat mengakses dashboard dan laporan ketika sedang memiliki shift aktif | Akses dashboard tidak diblokir oleh shift aktif |
+| Stok tidak di-reset saat pergantian shift | Stok sistem dilanjutkan dari shift sebelumnya |
+| Stok awal sistem berasal dari stok sistem terakhir | Sys_open diambil dari stok akhir shift sebelumnya |
+| Stok fisik merupakan hasil audit, bukan penyesuaian otomatis | Phys_open adalah input manual kasir, diverifikasi owner |
+
+### 10.3 Role Permission Matrix
+
+| Fitur | Owner | Kasir | Keterangan |
+|-------|-------|-------|------------|
+| Login / Logout | Ya | Ya | Autentikasi bersama |
+| Buka shift | Ya | Ya | Maksimal satu shift aktif per cabang |
+| Tutup shift + audit setoran | Ya | Ya | Owner dapat menutup shift miliknya |
+| Penerimaan kiriman stok | Ya | Ya | Delivery ke shift aktif |
+| Point of Sale (transaksi) | Ya | Ya | Owner dapat mencatat penjualan pada shift miliknya |
+| Transaksi multibarang | Ya | Ya | Keranjang dengan banyak produk |
+| Pembayaran Tunai | Ya | Ya | Validasi cukup, kembalian otomatis |
+| Pembayaran QRIS | Ya | Ya | Nominal otomatis sesuai tagihan, konfirmasi merchant |
+| Pembayaran Kombinasi | Ya | Ya | Tunai + QRIS, validasi split |
+| Konfirmasi dan struk transaksi | Ya | Ya | Historical snapshot |
+| Pending transaction dan idempotency | Ya | Ya | Anti-transaksi ganda |
+| Inventori dan mutasi stok | Ya | Ya | Stok masuk, keluar, penyesuaian |
+| Manajemen katalog produk | Ya | Tidak | Hanya Owner |
+| Foto produk | Ya | Tidak | P1, hanya Owner |
+| Koreksi transaksi | Ya | Tidak | Hanya Owner, audit trail |
+| Retur dan refund | Ya | Tidak | Hanya Owner |
+| Rekonsiliasi QRIS dan bukti pembayaran | Ya | Tidak | Hanya Owner |
+| Riwayat transaksi dan shift | Ya | Ya | Owner: semua; Kasir: miliknya |
+| Laporan keuangan dan ekspor PDF | Ya | Tidak | Hanya Owner |
+| Manajemen akun | Ya | Tidak | Hanya Owner |
+| Backup dan recovery | Ya | Tidak | Sistem-level |
+
+Keputusan role Admin: **Pending approval** — tidak ada role Admin terpisah
+pada v1, fungsi administrasi ditangani Owner.
+
+================================================================================
+11. FUNCTIONAL REQUIREMENTS
+================================================================================
+
+Setiap requirement memiliki ID, deskripsi, aktor, prioritas, preconditions,
+expected behavior, alternative/error flow, acceptance criteria, dan referensi
+scope/audit.
+
+### 11.1 Autentikasi dan Session Persistence
+
+**FR-AUTH-001** — Login pengguna
+- Deskripsi: Pengguna dapat login dengan username dan kata sandi. Server
+  memverifikasi kredensial dan mengeluarkan token sesi.
+- Aktor: Kasir, Owner
+- Prioritas: Must Have
+- Preconditions: Akun pengguna aktif dalam database; server backend tersedia.
+- Expected behavior: Setelah login sukses, sesi dibuat (12 jam), token
+  diterbitkan, pengguna diarahkan ke dashboard sesuai role.
+- Alternative/error flow: Kata sandi salah → error 401, akun nonaktif → error
+  403, server tidak tersedia → error 503, pesan kesalahan ditampilkan.
+- Acceptance criteria: Login sukses memberikan sesi yang valid; login gagal
+  tidak membuat sesi; akses tanpa sesi ditolak.
+- Referensi: PROJECT_SCOPE.md S01, MIGRATION_AUDIT.md §10 (Autentikasi)
+- Status: Web requirement
+
+**FR-AUTH-002** — Session persistence setelah browser refresh
+- Deskripsi: Sesi pengguna dapat dipulihkan secara aman setelah browser refresh
+  selama sesi masih valid, tanpa melewati proses login ulang.
+- Aktor: Kasir, Owner
+- Prioritas: Must Have
+- Preconditions: Sesi masih valid (belum expired 12 jam), cookie/HttpOnly tersimpan.
+- Expected behavior: Setelah refresh, aplikasi memeriksa status sesi ke
+  backend, jika valid maka mempertahankan state aplikasi.
+- Alternative/error flow: Sesi expired → arahkan ke halaman login; sesi
+  dicabut server → arahkan ke login.
+- Acceptance criteria: Browser refresh tidak menghilangkan sesi yang valid;
+  sesi expired memaksa login ulang.
+- Referensi: PROJECT_SCOPE.md S01, MIGRATION_AUDIT.md §19.4 (BUG-02)
+- Status: Web requirement
+
+**FR-AUTH-003** — Logout dan pencabutan sesi
+- Deskripsi: Pengguna dapat logout; server mencabut sesi (revoke), token tidak
+  dapat digunakan kembali.
+- Aktor: Kasir, Owner
+- Prioritas: Must Have
+- Preconditions: Pengguna memiliki sesi aktif.
+- Expected behavior: Setelah logout, sesi dihapus di server, arahkan ke halaman
+  login, token tidak valid untuk request berikutnya.
+- Acceptance criteria: Sesi tidak dapat digunakan setelah logout; server
+  menolak request dengan token yang sudah dicabut.
+- Referensi: PROJECT_SCOPE.md S01, MIGRATION_AUDIT.md §10
+- Status: Web requirement
+
+### 11.2 Role-Based Access Control
+
+**FR-RBAC-001** — Pembatasan akses berdasarkan role
+- Deskripsi: Setiap endpoint API dicek otorisasi di server; role dicek untuk
+  endpoint owner-only. Kasir tidak dapat mengakses fungsi owner.
+- Aktor: Owner, Kasir
+- Prioritas: Must Have
+- Preconditions: Pengguna sudah login dengan role yang terdefinisi.
+- Expected behavior: Kasir yang mengakses endpoint owner-only menerima error
+  403; Owner dapat mengakses semua fungsi dalam satu cabang.
+- Alternative/error flow: Akses tidak sah → error 403 dengan pesan yang jelas.
+- Acceptance criteria: Endpoint owner-only (manajemen akun, katalog, koreksi,
+  rekonsiliasi, laporan) ditolak untuk kasir; role dicek di server, bukan
+  hanya frontend.
+- Referensi: PROJECT_SCOPE.md S01, MIGRATION_AUDIT.md §10 (RBAC)
+- Status: Web requirement
+
+### 11.3 Dashboard Kasir
+
+**FR-DASH-001** — Dashboard kasir
+- Deskripsi: Kasir melihat dashboard personal: stok sistem, shift aktif,
+  riwayat transaksi miliknya, dan tombol operasi POS.
+- Aktor: Kasir
+- Prioritas: Must Have
+- Preconditions: Pengguna login sebagai kasir dengan shift yang tersedia.
+- Expected behavior: Tampilkan stok sistem (sisa gabungan dimsum), shift aktif
+  (Pagi/Sore), dan ringkasan transaksi hari ini.
+- Acceptance criteria: Data dashboard konsisten dengan database; hanya data
+  milik kasir yang ditampilkan.
+- Referensi: PROJECT_SCOPE.md S03, S08, MIGRATION_AUDIT.md §10
+- Status: Web requirement
+
+### 11.4 Dashboard Owner
+
+**FR-DASH-002** — Dashboard owner
+- Deskripsi: Owner melihat dashboard keseluruhan: omset tunai/QRIS, total
+  penjualan, jumlah transaksi, stok tersedia, dan selisih yang belum
+  diselesaikan.
+- Aktor: Owner
+- Prioritas: Must Have
+- Preconditions: Pengguna login sebagai owner.
+- Expected behavior: Tampilkan metrik seluruh cabang (satu cabang PLAJU),
+  filter per shift dan periode.
+- Acceptance criteria: Metrik konsisten dengan data transaksi tersimpan;
+  selisih stok/kas yang belum diselesaikan ditampilkan dengan jelas.
+- Referensi: PROJECT_SCOPE.md S08, MIGRATION_AUDIT.md §19.1 (BUG-10)
+- Status: Web requirement
+
+### 11.5 Buka Shift
+
+**FR-SHIFT-001** — Buka shift
+- Deskripsi: Kasir atau Owner membuka shift dengan memilih slot Pagi atau Sore. Stok pembuka diambil dari stok sistem terkini (termasuk mutasi yang sah dan kiriman masuk yang telah diverifikasi), dan kas pembuka (float_cash) dicatat. Maksimal satu shift aktif per cabang dalam satu waktu.
+- Aktor: Kasir, Owner
+- Prioritas: Must Have
+- Preconditions: Tidak ada shift aktif pada cabang (trigger one_open mencegah duplikasi, bukan hanya per slot).
+- Expected behavior: Shift baru dibuat dengan status aktif, sys_open diambil dari stok sistem terakhir, phys_open dicatat, float_cash disimpan.
+- Alternative/error flow: Sudah ada shift aktif pada cabang → error "Masih ada shift aktif"; nilai kas negatif → ditolak.
+- Acceptance criteria: Hanya satu shift aktif per waktu per cabang; stok pembuka dan kas pembuka dicatat dengan benar; sys_open berasal dari stok sistem terkini termasuk kiriman masuk.
+- Referensi: PROJECT_SCOPE.md S06, MIGRATION_AUDIT.md §10
+- Status: Web requirement
+
+### 11.6 Tutup Shift dan Audit Setoran
+
+**FR-SHIFT-002** — Tutup shift dan audit setoran
+- Deskripsi: Kasir menutup shift dengan pencatatan stok fisik, pengeluaran,
+  dan setoran. Sistem menghitung expected dan cash_diff. Selisih stok
+  dicatat dengan alasan wajib (BUG-10).
+- Aktor: Kasir, Owner
+- Prioritas: Must Have
+- Preconditions: Shift aktif untuk pengguna; transaksi hari ini tersimpan.
+- Expected behavior: Sistem menghitung expected = float_cash + cash_sales -
+  expenses, cash_diff = deposit - expected. Selisih stok dicatat dengan
+  alasan, aktor, dan waktu. Owner menyetujui penyesuaian.
+- Alternative/error flow: Stok fisik tidak sesuai → peringatan selisih,
+  wajib alasan; kas tidak mencukupi → error.
+- Acceptance criteria: Selisih stok dan kas dicatat sebagai temuan audit;
+  tidak ada penyesuaian stok otomatis tanpa otorisasi; owner dapat
+  menyetujui atau menolak penyesuaian; persetujuan tidak dapat diterapkan
+  dua kali.
+- Referensi: PROJECT_SCOPE.md S06, Aturan Bisnis #7, MIGRATION_AUDIT.md §19.1 (BUG-10)
+- Status: Web requirement
+
+### 11.7 Penerimaan Kiriman Stok
+
+**FR-INV-001** — Penerimaan kiriman stok (delivery)
+- Deskripsi: Owner atau kasir menerima kiriman stok, mencatat jumlah dan
+  sumber, menambah stok sistem.
+- Aktor: Owner, Kasir
+- Prioritas: Must Have
+- Preconditions: Shift aktif; katalog produk tersedia.
+- Expected behavior: Stok bertambah sesuai jumlah kiriman; stock_movement
+  dicatat dengan type 'masuk', reference ke delivery.
+- Acceptance criteria: Stok sistem bertambah sesuai kiriman; mutasi stok dapat
+  ditelusuri.
+- Referensi: PROJECT_SCOPE.md S05, MIGRATION_AUDIT.md §10
+- Status: Web requirement
+
+### 11.8 Point of Sale
+
+**FR-POS-001** — Katalog dan keranjang
+- Deskripsi: Pengguna melihat katalog produk (eceran/paket), menambahkan item
+  ke keranjang dengan kuantitas, melihat subtotal dan total.
+- Aktor: Kasir, Owner
+- Prioritas: Must Have
+- Preconditions: Katalog produk aktif; shift aktif.
+- Expected behavior: Produk ditampilkan dengan harga dan stok; item dapat
+  ditambahkan/dihapus dari keranjang; subtotal dan total diperbarui secara
+  real-time.
+- Acceptance criteria: Katalog hanya menampilkan produk aktif; kuantitas
+  tidak boleh negatif; total = jumlah subtotal item.
+- Referensi: PROJECT_SCOPE.md S03, MIGRATION_AUDIT.md §10
+- Status: Web requirement
+
+**FR-POS-002** — Konfirmasi transaksi
+- Deskripsi: Sebelum pembayaran, sistem menampilkan rincian transaksi (item,
+  qty, harga satuan, subtotal, total) untuk dikonfirmasi.
+- Aktor: Kasir, Owner
+- Prioritas: Must Have
+- Preconditions: Keranjang tidak kosong.
+- Expected behavior: Layar konfirmasi menunjukkan total yang harus dibayar;
+  pengguna dapat mengubah atau membatalkan sebelum pembayaran.
+- Acceptance criteria: Total ditampilkan sebelum pembayaran; batal tidak
+  membuat transaksi.
+- Referensi: PROJECT_SCOPE.md S03
+- Status: Web requirement
+
+### 11.9 Transaksi Multibarang
+
+**FR-POS-003** — Transaksi multibarang
+- Deskripsi: Satu transaksi dapat berisi banyak produk dengan kuantitas
+  berbeda, termasuk paket dengan komposisi.
+- Aktor: Kasir, Owner
+- Prioritas: Must Have
+- Preconditions: Katalog produk dan komposisi paket tersedia.
+- Expected behavior: Setiap item dalam transaksi dicatat dalam sale_item
+  dengan historical_price dan subtotal; paket mengurangi stok sesuai komposisi
+  (8 unit stok gabungan per paket).
+- Acceptance criteria: Semua item dalam satu transaksi dicatat; stok
+  berkurang sesuai komposisi paket; historical price tersimpan.
+- Referensi: PROJECT_SCOPE.md S03, S05, MIGRATION_AUDIT.md §10
+- Status: Web requirement
+
+### 11.10 Pembayaran Tunai
+
+**FR-PAY-001** — Pembayaran tunai
+- Deskripsi: Kasir menerima pembayaran tunai, sistem memvalidasi nominal
+  cukup, menghitung kembalian. Kembalian hanya berasal dari tunai.
+- Aktor: Kasir, Owner
+- Prioritas: Must Have
+- Preconditions: Transaksi telah dikonfirmasi; total tagihan diketahui.
+- Expected behavior: received >= total; change = received - total; cash_amt =
+  total. Transaksi dicatat dengan metode 'Tunai'.
+- Alternative/error flow: received < total → error "Uang tunai kurang";
+  transaksi tidak dibuat.
+- Acceptance criteria: Kembalian dihitung dengan benar; stok berkurang hanya
+  setelah transaksi sukses; nominal integer rupiah.
+- Referensi: PROJECT_SCOPE.md S04, Aturan Bisnis #2
+- Status: Web requirement
+
+### 11.11 Pembayaran QRIS
+
+**FR-PAY-002** — Pembayaran QRIS
+- Deskripsi: Pembayaran QRIS penuh menggunakan nominal otomatis sesuai tagihan.
+  Tidak ada input nominal manual untuk QRIS penuh. Tidak ada kembalian untuk
+  QRIS. QRIS tidak dianggap berhasil hanya karena nominal sudah sesuai; kasir
+  harus memeriksa keberhasilan pembayaran merchant.
+- Aktor: Kasir, Owner
+- Prioritas: Must Have
+- Preconditions: Transaksi telah dikonfirmasi; total tagihan diketahui.
+- Expected behavior: received == total; qr_amt = total; tidak ada kembalian;
+  kasir mengonfirmasi penerimaan melalui mekanisme merchant; bukti QRIS dapat
+  diunggah.
+- Alternative/error flow: Nominal tidak sesuai tagihan → ditolak; pembayaran
+  belum dikonfirmasi merchant → status belum pasti.
+- Acceptance criteria: Nominal QRIS otomatis = total; tidak ada kembalian;
+  konfirmasi merchant diperlukan sebelum status sukses; kasir dan owner dapat
+  mengunggah bukti pembayaran untuk transaksi yang menjadi kewenangannya.
+- Referensi: PROJECT_SCOPE.md S04, Aturan Bisnis #3, MIGRATION_AUDIT.md §19.5
+- Status: Web requirement
+
+### 11.12 Pembayaran Kombinasi
+
+**FR-PAY-003** — Pembayaran kombinasi tunai–QRIS
+- Deskripsi: Pembayaran dibagi antara tunai dan QRIS. Nominal QRIS harus lebih
+  dari nol dan lebih kecil dari total; nominal cash mencukupi sisa; kembalian
+  dihitung dari kelebihan tunai. Input tunai dan QRIS tersedia.
+- Aktor: Kasir, Owner
+- Prioritas: Must Have
+- Preconditions: Transaksi telah dikonfirmasi; total tagihan diketahui.
+- Expected behavior: qr > 0, qr < total, cash > 0, cash + qr >= total;
+  change = cash - (total - qr); cash_amt dan qr_amt dicatat terpisah.
+- Alternative/error flow: qr >= total → ditolak; cash < sisa → ditolak;
+  total tidak terpenuhi → error.
+- Acceptance criteria: Total pembayaran dan kembalian divalidasi backend;
+  nominal QRIS input manual hanya pada kombinasi; kasir dan owner dapat
+  mengunggah bukti pembayaran.
+- Referensi: PROJECT_SCOPE.md S04, Aturan Bisnis #4, MIGRATION_AUDIT.md §19.6
+- Status: Web requirement
+
+### 11.13 Konfirmasi dan Struk Transaksi
+
+**FR-PAY-004** — Konfirmasi dan struk transaksi
+- Deskripsi: Setelah pembayaran sukses, sistem menampilkan struk dengan
+  rincian transaksi menggunakan historical transaction snapshot.
+- Aktor: Kasir, Owner
+- Prioritas: Must Have
+- Preconditions: Transaksi telah dicatat di server dengan status sukses.
+- Expected behavior: Struk menunjukkan nomor transaksi, item, qty, harga
+  historis, subtotal, total, metode pembayaran, kembalian, waktu.
+- Acceptance criteria: Struk menggunakan data dari server response, bukan
+  memori keranjang; data konsisten dengan database; bukti terkait dengan
+  sale_id yang benar.
+- Referensi: PROJECT_SCOPE.md S07, MIGRATION_AUDIT.md §10
+- Status: Web requirement
+
+### 11.14 Pending Transaction dan Idempotency
+
+**FR-PEND-001** — Pending transaction dan idempotency key
+- Deskripsi: Transaksi dengan hasil yang belum pasti dapat dipulihkan secara
+  aman menggunakan idempotency key. Browser refresh tidak menghilangkan
+  informasi pending. Retry tidak menghasilkan transaksi ganda.
+- Aktor: Kasir, Owner
+- Prioritas: Must Have
+- Preconditions: Transaksi sedang diproses atau hasil belum pasti.
+- Expected behavior:
+  1. Key baru dengan payload valid: proses transaksi.
+  2. Key sama dan fingerprint identik: kembalikan hasil transaksi atau
+     penolakan sebelumnya tanpa mutasi baru.
+  3. Key sama dengan fingerprint berbeda: konflik, tidak diproses.
+  4. Hasil belum pasti akibat gangguan jaringan: pertahankan pending journal.
+  5. Penolakan definitif yang tervalidasi: selesaikan pending journal.
+  6. Penolakan ambigu atau tidak dapat diverifikasi: jangan hapus pending
+     journal.
+  Pemulihan transaksi harus tetap dapat dilakukan ketika shift sudah ditutup
+  atau katalog telah berubah. Jangan membuat UUID baru secara otomatis untuk
+  transaksi dengan hasil belum pasti. Simpan payload transaksi asli untuk
+  retry. Pending journal browser tidak boleh menyimpan password, token, atau
+  kredensial.
+- Alternative/error flow: Replay dengan key sama dan fingerprint identik mengembalikan hasil sebelumnya tanpa mutasi baru; key sama dengan fingerprint berbeda → konflik (409), tidak diproses; hasil belum pasti → mekanisme pemulihan tanpa keranjang terkunci permanen.
+- Acceptance criteria: Tidak ada transaksi ganda dari retry; pending dapat
+  dipulihkan setelah refresh; credential tidak disimpan dalam pending;
+  pemulihan bekerja setelah shift ditutup atau katalog berubah.
+- Referensi: PROJECT_SCOPE.md S03, Aturan Bisnis #5, MIGRATION_AUDIT.md §19.2 (BUG-04), §12.12
+- Status: Web requirement
+
+### 11.15 Inventori dan Mutasi Stok
+
+**FR-INV-002** — Manajemen inventori dan mutasi stok
+- Deskripsi: Sistem mencatat semua pergerakan stok (awal, masuk, keluar,
+  penyesuaian) dengan actor, waktu, dan alasan. Stok tidak boleh negatif.
+- Aktor: Owner, Kasir
+- Prioritas: Must Have
+- Preconditions: Katalog produk tersedia; shift aktif untuk transaksi keluar.
+- Expected behavior: Setiap penjualan membuat stock_movement type 'keluar';
+  delivery membuat type 'masuk'; penyesuaian membuat type 'penyesuaian' dengan
+  otorisasi owner.
+- Alternative/error flow: Stok tidak mencukupi → transaksi ditolak (409);
+  stok negatif dicegah oleh trigger database.
+- Acceptance criteria: Semua perubahan stok dapat ditelusuri; stok tidak
+  negatif; stock_movement memiliki reference_id yang valid.
+- Referensi: PROJECT_SCOPE.md S05, Aturan Bisnis #5, MIGRATION_AUDIT.md §9.3
+- Status: Web requirement
+
+### 11.16 Manajemen Katalog Produk
+
+**FR-CATALOG-001** — Manajemen katalog produk
+- Deskripsi: Owner menambah, mengedit, dan menonaktifkan produk dalam katalog
+  dengan nama, harga, type (eceran/paket), unit, dan status aktif.
+- Aktor: Owner
+- Prioritas: Must Have
+- Preconditions: Pengguna login sebagai owner.
+- Expected behavior: Produk dapat ditambahkan/diupdate; produk nonaktif tidak
+  muncul dalam katalog POS; historical price dipertahankan untuk transaksi
+  lama.
+- Acceptance criteria: Hanya owner yang dapat mengelola katalog; produk
+  nonaktif tidak dapat dijual; data konsisten di database.
+- Referensi: PROJECT_SCOPE.md S02, MIGRATION_AUDIT.md §10
+- Status: Web requirement
+
+### 11.17 Foto Produk
+
+**FR-PHOTO-001** — Foto produk (P1)
+- Deskripsi: Owner dapat mengunggah, mengubah, dan menampilkan foto produk
+  dalam katalog dan halaman pengelolaan produk.
+- Aktor: Owner
+- Prioritas: Could Have (P1)
+- Preconditions: Katalog produk tersedia; endpoint foto tersedia.
+- Expected behavior: Foto produk diunggah sebagai file (JPEG/PNG/WebP, max
+  5MB, 2048x2048); path disimpan di catalog.photo_ref; dapat ditampilkan di
+  katalog.
+- Acceptance criteria: Foto tervalidasi ukuran dan format; hanya owner yang
+  dapat mengelola foto; foto dapat dihapus.
+- Referensi: PROJECT_SCOPE.md S09, MIGRATION_AUDIT.md §8.3
+- Status: Future development
+
+### 11.18 Koreksi Transaksi
+
+**FR-CORRECTION-001** — Koreksi transaksi dan stok
+- Deskripsi: Owner dapat melakukan koreksi transaksi (batal dengan refund) dan
+  penyesuaian stok dengan alasan, aktor, dan waktu. Koreksi menghasilkan audit
+  trail.
+- Aktor: Owner
+- Prioritas: Must Have
+- Preconditions: Transaksi atau mutasi stok tersedia; pengguna login sebagai owner.
+- Expected behavior: Transaksi batal mendapatkan status 'batal'; stok dikembalikan
+  sesuai aturan; correction dicatat dengan operation_id untuk idempotensi.
+- Alternative/error flow: Transaksi sudah dibatalkan → tidak dapat dibatalkan
+  lagi; stok tidak mencukupi untuk penyesuaian → ditolak.
+- Acceptance criteria: Koreksi memiliki jejak audit lengkap; stok dikembalikan
+  sesuai komposisi paket; operation_id mencegah koreksi ganda.
+- Referensi: PROJECT_SCOPE.md §6 (detail pembatalan/refund), MIGRATION_AUDIT.md §10
+- Status: Web requirement
+
+### 11.19 Retur dan Refund
+
+**FR-RETURN-001** — Retur dan refund
+- Deskripsi: Owner dapat mencatat retur produk dengan refund tunai atau
+  penyesuaian stok.
+- Aktor: Owner
+- Prioritas: Must Have
+- Preconditions: Transaksi asli tersedia; produk dapat dikembalikan.
+- Expected behavior: Retur mencatat produk yang dikembalikan, qty, alasan;
+  stok dikembalikan jika berlaku; refund dicatat dalam koreksi.
+- Acceptance criteria: Retur memiliki referensi ke transaksi asli; stok
+  dikembalikan sesuai aturan; refund divalidasi backend.
+- Referensi: PROJECT_SCOPE.md §6, MIGRATION_AUDIT.md §10
+- Status: Web requirement
+
+### 11.20 Rekonsiliasi QRIS dan Bukti Pembayaran
+
+**FR-RECON-001** — Rekonsiliasi QRIS dan bukti pembayaran
+- Deskripsi: Owner melakukan rekonsiliasi QRIS per periode, membandingkan
+  total POS dengan total merchant, mencatat selisih. Bukti pembayaran QRIS
+  dapat diunggah dan ditinjau. Owner melakukan pemeriksaan bukti lintas
+  transaksi.
+- Aktor: Owner
+- Prioritas: Must Have
+- Preconditions: Transaksi QRIS tersedia; periode yang dipilih.
+- Expected behavior: POS QRIS total dihitung dari transaksi; merchant QRIS
+  total diinput owner; selisih dihitung dan dicatat; bukti QRIS dapat
+  ditinjau.
+- Alternative/error flow: Selisih besar → ditandai untuk peninjauan;
+  bukti QRIS tidak tersedia → status belum diverifikasi.
+- Acceptance criteria: Rekonsiliasi dicatat per periode; selisih dapat
+  ditinjau; bukti QRIS terkait dengan sale_id yang benar; kegagalan upload
+  bukti tidak menyebabkan transaksi penjualan dicatat dua kali.
+- Referensi: PROJECT_SCOPE.md S04, S08, MIGRATION_AUDIT.md §10
+- Status: Web requirement
+
+### 11.21 Riwayat Transaksi dan Shift
+
+**FR-HISTORY-001** — Riwayat transaksi dan shift
+- Deskripsi: Pengguna melihat riwayat transaksi dan shift. Kasir melihat
+  miliknya; Owner melihat semua shift.
+- Aktor: Owner, Kasir
+- Prioritas: Must Have
+- Preconditions: Transaksi dan shift tersimpan dalam database.
+- Expected behavior: Riwayat dapat difilter per tanggal, shift, dan pengguna;
+  detail transaksi dapat dilihat termasuk item dan metode pembayaran.
+- Acceptance criteria: Riwayat konsisten dengan database; kasir tidak dapat
+  melihat shift kasir lain.
+- Referensi: PROJECT_SCOPE.md S07, MIGRATION_AUDIT.md §10
+- Status: Web requirement
+
+### 11.22 Laporan Keuangan (P0)
+
+**FR-REPORT-001** — Laporan keuangan harian dan bulanan
+- Deskripsi: Owner melihat laporan harian dan bulanan (P0). Laporan menunjukkan omset tunai/QRIS, total, jumlah transaksi, dan stok untuk periode yang dipilih.
+- Aktor: Owner
+- Prioritas: Must Have
+- Preconditions: Data transaksi tersedia untuk periode yang dipilih.
+- Expected behavior: Laporan menampilkan omset tunai, omset QRIS, total, dan jumlah transaksi per periode.
+- Acceptance criteria: Laporan konsisten dengan data transaksi disimpan; filter per periode dan shift berfungsi.
+- Referensi: PROJECT_SCOPE.md S08, MIGRATION_AUDIT.md §10
+- Status: Web requirement
+
+### 11.23 Ekspor PDF Laporan (P1)
+
+**FR-REPORT-002** — Ekspor PDF laporan
+- Deskripsi: Owner dapat mengekspor laporan keuangan dalam format PDF (P1).
+- Aktor: Owner
+- Prioritas: Could Have
+- Preconditions: Laporan keuangan (P0) tersedia; data transaksi untuk periode yang dipilih.
+- Expected behavior: Ekspor PDF dapat diunduh melalui browser menggunakan data laporan yang sama dengan preview.
+- Acceptance criteria: PDF dapat dibuka dan dicetak; data ekspor konsisten dengan preview laporan; tidak ada perhitungan laporan yang dibangun ulang di frontend.
+- Referensi: PROJECT_SCOPE.md S10, MIGRATION_AUDIT.md §10
+- Status: Future development
+
+### 11.24 Manajemen Akun
+
+**FR-ACCOUNT-001** — Manajemen akun pengguna
+- Deskripsi: Owner dapat menambah, mengedit, dan menonaktifkan akun kasir dengan
+  role dan status aktif.
+- Aktor: Owner
+- Prioritas: Must Have
+- Preconditions: Pengguna login sebagai owner.
+- Expected behavior: Akun baru dapat dibuat dengan kata sandi; role dapat
+  diubah; akun nonaktif tidak dapat login.
+- Acceptance criteria: Hanya owner yang dapat mengelola akun; kata sandi
+  tidak disimpan dalam bentuk teks biasa; RBAC diterapkan di server.
+- Referensi: PROJECT_SCOPE.md S01, MIGRATION_AUDIT.md §10
+- Status: Web requirement
+
+### 11.25 Backup dan Recovery
+
+**FR-BACKUP-001** — Backup dan recovery database
+- Deskripsi: Terdapat prosedur pencadangan dan pemulihan data SQLite sebelum
+  penggunaan operasional.
+- Aktor: Sistem / Owner
+- Prioritas: Must Have
+- Preconditions: Database SQLite tersedia.
+- Expected behavior: Backup dapat dibuat dan diuji; recovery dapat
+  memulihkan data ke titik tertentu.
+- Acceptance criteria: Backup tersedia dan dapat diverifikasi; recovery memulihkan ke titik backup terakhir; target kehilangan data dan waktu pemulihan realistis (tidak janjikan nol kehilangan data tanpa mekanisme pendukung).
+- Referensi: PROJECT_SCOPE.md §7 (Keandalan), MIGRATION_AUDIT.md §9.5
+- Status: Web requirement
+================================================================================
+12. BUSINESS RULES
+================================================================================
+
+| ID | Aturan Bisnis | Sumber | Status |
+|----|---------------|--------|--------|
+| BR-STOCK-001 | Stok berkurang sesuai komposisi paket (8 unit stok gabungan per paket). | PROJECT_SCOPE.md §6 | Existing behavior verified |
+| BR-STOCK-002 | Stok tidak boleh negatif akibat transaksi. | PROJECT_SCOPE.md §6 | Existing behavior verified |
+| BR-STOCK-003 | Stok tidak di-reset ketika shift berganti. | PROJECT_SCOPE.md | Existing behavior verified |
+| BR-PAY-001 | Pembayaran tunai: nominal diterima tidak boleh kurang dari tagihan; kembalian dihitung otomatis. | PROJECT_SCOPE.md §6 | Existing behavior verified |
+| BR-PAY-002 | QRIS penuh: nominal otomatis sesuai total tagihan; tidak ada input nominal manual; tidak ada kembalian. | PROJECT_SCOPE.md §6 | Existing behavior verified |
+| BR-PAY-003 | Kombinasi tunai–QRIS: QRIS > 0 dan < total; cash > 0; cash + qr >= total; kembalian dari kelebihan tunai. | PROJECT_SCOPE.md §6 | Existing behavior verified |
+| BR-PAY-004 | Input QRIS manual hanya tersedia pada pembayaran kombinasi. | STAGE 3.1 | Existing behavior verified |
+| BR-QRIS-001 | Nominal yang sesuai tidak berarti pembayaran telah terverifikasi otomatis; konfirmasi merchant diperlukan. | PROJECT_SCOPE.md §6, §8 | Existing behavior verified |
+| BR-TXN-001 | Transaksi berhasil tercatat satu kali; percobaan ulang tidak menghasilkan transaksi ganda. | PROJECT_SCOPE.md §6 | Existing behavior verified |
+| BR-TXN-002 | Transaksi gagal tidak mengurangi stok; transaksi berhasil mengurangi stok sesuai aturan. | STAGE 3.1 | Web requirement |
+| BR-TXN-003 | Struk menggunakan historical transaction snapshot (data dari server response). | STAGE 3.1 | Web requirement |
+| BR-SHIFT-001 | Maksimal satu shift aktif pada satu cabang dalam satu waktu. Slot Pagi dan Sore digunakan secara bergantian. | PROJECT_SCOPE.md §3 | Existing behavior verified |
+| BR-SHIFT-002 | Owner dapat mencatat penjualan pada shift miliknya. | STAGE 3.1 | Existing behavior verified |
+| BR-SHIFT-003 | Selisih stok atau kas saat penutupan shift dicatat dengan alasan, aktor, dan waktu; tidak dihilangkan otomatis. | PROJECT_SCOPE.md §6 | Existing behavior verified |
+| BR-SHIFT-004 | Tidak ada penyesuaian stok otomatis tanpa otorisasi owner. Persetujuan penyesuaian tidak dapat diterapkan dua kali. | STAGE 3.1 (BUG-10) | Proposed business rule |
+| BR-AUTH-001 | Pengguna hanya dapat melakukan tindakan sesuai otorisasi di server, bukan hanya pembatasan tampilan frontend. | PROJECT_SCOPE.md §6 | Existing behavior verified |
+| BR-AUTH-002 | Session login tetap tersedia selama valid; logout dan pencabutan sesi berfungsi. | STAGE 3.1 | Web requirement |
+| BR-CUR-001 | Nilai moneter internal berupa integer rupiah; format tampilan menggunakan pemisah ribuan (Rp0, Rp1.000, Rp20.000, Rp150.000, -Rp85.000). | PROJECT_SCOPE.md §3, STAGE 3.1 | Web requirement |
+
+BUG-10 — Stock Discrepancy (Proposed business rule — baseline teknis APPROVED BY PROJECT DEVELOPER, kebijakan operasional PENDING MITRA APPROVAL):
+
+Baseline yang disetujui pengembang:
+- Kasir dapat menutup shift dengan selisih stok disertai alasan wajib.
+- Stok sistem tidak otomatis mengikuti stok fisik.
+- Temuan selisih memiliki audit trail.
+- Owner meninjau dan menyetujui atau menolak penyesuaian.
+- Penyesuaian yang disetujui menghasilkan mutasi stok.
+- Penyesuaian tidak dapat diterapkan dua kali.
+- Selisih yang belum diselesaikan terlihat pada dashboard owner.
+
+Kebijakan operasional (PENDING MITRA APPROVAL):
+- Definisikan penanganan ketika stok sistem berbeda dengan stok fisik dan koreksi belum selesai.
+- Evaluasi risiko penjualan melebihi stok fisik yang tersedia.
+- Jangan menetapkan kebijakan pembatasan penjualan secara sepihak apabila membutuhkan persetujuan mitra.
+- Arsitektur harus mendukung pencatatan, pemeriksaan, dan koreksi tanpa mengunci kebijakan operasional yang belum disetujui.
+
+================================================================================
+13. NON-FUNCTIONAL REQUIREMENTS
+================================================================================
+
+| ID | Kategori | Deskripsi | Prioritas | Status |
+|----|----------|-----------|-----------|--------|
+| NFR-SEC-001 | Keamanan | Autentikasi dengan HttpOnly Cookie, SameSite, Secure pada HTTPS; proteksi CSRF; tidak menyimpan token di localStorage. | Must Have | Web requirement |
+| NFR-SEC-002 | Keamanan | Otorisasi server-side untuk setiap endpoint; role dicek di backend, tidak hanya frontend. | Must Have | Web requirement |
+| NFR-SEC-003 | Keamanan | Validasi input pada semua endpoint; upload file divalidasi (jenis, ukuran). | Must Have | Web requirement |
+| NFR-SEC-004 | Keamanan | Rate limiting pada endpoint login (PROPOSED). | Should Have | Pending approval |
+| NFR-SEC-005 | Keamanan | HTTPS untuk deployment publik. | Must Have | Web requirement |
+| NFR-SEC-006 | Keamanan | XSS protection: sanitasi output, CSP (PROPOSED). | Should Have | Pending approval |
+| NFR-SEC-007 | Keamanan | Upload file: validasi jenis dan ukuran (max 5MB, 2048x2048). | Must Have | Web requirement |
+| NFR-PERF-001 | Performa | Respons utama (login, transaksi, dashboard) dalam < 2 detik pada jaringan LAN satu cabang. | Should Have | Web requirement |
+| NFR-RESP-001 | Responsivitas | Aplikasi dapat digunakan pada HP, tablet, dan desktop tanpa kontrol utama terpotong. | Must Have | Web requirement |
+| NFR-USAB-001 | Usabilitas | Alur kasir ringkas; tombol mudah digunakan; nominal konsisten; status loading/sukses/gagal/belum pasti dibedakan jelas. | Must Have | Web requirement |
+| NFR-ACC-001 | Aksesibilitas | Kontras warna cukup, ukuran tombol yang sesuai untuk layar sentuh, label yang jelas. | Should Have | Web requirement |
+| NFR-DI-001 | Integritas data | Transaksi, pembayaran, dan perubahan stok tervalidasi dan konsisten; kegagalan atau retry tidak menyebabkan duplikasi. | Must Have | Web requirement |
+| NFR-REL-001 | Keandalan | Sistem dapat beroperasi selama satu shift tanpa gangguan; server tersedia untuk transaksi. | Must Have | Web requirement |
+| NFR-MAINT-001 | Pemeliharaan | Struktur kode modular, dokumentasi, version control, dan pengujian dapat dijalankan ulang. | Should Have | Web requirement |
+| NFR-ERR-001 | Error handling | Semua kegagalan API memberikan pesan error yang jelas dan dapat ditindaklanjuti; tidak ada loading tanpa akhir. | Must Have | Web requirement |
+| NFR-AUD-001 | Auditability | Semua perubahan stok, transaksi, dan koreksi dapat ditelusuri dengan actor, waktu, dan alasan. | Must Have | Web requirement |
+| NFR-BACKUP-001 | Backup dan recovery | Terdapat prosedur pencadangan dan pemulihan data SQLite sebelum penggunaan operasional. | Must Have | Web requirement |
+| NFR-BROWSER-001 | Browser compatibility | Dapat diakses melalui browser modern (Chrome, Firefox, Edge, Safari) pada desktop dan mobile. | Should Have | Web requirement |
+
+================================================================================
+14. USER FLOW
+================================================================================
+
+### 14.1 Alur Kasir (Pagi/Sore)
+
+1. Login (username + kata sandi) → Dashboard kasir
+2. Buka shift (pilih slot Pagi/Sore, stok pembuka dari stok sistem terakhir, kas pembuka) — maksimal satu shift aktif per cabang
+3. Lihat katalog produk → Tambah item ke keranjang → Sesuaikan kuantitas (tidak ada scroll reset)
+4. Lihat subtotal dan total → Konfirmasi transaksi
+5. Pilih metode pembayaran (Tunai / QRIS / Kombinasi)
+   - Tunai: Input nominal terima → Sistem hitung kembalian (hanya dari tunai)
+   - QRIS: Nominal otomatis sesuai total → Konfirmasi merchant → Unggah bukti (opsional)
+   - Kombinasi: Input tunai dan QRIS → Sistem validasi dan hitung kembalian
+6. Transaksi sukses → Struk ditampilkan (historical snapshot)
+7. Lakukan transaksi berikutnya atau tutup shift
+8. Tutup shift (input stok fisik, pengeluaran, setoran) → Sistem hitung selisih → Input alasan jika ada selisih → Owner menyetujui atau menolak penyesuaian → Selesai
+9. Logout
+
+### 14.2 Alur Owner
+
+1. Login → Dashboard owner (omset, stok, selisih belum diselesaikan)
+2. Manajemen akun kasir (tambah/edit/nonaktifkan)
+3. Manajemen katalog produk (tambah/edit/nonaktifkan)
+4. Manajemen foto produk (unggah/ubah/hapus) — P1
+5. Penerimaan kiriman stok (delivery)
+6. Rekonsiliasi QRIS (bandingkan POS vs merchant, catat selisih)
+7. Koreksi transaksi dan stok (dengan audit trail)
+8. Retur dan refund
+9. Laporan harian dan bulanan — Ekspor PDF — P1
+10. Riwayat transaksi dan shift semua kasir
+11. Logout
+
+### 14.3 Alur Penanganan Selisih Stok (BUG-10)
+
+1. Kasir menutup shift → Sistem hitung stok sistem vs stok fisik
+2. Jika ada selisih → Tampilkan stok sistem, stok fisik, dan selisih sebelum konfirmasi, wajib input alasan
+3. Simpan selisih sebagai temuan audit (stok sistem, stok fisik, selisih, alasan, aktor, waktu)
+4. Owner meninjau selisih → Setujui atau tolak penyesuaian (tidak dapat diterapkan dua kali)
+5. Jika disetujui → Koreksi menghasilkan mutasi stok dengan audit trail
+6. Dashboard owner menampilkan selisih yang belum diselesaikan
+
+================================================================================
+15. UI/UX REQUIREMENTS
+================================================================================
+
+### 15.1 Daftar Halaman
+
+| Halaman | Role | Deskripsi |
+|---------|------|-----------|
+| Login | Semua | Form username + kata sandi, tombol masuk |
+| Dashboard Kasir | Kasir | Stok sistem, shift aktif, tombol POS, riwayat singkat |
+| Dashboard Owner | Owner | Omset, total penjualan, stok, selisih belum diselesaikan, navigasi manajemen |
+| Buka Shift | Kasir | Pilih slot, input stok dan kas pembuka |
+| Katalog / POS | Kasir, Owner | Daftar produk, keranjang, kuantitas, subtotal, total |
+| Konfirmasi Transaksi | Kasir, Owner | Rincian item, total, tombol konfirmasi/batal |
+| Pembayaran | Kasir, Owner | Pilih metode (Tunai/QRIS/Kombinasi), input nominal, tombol bayar |
+| Struk Transaksi | Kasir, Owner | Rincian lengkap transaksi, waktu, metode, kembalian |
+| Tutup Shift | Kasir | Input stok fisik, pengeluaran, setoran, alasan selisih |
+| Manajemen Katalog | Owner | Daftar produk, tambah/edit/nonaktifkan |
+| Foto Produk | Owner | Unggah, ubah, tampilkan foto — P1 |
+| Manajemen Akun | Owner | Daftar kasir, tambah/edit/nonaktifkan |
+| Riwayat Transaksi | Semua | Filter tanggal/shift/pengguna, detail transaksi |
+| Laporan | Owner | Laporan harian/bulanan, ekspor PDF — P1 |
+| Rekonsiliasi QRIS | Owner | Bandingkan POS vs merchant, catat selisih, bukti pembayaran |
+| Koreksi Transaksi | Owner | Batal transaksi, penyesuaian stok, audit trail |
+
+### 15.2 Navigation Structure
+
+- Sidebar atau bottom navigation untuk navigasi utama
+- Halaman login sebagai entry point
+- Logout tersedia dari setiap halaman utama
+- Breadcrumbs untuk halaman nested (laporan, riwayat)
+
+### 15.3 User Flow per Role
+
+- **Kasir:** Login → Buka Shift → POS → Pembayaran → Struk → (ulang POS) → Tutup Shift → Logout
+- **Owner:** Login → Dashboard → Manajemen (katalog/akun/foto) → Inventori (delivery) → Keuangan (laporan/rekonsiliasi) → Koreksi → Logout
+
+### 15.4 Layout
+
+- **Desktop:** Sidebar kiri + konten utama, tabel lebar, form pada modal atau halaman penuh
+- **Tablet:** Navigasi atas atau sidebar collapse, kartu responsif
+- **Mobile:** Stack vertikal, tombol besar, form dalam modal, navigasi bottom
+
+### 15.5 States
+
+- **Loading:** Indikator visual saat request ke backend (hindari loading tanpa akhir — BUG-01)
+- **Empty:** Tampilan kosong dengan pesan yang jelas (misalnya: "Belum ada transaksi hari ini")
+- **Error:** Pesan error yang dapat ditindaklanjuti, tombol coba lagi
+- **Success:** Konfirmasi visual setelah transaksi sukses
+- **Pending:** Status transaksi belum pasti, tombol coba lagi tersedia
+- **Shift aktif / Shift tidak aktif:** Indikator status shift pada dashboard
+
+### 15.6 Form Validation
+
+- Nominal rupiah harus integer, tidak negatif
+- Kuantitas produk antara 1 dan 1000
+- Pembayaran tunai: received >= total
+- Pembayaran QRIS: received == total (penuh), qr > 0 dan qr < total (kombinasi)
+- Semua field wajib ditandai dan divalidasi sebelum submit; field wajib kosong tidak boleh otomatis dianggap nol
+
+### 15.7 Dialog Konfirmasi
+
+- Konfirmasi sebelum batal transaksi
+- Konfirmasi sebelum tutup shift dengan selisih
+- Konfirmasi sebelum nonaktifkan akun atau produk
+- Konfirmasi sebelum hapus foto produk
+
+### 15.8 Tabel, Filter, Pencarian, Pagination
+
+- Tabel transaksi, riwayat shift, laporan dengan baris yang jelas
+- Filter per tanggal, shift, pengguna, metode pembayaran
+- Pencarian nama produk atau nomor transaksi
+- Pagination untuk daftar panjang
+
+### 15.9 Konsistensi Format Rupiah
+
+- Semua nominal menggunakan format Indonesia: Rp0, Rp1.000, Rp20.000, Rp150.000, -Rp85.000
+- Input dengan prefix Rp terpisah menggunakan angka berformat ribuan
+- Nilai internal dan API tetap integer
+- Pisahkan parser nominal uang dan kuantitas
+- Format diterapkan pada input, output, dashboard, harga produk, struk, setoran, koreksi, rekonsiliasi, laporan, dan PDF
+
+### 15.10 Visual Acceptance
+
+- Desain responsive web pada desktop, tablet, dan mobile dilakukan menggunakan Google Stitch pada tahap terpisah
+- Design system konsisten
+- Struktur layout, tipografi, ikon, card, spacing, navigation, table, input dan footer sesuai desain
+- Semua state utama harus tersedia: loading, empty, error, pending, success, shift aktif dan shift tidak aktif
+- Tombol utama tidak boleh terpotong
+- Tidak ada scroll reset ketika kuantitas berubah
+- Jangan mengganti seluruh desain hanya dengan kumpulan button dan card generik
+- Setiap layar harus dibandingkan dengan referensi Stitch pada state dan viewport setara
+- Visual acceptance harus disertai screenshot aktual aplikasi
+- Keberhasilan build atau automated test tidak membuktikan kesesuaian desain visual
+
+================================================================================
+16. DATA REQUIREMENTS
+================================================================================
+
+### 16.1 Database
+
+- Jenis: SQLite (file tunggal), satu cabang PLAJU
+- Skema: user_version=3, upgrade ke v4 oleh service.py init
+- Tabel: branch, cashier, catalog, correction, delivery, duty, package_composition,
+  qr_reconciliation, replay, sale, sale_item, session, site, stock_movement
+- View: receipt, stock, summary
+
+### 16.2 Entitas Utama
+
+| Entitas | Atribut utama | Keterangan |
+|---------|---------------|------------|
+| cashier | user, role, is_active, salt, hash | Akun owner/kasir |
+| catalog | id, name, price, type, unit, branch_id, is_active, photo_ref | Produk eceran/paket |
+| duty | id, user, slot, opened, sys_open, phys_open, float_cash, closed, ... | Shift Pagi/Sore |
+| sale | id, duty_id, seller, payment_method, cash_amount, qr_amount, status, ... | Transaksi |
+| sale_item | sale_id, catalog_id, quantity, historical_price, subtotal | Item transaksi |
+| stock_movement | id, catalog_id, type, quantity, actor, reference_id, reason | Mutasi stok |
+| delivery | duty_id, receiver, ref, qty, source | Kiriman stok |
+| correction | id, reference_type, reference_id, reason, actor, operation_id | Koreksi |
+| qr_reconciliation | id, branch_id, period, pos_qr_total, merchant_qr_total, difference | Rekonsiliasi QRIS |
+| session | digest, user, expires | Sesi autentikasi |
+| replay | id, fingerprint, result | Idempotensi transaksi |
+
+### 16.3 Integritas Data
+
+- Semua operasi dibungkus BEGIN IMMEDIATE (transaksi SQLite)
+- PRAGMA foreign_keys=on
+- Trigger: one_open, check_stock_non_negative, check_sale_item_active
+- Stok tidak boleh negatif; satu shift aktif per waktu
+
+### 16.4 File Storage
+
+- Foto produk dan bukti QRIS disimpan di file system server
+- Path: .local/product_photos/ dan .local/qris_photos/
+- Akses berdasarkan autentikasi dan hak akses
+
+================================================================================
+17. INTEGRATION REQUIREMENTS
+================================================================================
+
+| Integrasi | Deskripsi | Status |
+|-----------|-----------|--------|
+| Backend Python (service.py) | Endpoint REST JSON via /api, autentikasi bearer token (Android) / HttpOnly Cookie (web) | Existing, diadaptasi |
+| Database SQLite | Penyimpanan data utama | Existing, dipertahankan |
+| File system server | Penyimpanan foto produk dan bukti QRIS | Existing |
+| Browser | Klien utama melalui responsive web | Baru (React) |
+| Payment gateway otomatis | Tidak ada pada v1 | Out of Scope |
+| Printer thermal/Bluetooth | Tidak ada pada v1 | Out of Scope |
+| PWA / Offline | Tidak ada pada v1 | Out of Scope |
+
+Arsitektur API:
+- Development: React + Vite Dev Proxy → Python Backend → SQLite
+- Production: Browser → HTTPS Reverse Proxy → React + Python Backend
+- Jalur komunikasi: /api
+- CORS: hanya jika origin berbeda (PROPOSED)
+
+================================================================================
+18. MIGRATION REQUIREMENTS
+================================================================================
+
+Strategi: Backend-First, Frontend-Rebuild (dari MIGRATION_AUDIT.md v1.1)
+
+| Komponen | Kategori | Aksi |
+|----------|----------|------|
+| Backend service.py | REUSE | Pertahankan, tambah CORS, opsi bind address |
+| Database SQLite | REUSE | Pertahankan, tidak ada migrasi data |
+| Endpoint JSON (15) | REUSE | Expose untuk fetch() browser |
+| Endpoint foto (5) | REUSE | Input file browser mengganti kamera Android |
+| Skema SQL | REUSE | Pertahankan |
+| Tes backend Python | REUSE | Jalankan sebagai regression |
+| Autentikasi token | ADAPT | Strategi penyimpanan browser (HttpOnly Cookie) |
+| Komponen UI | ADAPT | Re-implementasi sebagai React components |
+| Format rupiah | ADAPT | Port ke JavaScript (Intl ID) |
+| CORS | REBUILD | Tambahkan middleware |
+| UI Aktivitas | REBUILD | Buat ulang dengan React + TypeScript |
+| Jaringan (CentralWire) | REBUILD | Ganti dengan fetch() |
+| Kamera QRIS | REBUILD | Input type="file" + kamera web API |
+| Ekspor PDF | REBUILD | jsPDF / window.print |
+| SharedPreferences | REBUILD | localStorage |
+| AndroidManifest/build_demo.py | REMOVE | Tidak relevan web |
+| Tes Android Java | REMOVE | Ganti dengan tes React |
+
+Migrasi schema vs migrasi data: bedakan keduanya; tidak ada migrasi data
+produksi pada tahap awal.
+
+================================================================================
+19. SECURITY REQUIREMENTS
+================================================================================
+
+| ID | Kebutuhan | Implementasi | Status |
+|----|-----------|--------------|--------|
+| SEC-001 | Autentikasi | Bearer token (Android internal), cookie HttpOnly, SameSite=Lax, Secure (HTTPS) untuk web | Web requirement |
+| SEC-002 | Session | Expiration 12 jam, restoration setelah refresh, logout/revocation | Web requirement |
+| SEC-003 | Otorisasi | Role dicek di server setiap endpoint owner-only | Web requirement |
+| SEC-004 | CSRF | Proteksi jika menggunakan cookie | Web requirement |
+| SEC-005 | Rate limiting | Pada endpoint login (PROPOSED) | Pending approval |
+| SEC-006 | Input validation | Semua input divalidasi di backend | Web requirement |
+| SEC-007 | XSS protection | Sanitasi output, CSP (PROPOSED) | Pending approval |
+| SEC-008 | Upload file | Validasi jenis dan ukuran file (max 5MB, 2048x2048) | Web requirement |
+| SEC-009 | HTTPS | Untuk deployment publik | Web requirement |
+| SEC-010 | Credential | Tidak disimpan di localStorage; tidak ada sensitive data dalam pending | Web requirement |
+
+================================================================================
+20. ACCEPTANCE CRITERIA
+================================================================================
+
+| ID | Kriteria | Metode Verifikasi | Status |
+|----|----------|-------------------|--------|
+| AC01 | Login dan fungsi sesuai role; akses tidak sah ditolak server | Uji login RBAC | Web requirement |
+| AC02 | Buka shift, transaksi, tutup shift sesuai aturan | Uji alur POS lengkap | Web requirement |
+| AC03 | Transaksi tunai/QRIS/kombinasi valid berhasil; nominal tidak valid ditolak; total dan kembalian benar | Uji pembayaran | Web requirement |
+| AC04 | Stok berkurang tepat; transaksi gagal/duplikat tidak mengurangi stok dua kali | Uji integritas stok | Web requirement |
+| AC05 | Riwayat, struk, dashboard, laporan konsisten dengan data tersimpan | Uji konsistensi data | Web requirement |
+| AC06 | Alur kasir dan owner pada HP, tablet, desktop tanpa kontrol terhalang | Uji responsivitas | Web requirement |
+| AC07 | Format rupiah konsisten; kuantitas tidak negatif; status tidak ambigu; tidak ada loading tanpa akhir | Uji format dan error handling | Web requirement |
+| AC08 | Skenario UAT inti lulus; tidak ada bug kritis keamanan, pembayaran, transaksi ganda, integritas stok | UAT | Web requirement |
+
+Catatan: Kriteria ini adalah target pengujian, bukan klaim bahwa fitur telah diimplementasikan atau dinyatakan lulus (PROJECT_SCOPE.md §9).
+
+================================================================================
+21. RISK REGISTER
+================================================================================
+
+| Risiko | Dampak | Probabilitas | Mitigasi | Status |
+|--------|--------|--------------|----------|--------|
+| BUG-10: Selisih stok saat tutup shift tidak ditindaklanjuti | Tinggi (integritas data) | Tinggi | Catat selisih dengan audit trail, wajib alasan, owner menyetujui | PROPOSED |
+| BUG-02: Session tidak persisten | Sedang | Sedang | Implementasi session restore dengan cookie HttpOnly | PROPOSED |
+| BUG-04: Pending transaction terkunci | Tinggi | Sedang | Idempotency key, pemeriksaan status sebelum retry | PROPOSED |
+| BUG-07: Crash saat ganti metode pembayaran | Tinggi | Sedang | Validasi state pembayaran di frontend dan backend | PROPOSED |
+| Login tanpa rate limiting | Sedang | Tinggi | Terapkan rate limiting pada endpoint login | PROPOSED |
+| CORS belum ada | Tinggi | Tinggi | Tambahkan middleware CORS sebelum akses browser | PROPOSED |
+| Backend bind 127.0.0.1 | Tinggi | Tinggi | Opsi bind atau reverse proxy loopback | PROPOSED |
+| ThreadingHTTPServer keterbatasan production | Sedang | Sedang | Evaluasi hardening/refactoring atau HTTP framework | PROPOSED |
+| Role Admin belum dikonfirmasi | Sedang | Sedang | Keputusan Owner + Kasir untuk v1, Admin dipertimbangkan | PENDING APPROVAL |
+
+================================================================================
+22. DEPENDENCIES AND ASSUMPTIONS
+================================================================================
+
+Dependencies:
+- Backend Python existing (service.py) tersedia dan dapat diadaptasi
+- Database SQLite existing tersedia dengan skema v3/v4
+- Repository Android (cihuy-android) tersedia sebagai referensi
+- PROJECT_SCOPE.md dan MIGRATION_AUDIT.md v1.1 tersedia sebagai acuan
+
+Assumptions:
+- Satu cabang (PLAJU) untuk v1
+- Dua shift (Pagi, Sore) dengan satu kasir aktif per shift
+- Owner dan Kasir hanya (tidak ada role Admin terpisah pada v1)
+- Koneksi server diperlukan untuk transaksi (tidak ada offline)
+- Backend dapat diakses melalui browser (same-origin atau CORS)
+- Foto disimpan di file system server (tidak ada cloud storage)
+
+================================================================================
+23. IMPLEMENTATION PRIORITIES
+================================================================================
+
+| Prioritas | Fitur | Justifikasi |
+|-----------|-------|-------------|
+| P0 (Must Have) | Autentikasi, RBAC, Buka/Tutup Shift, POS, Pembayaran (Tunai/QRIS/Kombinasi), Inventori, Katalog, Riwayat, Dashboard Owner, Manajemen Akun, Backup | Kebutuhan inti versi pertama (PROJECT_SCOPE.md S01-S08) |
+| P1 (Could Have) | Foto produk, Ekspor laporan PDF | Kelengkapan setelah P0 stabil |
+| Won't Have (v1) | Multi-cabang, Offline, Payment gateway otomatis, PWA, Printer thermal | Out of scope (PROJECT_SCOPE.md §8) |
+
+================================================================================
+24. OPEN QUESTIONS AND APPROVAL
+================================================================================
+
+Keputusan yang sudah disetujui pengembang proyek (APPROVED BY PROJECT DEVELOPER, STAGE 3.2 A2):
+1. Role: Owner + Kasir (tidak ada Admin) untuk v1 — **APPROVED BY PROJECT DEVELOPER**
+2. Autentikasi browser: cookie HttpOnly — **APPROVED BY PROJECT DEVELOPER**
+3. BUG-10: catat selisih stok dengan jejak audit, owner menyetujui penyesuaian — **APPROVED BY PROJECT DEVELOPER** (baseline); kebijakan pembatasan penjualan — PENDING MITRA APPROVAL
+4. Arsitektur API: same-origin dengan reverse proxy — **APPROVED BY PROJECT DEVELOPER**
+
+Pertanyaan terbuka (belum diputuskan):
+1. Apakah database SQLite cukup untuk produksi satu cabang, atau perlu PostgreSQL?
+2. Apakah foto bukti QRIS tetap disimpan di file sistem server, atau pindah ke cloud storage?
+3. Apakah ada estimasi jadwal dan siapa pemilik keputusan teknis?
+4. Apakah PROJECT_SCOPE.md v1.0 Draft disetujui oleh tim dan dosen?
+5. Persetujuan bisnis dan akademik atas PRD v1.2.1 — PENDING ACADEMIC APPROVAL
+
+================================================================================
+25. DEFINITION OF DONE
+================================================================================
+
+- Semua functional requirement P0 memiliki tes penerimaan yang dapat dijalankan
+- Semua business rules diverifikasi terhadap MIGRATION_AUDIT.md v1.1
+- Scope alignment dengan PROJECT_SCOPE.md terdokumentasi
+- Keputusan PROPOSED/PENDING APPROVAL telah mendapatkan persetujuan pengguna
+- Non-functional requirements (keamanan, performa, responsivitas) ditetapkan
+- Risk register telah ditinjau dan mitigasi ditetapkan
+- PRD disetujui oleh tim dan dosen pembimbing sebelum melanjutkan ke desain UI/UX (Google Stitch) dan implementasi
+
+
+================================================================================
+APPENDIX A — REGRESSION PREVENTION MATRIX
+================================================================================
+
+Matriks berikut memetakan setiap temuan bug/UI dari project Android ke requirement terkait, prevention rule, acceptance criteria web, dan skenario regression test. Semua implementasi web yang belum dibuat ditandai NOT IMPLEMENTED atau NOT TESTED. Historical PASS Android tidak digunakan sebagai bukti keberhasilan web.
+
+| ID | Risiko | Deskripsi risiko | Requirement terkait | Prevention rule | Acceptance criteria web | Skenario regression test | Status implementasi web |
+|----|--------|------------------|---------------------|-----------------|-------------------------|--------------------------|-------------------------|
+| BUG-01 | Persistent loading | Loading "Menghubungi pusat..." tidak hilang setelah hasil tersedia | FR-AUTH-001, FR-PAY-001, NFR-ERR-001 | Setiap API call harus memiliki penutupan loading pada success dan failure; tidak ada loading tanpa akhir | Loading berhenti pada setiap response (sukses/gagal); tidak ada layar tertahan loading tanpa tombol coba lagi | Mulai transaksi, simulasikan jaringan lambat, verifikasi loading hilang setelah response | NOT IMPLEMENTED |
+| BUG-02 | Session persistence | Sesi login tidak persisten setelah browser refresh | FR-AUTH-002, SEC-002 | Sesi dipulihkan melalui HttpOnly cookie + pemeriksaan ke backend; tidak melewati login ulang selama valid | Browser refresh mempertahankan sesi yang valid; sesi expired memaksa login ulang | Login, refresh halaman, verifikasi sesi masih aktif; logout, refresh, verifikasi diarahkan ke login | NOT IMPLEMENTED |
+| BUG-03 | Global rupiah formatting and parsing | Input nominal rupiah tidak memiliki pemisah ribuan; parsing tidak aman | BR-CUR-001, NFR-USAB-001 | Satu utility format/parse rupiah (Rp0, Rp1.000, Rp20.000, Rp150.000, -Rp85.000); pisahkan parser nominal uang dan kuantitas; field wajib kosong tidak dianggap nol | Semua halaman (input, struk, laporan, dashboard) menggunakan format konsisten; parsing aman dari format titik ribuan | Input nominal dengan pemisah ribuan, verifikasi tampilan dan nilai terkirim ke backend | NOT IMPLEMENTED |
+| BUG-04 | Definitive rejection recovery | Pending journal terkunci saat penolakan definitif + shift tidak aktif/reload gagal | FR-PEND-001, BR-TXN-001 | Idempotency key stabil; definitive rejection menyelesaikan pending hanya jika key dan fingerprint sesuai; generic error bukan definitive rejection | Tidak ada transaksi ganda dari retry; pending dapat dipulihkan setelah refresh; pemulihan bekerja setelah shift ditutup/katalog berubah | Simulasikan gangguan jaringan, verifikasi pending journal tidak terkunci, coba ulang dengan key sama | NOT IMPLEMENTED |
+| BUG-05 | Scroll reset, negative quantity, dynamic cart banner | Scroll kembali ke atas setelah kuantitas berubah; kuantitas negatif; banner keranjang tidak dinamis | FR-POS-001, FR-POS-003 | Update keranjang in-place tanpa reset scroll; kuantitas dibatasi 1-1000; tombol minus nonaktif pada qty 0 | Kuantitas tidak negatif; tidak ada scroll reset saat mengubah kuantitas; banner total diperbarui secara real-time | Ubah kuantitas berulang kali, verifikasi tidak ada scroll reset dan kuantitas tidak negatif | NOT IMPLEMENTED |
+| BUG-06 | Nested scrolling | ScrollView bersarang pada katalog menyebabkan scroll tidak terkontrol | FR-POS-001 | Hindari nested scrollable container; katalog dan keranjang dalam satu konteks scroll yang valid | Katalog dapat discroll tanpa gangguan dari elemen scroll lain | Buka katalog dengan banyak item, verifikasi scroll halus tanpa nested scroll issue | NOT IMPLEMENTED |
+| BUG-07 | Payment method switching | Dugaan crash saat berganti metode pembayaran; nominal tidak sesuai, kembalian salah | FR-PAY-001, FR-PAY-002, FR-PAY-003, BR-PAY-001, BR-PAY-002, BR-PAY-003 | Reset state pembayaran saat ganti metode; validasi ulang nominal dan kembalian per metode; tombol Bayar diaktifkan hanya saat valid | Berpindah metode Tunai/QRIS/Kombinasi tidak menyebabkan nominal salah atau crash; tombol Bayar berfungsi pada setiap metode | Ganti metode pembayaran beberapa kali, verifikasi total dan kembalian sesuai metode terpilih | NOT IMPLEMENTED |
+| BUG-08 | Tombol Bayar tidak dapat diakses | Tombol Bayar tidak terlihat atau tidak dapat diklik | FR-PAY-001, FR-PAY-002, FR-PAY-003 | Tombol pembayaran di-dock ke halaman utama, selalu terlihat dan dapat diakses | Tombol Bayar selalu terlihat dan dapat diklik setelah keranjang tidak kosong dan total valid | Buka POS, tambah item, verifikasi tombol Bayar terlihat dan dapat diklik | NOT IMPLEMENTED |
+| BUG-09 | Layout Buka Shift tidak dapat digunakan | Tombol Buka Shift dan input Kas terpotong pada viewport kecil | FR-SHIFT-001 | Layout Buka Shift responsif pada mobile/tablet/desktop; input utama tidak terpotong | Buka shift dapat diakses pada semua viewport; input kas pembuka dan stok pembuka terlihat penuh | Buka halaman Buka Shift pada mobile, verifikasi semua input terlihat dan dapat diisi | NOT IMPLEMENTED |
+| BUG-10 | Stock discrepancy handling | Shift ditutup dengan selisih stok fisik non-nol tanpa peringatan/mutasi | FR-SHIFT-002, BR-SHIFT-003, BR-SHIFT-004 | Tampilkan stok sistem, stok fisik, dan selisih sebelum konfirmasi; wajib input alasan; owner menyetujui/tolak; penyesuaian idempotent dengan audit trail | Selisih dicatat sebagai temuan audit; tidak ada penyesuaian otomatis tanpa otorisasi; dashboard owner menampilkan selisih belum diselesaikan | Tutup shift dengan stok fisik berbeda, verifikasi peringatan muncul dan selisih dicatat | NOT IMPLEMENTED |
+| UI-01 | Global Stitch Design Fidelity | Desain final tidak sesuai referensi Google Stitch; tombol generik, scroll reset | NFR-RESP-001, NFR-USAB-001, Section 15.10 | Setiap layar dibandingkan dengan referensi Stitch pada state dan viewport setara; visual acceptance disertai screenshot aktual | Semua state tersedia (loading, empty, error, pending, success, shift aktif/tidak aktif); tombol utama tidak terpotong; tidak ada scroll reset | Bandingkan setiap layar dengan referensi Stitch, kumpulkan screenshot per viewport/state | NOT IMPLEMENTED |
+
+Catatan: Semua status implementasi web di atas adalah NOT IMPLEMENTED karena aplikasi web belum dibangun pada tahap ini.
+
+--- Akhir dokumen PRD versi 1.2.1 ---

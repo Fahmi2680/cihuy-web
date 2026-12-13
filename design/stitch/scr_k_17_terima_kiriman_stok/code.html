@@ -1,0 +1,363 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-K-17 — Terima Kiriman Stok | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div id="drawer-backdrop" onclick="toggleDrawer(false)" class="hidden fixed inset-0 bg-on-surface/40 z-40 lg:hidden"></div>
+
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Desktop Sidebar / Collapsible Drawer -->
+    <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-50 w-[260px] bg-surface-container-lowest border-r border-outline-variant flex flex-col justify-between transform -translate-x-full lg:translate-x-0 lg:static lg:min-h-[1024px] transition-transform duration-surface-enter" data-stitch-vh="lg:min-h-[1024px]===lg:min-h-screen">
+      <div class="flex flex-col gap-gutter-lg p-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm px-gutter-xs py-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCDM31Q8CyMgjAjzdB6NIqdHvAabcvGpzuDfd3hGbPgrA33ySwn6UKCkvOsjVbD0moQya9HDG7GRP_VThM_JW9ZKjEvHgk6TQWqRnMRqpmxO_M8jmfy79QznZ6coYJb4i3jihf1UXePKwRf4cTSiKrG27srmyeP7dZMLXDcHPryUfGLZvxXBCnrTJfPAJSvJKwmtS7X0S_5iJVQ4Xmi3Os5-wJgeqtcQj8cILLftj6_ZTsuwo79SeYu23WZ" alt="Logo Dimsum Mentai Cihuy" class="w-10 h-10 object-contain rounded border border-outline-variant bg-surface-container-lowest p-0.5 shrink-0">
+            <div class="flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">Dimsum Cihuy</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Cabang Plaju</span>
+            </div>
+          </div>
+          <button type="button" onclick="toggleDrawer(false)" aria-label="Tutup menu" class="lg:hidden p-gutter-xs text-on-surface-variant hover:text-on-surface rounded min-w-[44px] min-h-[44px] inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <nav aria-label="Navigasi Kasir" class="flex flex-col gap-gutter-xs">
+          <a href="../scr-k-02-dashboard-kasir-shift-aktif/DashboardKasirShiftAktif.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <a href="../scr-k-05-katalog-pos-keranjang-kosong/KatalogPosKeranjangKosong.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">point_of_sale</span>
+            <span data-design-text-token="label-lg">Catat Penjualan</span>
+          </a>
+          <a href="#terima-stok" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded bg-primary-container text-on-primary-container font-label text-label-lg">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory_2</span>
+            <span data-design-text-token="label-lg">Terima Kiriman Stok</span>
+          </a>
+          <a href="#riwayat" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span>
+            <span data-design-text-token="label-lg">Riwayat Transaksi</span>
+          </a>
+          <a href="../scr-k-18-tutup-shift/TutupShift.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">lock_clock</span>
+            <span data-design-text-token="label-lg">Tutup Shift</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-outline-variant flex flex-col gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm px-gutter-xs">
+          <div class="w-9 h-9 rounded-full bg-surface-container-low border border-outline-variant flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">person</span>
+          </div>
+          <div class="flex flex-col min-w-0">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Rina Sari</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Kasir Pagi • kasir.pagi</span>
+          </div>
+        </div>
+        <a href="../scr-k-01-login/Login.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded border border-outline-variant text-on-surface hover:bg-error-container hover:text-on-error-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Keluar</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Sticky Top Contextual Header -->
+      <header class="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant px-gutter-md lg:px-gutter-xl min-h-[64px] flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <button type="button" onclick="toggleDrawer(true)" aria-label="Buka menu navigasi" class="lg:hidden inline-flex items-center justify-center w-[44px] h-[44px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+          </button>
+          <div class="flex flex-col min-w-0">
+            <h1 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Terima Kiriman Stok</h1>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant tabular-nums">Shift Pagi (08.00–14.00) • Rina Sari</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-gutter-sm shrink-0">
+          <span class="hidden sm:inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-surface-container-low border border-outline-variant text-on-surface-variant">
+            <span class="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">storefront</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Cabang Plaju</span>
+          </span>
+          <span role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container">
+            <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Shift Aktif</span>
+          </span>
+        </div>
+      </header>
+
+      <!-- Main Delivery Content -->
+      <main class="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl pb-24 lg:pb-gutter-xl flex flex-col gap-gutter-lg max-w-5xl w-full mx-auto">
+
+        <!-- Design Demo State Switcher -->
+        <div class="bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs flex flex-wrap items-center gap-gutter-xs">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Status:</span>
+          <button type="button" onclick="setDeliveryState(&#39;normal&#39;)" data-k17-btn="normal" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">Normal</button>
+          <button type="button" onclick="setDeliveryState(&#39;missing-ref&#39;)" data-k17-btn="missing-ref" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Ref Kosong</button>
+          <button type="button" onclick="setDeliveryState(&#39;invalid-qty&#39;)" data-k17-btn="invalid-qty" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Jumlah ≤ 0</button>
+          <button type="button" onclick="setDeliveryState(&#39;duplicate&#39;)" data-k17-btn="duplicate" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Ref Duplikat</button>
+          <button type="button" onclick="setDeliveryState(&#39;unauthorized&#39;)" data-k17-btn="unauthorized" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Shift Tidak Sah</button>
+          <button type="button" onclick="setDeliveryState(&#39;submitting&#39;)" data-k17-btn="submitting" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Memproses</button>
+          <button type="button" onclick="setDeliveryState(&#39;success&#39;)" data-k17-btn="success" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Berhasil</button>
+          <button type="button" onclick="setDeliveryState(&#39;server-error&#39;)" data-k17-btn="server-error" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Server Gangguan</button>
+        </div>
+
+        <div id="k17-alert" role="alert" class="hidden items-start gap-gutter-sm p-gutter-md rounded-md"></div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+          <!-- Left: Delivery Input Form -->
+          <section class="lg:col-span-7 bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-lg">
+            <div class="flex flex-col gap-gutter-xs border-b border-outline-variant pb-gutter-sm">
+              <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Pencatatan Kiriman Stok Masuk</h2>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Skenario independen • Stok sistem tetap hingga server mengonfirmasi</span>
+            </div>
+
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="k17-ref" data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Nomor Referensi Kiriman</label>
+              <input id="k17-ref" type="text" value="KRM-20261211-002" class="w-full min-h-[48px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-mono text-mono-md focus:border-primary focus:ring-1 focus:ring-primary">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Setiap nomor referensi hanya dapat dicatat satu kali (mencegah duplikasi).</span>
+            </div>
+
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="k17-qty" data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Jumlah Stok Diterima (buah)</label>
+              <div class="relative flex items-center">
+                <input id="k17-qty" type="number" min="1" value="40" class="w-full min-h-[56px] pl-gutter-md pr-16 rounded border border-outline-variant bg-surface text-on-surface font-headline text-headline-md tabular-nums focus:border-primary focus:ring-1 focus:ring-primary">
+                <span class="absolute right-4 font-body text-body-md text-on-surface-variant select-none">buah</span>
+              </div>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Gunakan bilangan bulat positif dalam satuan buah (bukan nominal Rupiah).</span>
+            </div>
+          </section>
+
+          <!-- Right: Projected Stock Summary -->
+          <aside class="lg:col-span-5 bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+            <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface border-b border-outline-variant pb-gutter-sm">Proyeksi Perubahan Stok</h2>
+
+            <div class="flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">Stok Sistem Saat Ini</span>
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface tabular-nums">85 buah</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">Jumlah Stok Diterima</span>
+                <span id="k17-sum-in" data-design-text-token="label-lg" class="font-label text-label-lg text-success tabular-nums">+40 buah</span>
+              </div>
+              <div class="border-t border-outline-variant pt-gutter-sm flex items-center justify-between">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Proyeksi Stok Akhir</span>
+                <span id="k17-sum-proj" data-design-text-token="headline-lg" class="font-headline text-headline-lg text-primary tabular-nums">125 buah</span>
+              </div>
+            </div>
+
+            <div class="p-gutter-sm px-gutter-md rounded-md bg-info-container border border-info/20 text-on-info-container flex items-start gap-gutter-xs">
+              <span class="material-symbols-outlined text-[18px] text-info shrink-0 mt-0.5" aria-hidden="true">info</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm">Stok sistem tetap 85 buah sampai pencatatan kiriman berhasil dikonfirmasi server.</span>
+            </div>
+
+            <div class="hidden lg:flex flex-col gap-gutter-sm pt-gutter-sm">
+              <button id="k17-submit-desktop" type="button" onclick="setDeliveryState(&#39;success&#39;)" class="min-h-[48px] w-full px-gutter-lg py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory</span>
+                <span data-design-text-token="label-lg">Terima Kiriman Stok</span>
+              </button>
+              <a href="../scr-k-02-dashboard-kasir-shift-aktif/DashboardKasirShiftAktif.html" class="min-h-[44px] w-full px-gutter-md py-gutter-sm rounded border border-outline-variant text-on-surface hover:bg-surface-container-low font-label text-label-lg inline-flex items-center justify-center">
+                <span data-design-text-token="label-lg">Batal</span>
+              </a>
+            </div>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-outline text-center">SCR-K-17 • Cabang Plaju</span>
+          </aside>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile & Tablet Sticky Bottom Action Bar -->
+  <div class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-container-lowest border-t border-outline-variant p-gutter-sm px-gutter-md flex items-center justify-between gap-gutter-sm">
+    <a href="../scr-k-02-dashboard-kasir-shift-aktif/DashboardKasirShiftAktif.html" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface font-label text-label-lg inline-flex items-center justify-center shrink-0">
+      <span data-design-text-token="label-lg">Batal</span>
+    </a>
+    <button id="k17-submit-mobile" type="button" onclick="setDeliveryState(&#39;success&#39;)" class="min-h-[44px] flex-1 px-gutter-md rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs">
+      <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory</span>
+      <span data-design-text-token="label-lg">Terima Kiriman Stok</span>
+    </button>
+  </div>
+
+  <script>
+    function setDeliveryState(state) {
+      document.querySelectorAll('[data-k17-btn]').forEach(function(b) {
+        b.className = b.getAttribute('data-k17-btn') === state
+          ? 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary'
+          : 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low';
+      });
+
+      var alertEl = document.getElementById('k17-alert');
+      var refInput = document.getElementById('k17-ref');
+      var qtyInput = document.getElementById('k17-qty');
+      var btnDesk = document.getElementById('k17-submit-desktop');
+      var btnMob = document.getElementById('k17-submit-mobile');
+
+      alertEl.className = 'hidden items-start gap-gutter-sm p-gutter-md rounded-md';
+      refInput.value = 'KRM-20261211-002';
+      qtyInput.value = '40';
+      btnDesk.disabled = false;
+      btnMob.disabled = false;
+      btnDesk.className = 'min-h-[48px] w-full px-gutter-lg py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs';
+      btnMob.className = 'min-h-[44px] flex-1 px-gutter-md rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs';
+      btnDesk.innerHTML = '<span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory</span><span data-design-text-token="label-lg">Terima Kiriman Stok</span>';
+      btnMob.innerHTML = '<span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory</span><span data-design-text-token="label-lg">Terima Kiriman Stok</span>';
+
+      if (state === 'missing-ref') {
+        refInput.value = '';
+        alertEl.className = 'flex items-start gap-gutter-sm p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container';
+        alertEl.innerHTML = '<span class="material-symbols-outlined text-[20px] text-error shrink-0 mt-0.5" aria-hidden="true">error</span><div class="flex flex-col"><span class="font-label text-label-lg">Nomor Referensi Wajib Diisi</span><span class="font-body text-body-sm">Masukkan nomor referensi kiriman sebelum mencatat stok masuk.</span></div>';
+      } else if (state === 'invalid-qty') {
+        qtyInput.value = '0';
+        alertEl.className = 'flex items-start gap-gutter-sm p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container';
+        alertEl.innerHTML = '<span class="material-symbols-outlined text-[20px] text-error shrink-0 mt-0.5" aria-hidden="true">error</span><div class="flex flex-col"><span class="font-label text-label-lg">Jumlah Tidak Valid</span><span class="font-body text-body-sm">Jumlah stok diterima harus berupa bilangan bulat positif (&ge; 1 buah).</span></div>';
+      } else if (state === 'duplicate') {
+        alertEl.className = 'flex items-start gap-gutter-sm p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container';
+        alertEl.innerHTML = '<span class="material-symbols-outlined text-[20px] text-error shrink-0 mt-0.5" aria-hidden="true">content_copy</span><div class="flex flex-col"><span class="font-label text-label-lg">Referensi Kiriman Duplikat</span><span class="font-body text-body-sm">Referensi KRM-20261211-002 sudah pernah dicatat. Permintaan ditolak agar stok tidak bertambah ganda.</span></div>';
+      } else if (state === 'unauthorized') {
+        alertEl.className = 'flex items-start gap-gutter-sm p-gutter-md rounded-md bg-warning-container border border-warning/30 text-on-warning-container';
+        alertEl.innerHTML = '<span class="material-symbols-outlined text-[20px] text-warning shrink-0 mt-0.5" aria-hidden="true">lock</span><div class="flex flex-col"><span class="font-label text-label-lg">Tidak Ada Shift Aktif yang Sah</span><span class="font-body text-body-sm">Hanya operator shift aktif yang berwenang mencatat penerimaan kiriman stok.</span></div>';
+        btnDesk.disabled = true;
+        btnMob.disabled = true;
+        btnDesk.className = 'min-h-[48px] w-full px-gutter-lg py-gutter-sm rounded bg-surface-container text-on-surface-variant font-label text-label-lg cursor-not-allowed inline-flex items-center justify-center gap-gutter-xs';
+        btnMob.className = 'min-h-[44px] flex-1 px-gutter-md rounded bg-surface-container text-on-surface-variant font-label text-label-lg cursor-not-allowed inline-flex items-center justify-center gap-gutter-xs';
+      } else if (state === 'submitting') {
+        btnDesk.disabled = true;
+        btnMob.disabled = true;
+        btnDesk.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin" aria-hidden="true">progress_activity</span><span data-design-text-token="label-lg">Menyimpan Kiriman...</span>';
+        btnMob.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin" aria-hidden="true">progress_activity</span><span data-design-text-token="label-lg">Menyimpan...</span>';
+      } else if (state === 'success') {
+        alertEl.className = 'flex items-start gap-gutter-sm p-gutter-md rounded-md bg-success-container border border-success/30 text-on-success-container';
+        alertEl.innerHTML = '<span class="material-symbols-outlined text-[20px] text-success shrink-0 mt-0.5" aria-hidden="true">check_circle</span><div class="flex flex-col"><span class="font-label text-label-lg">Kiriman Stok Berhasil Dicatat</span><span class="font-body text-body-sm">Referensi KRM-20261211-002 (+40 buah) dikonfirmasi server. Stok sistem kini 125 buah.</span></div>';
+      } else if (state === 'server-error') {
+        alertEl.className = 'flex items-start gap-gutter-sm p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container';
+        alertEl.innerHTML = '<span class="material-symbols-outlined text-[20px] text-error shrink-0 mt-0.5" aria-hidden="true">cloud_off</span><div class="flex flex-col"><span class="font-label text-label-lg">Server Tidak Tersedia</span><span class="font-body text-body-sm">Gagal mencatat kiriman stok. Stok sistem tetap 85 buah; coba lagi setelah koneksi pulih.</span></div>';
+      }
+    }
+
+    function toggleDrawer(open) {
+      var sidebar = document.getElementById('app-sidebar');
+      var backdrop = document.getElementById('drawer-backdrop');
+      if (open) {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+    }
+  </script>
+
+
+</body></html>

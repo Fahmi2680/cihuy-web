@@ -1,0 +1,528 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-O-08 — Inventori dan Mutasi Stok | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div id="drawer-backdrop" onclick="toggleDrawer(false)" class="hidden fixed inset-0 bg-on-surface/40 z-40 lg:hidden"></div>
+
+  <!-- Movement Detail Drawer -->
+  <div id="detail-drawer-backdrop" onclick="toggleDetailDrawer(false)" class="hidden fixed inset-0 bg-on-surface/40 z-50 justify-end">
+    <aside class="w-full max-w-md bg-surface-container-lowest min-h-[1024px] border-l border-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-lg shadow-lg" onclick="event.stopPropagation()" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col gap-gutter-lg">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-gutter-md">
+          <div class="flex flex-col">
+            <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Detail Mutasi Stok</h2>
+            <span id="det-ref" data-design-text-token="mono-md" class="font-mono text-mono-md text-primary">TRX-20261211-013</span>
+          </div>
+          <button type="button" onclick="toggleDetailDrawer(false)" aria-label="Tutup detail" class="min-w-[44px] min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <div class="flex flex-col gap-gutter-sm text-body-md">
+          <div class="flex justify-between py-gutter-xs border-b border-outline-variant">
+            <span class="text-on-surface-variant">Tanggal &amp; Waktu</span>
+            <span id="det-time" class="font-label text-label-md tabular-nums">11 Des 2026 • 11.52 WIB</span>
+          </div>
+          <div class="flex justify-between py-gutter-xs border-b border-outline-variant">
+            <span class="text-on-surface-variant">Jenis Mutasi</span>
+            <span id="det-type" class="font-label text-label-md">Penjualan</span>
+          </div>
+          <div class="flex justify-between py-gutter-xs border-b border-outline-variant">
+            <span class="text-on-surface-variant">Operator</span>
+            <span id="det-op" class="font-label text-label-md">Rina Sari (Kasir Pagi)</span>
+          </div>
+          <div class="flex justify-between py-gutter-xs border-b border-outline-variant">
+            <span class="text-on-surface-variant">Perubahan Stok</span>
+            <span id="det-qty" class="font-title text-title-md text-error tabular-nums">-8 buah</span>
+          </div>
+          <div class="flex justify-between py-gutter-xs border-b border-outline-variant">
+            <span class="text-on-surface-variant">Saldo Stok Akhir</span>
+            <span id="det-bal" class="font-title text-title-md tabular-nums">69 buah</span>
+          </div>
+          <div class="flex flex-col gap-gutter-xs pt-gutter-xs">
+            <span class="text-on-surface-variant">Keterangan</span>
+            <p id="det-note" class="p-gutter-sm rounded bg-surface-container-low border border-outline-variant text-on-surface">Penjualan 1 paket Dimsum Mozarella (komposisi 8 buah)</p>
+          </div>
+        </div>
+      </div>
+
+      <button type="button" onclick="toggleDetailDrawer(false)" class="min-h-[44px] w-full rounded border border-outline-variant text-on-surface hover:bg-surface-container-low font-label text-label-lg">
+        <span data-design-text-token="label-lg">Tutup</span>
+      </button>
+    </aside>
+  </div>
+
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Owner Sidebar (Exact 10-item shell parity) -->
+    <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-50 w-[260px] bg-surface-container-lowest border-r border-outline-variant flex flex-col justify-between transform -translate-x-full lg:translate-x-0 lg:static lg:min-h-[1024px] transition-transform duration-surface-enter" data-stitch-vh="lg:min-h-[1024px]===lg:min-h-screen">
+      <div class="flex flex-col gap-gutter-md p-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm px-gutter-xs py-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCDM31Q8CyMgjAjzdB6NIqdHvAabcvGpzuDfd3hGbPgrA33ySwn6UKCkvOsjVbD0moQya9HDG7GRP_VThM_JW9ZKjEvHgk6TQWqRnMRqpmxO_M8jmfy79QznZ6coYJb4i3jihf1UXePKwRf4cTSiKrG27srmyeP7dZMLXDcHPryUfGLZvxXBCnrTJfPAJSvJKwmtS7X0S_5iJVQ4Xmi3Os5-wJgeqtcQj8cILLftj6_ZTsuwo79SeYu23WZ" alt="Logo Dimsum Mentai Cihuy" class="w-10 h-10 object-contain rounded border border-outline-variant bg-surface-container-lowest p-0.5 shrink-0">
+            <div class="flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">Dimsum Cihuy</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Cabang Plaju</span>
+            </div>
+          </div>
+          <button type="button" onclick="toggleDrawer(false)" aria-label="Tutup menu" class="lg:hidden p-gutter-xs text-on-surface-variant hover:text-on-surface rounded min-w-[44px] min-h-[44px] inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <nav aria-label="Navigasi Owner" class="flex flex-col gap-gutter-xs">
+          <a href="../scr-o-01-dashboard-owner-shift-tidak-aktif/DashboardOwnerShiftTidakAktif.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <a href="../scr-k-05-katalog-pos-keranjang-kosong/KatalogPosKeranjangKosong.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">point_of_sale</span>
+            <span data-design-text-token="label-lg">Kasir / POS</span>
+          </a>
+          <a href="#produk" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">restaurant_menu</span>
+            <span data-design-text-token="label-lg">Produk</span>
+          </a>
+          <a href="#inventori" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded bg-primary-container text-on-primary-container font-label text-label-lg">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory_2</span>
+            <span data-design-text-token="label-lg">Inventori</span>
+          </a>
+          <a href="#akun-kasir" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">badge</span>
+            <span data-design-text-token="label-lg">Akun Kasir</span>
+          </a>
+          <a href="#riwayat" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span>
+            <span data-design-text-token="label-lg">Riwayat</span>
+          </a>
+          <a href="../scr-k-20-selisih-stok-dan-kas/SelisihStokDanKas.html" class="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">tune</span>
+              <span data-design-text-token="label-lg">Koreksi</span>
+            </span>
+            <span class="inline-flex items-center justify-center min-w-[20px] h-[20px] px-gutter-xs rounded-full bg-warning-container text-on-warning-container font-label text-label-md tabular-nums">1</span>
+          </a>
+          <a href="#rekonsiliasi-qris" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">qr_code_scanner</span>
+            <span data-design-text-token="label-lg">Rekonsiliasi QRIS</span>
+          </a>
+          <a href="#laporan" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">analytics</span>
+            <span data-design-text-token="label-lg">Laporan</span>
+          </a>
+          <a href="#pengaturan" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg">Pengaturan</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-outline-variant flex flex-col gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm px-gutter-xs">
+          <div class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">verified_user</span>
+          </div>
+          <div class="flex flex-col min-w-0">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Budi Santoso</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Owner • owner.cihuy</span>
+          </div>
+        </div>
+        <a href="../scr-k-01-login/Login.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded border border-outline-variant text-on-surface hover:bg-error-container hover:text-on-error-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Keluar</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Sticky Top Contextual Header -->
+      <header class="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant px-gutter-md lg:px-gutter-xl min-h-[64px] flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <button type="button" onclick="toggleDrawer(true)" aria-label="Buka menu navigasi" class="lg:hidden inline-flex items-center justify-center w-[44px] h-[44px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+          </button>
+          <div class="flex flex-col min-w-0">
+            <h1 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Inventori &amp; Mutasi Stok</h1>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Cabang Plaju • Jejak mutasi stok terverifikasi</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-gutter-sm shrink-0">
+          <span class="hidden sm:inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-surface-container-low border border-outline-variant text-on-surface-variant">
+            <span class="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">storefront</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Cabang Plaju</span>
+          </span>
+        </div>
+      </header>
+
+      <!-- Main Inventory Content -->
+      <main class="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto">
+
+        <!-- Demo State Switcher -->
+        <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Data contoh mutasi stok (satuan buah)</span>
+          <div class="bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs flex flex-wrap items-center gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Status:</span>
+            <button type="button" onclick="setInvState(&#39;normal&#39;)" data-o8-btn="normal" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">Normal</button>
+            <button type="button" onclick="setInvState(&#39;loading&#39;)" data-o8-btn="loading" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Memuat</button>
+            <button type="button" onclick="setInvState(&#39;empty&#39;)" data-o8-btn="empty" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Kosong</button>
+            <button type="button" onclick="setInvState(&#39;error&#39;)" data-o8-btn="error" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Error</button>
+          </div>
+        </div>
+
+        <!-- Unresolved Stock Discrepancy Alert -->
+        <div role="alert" class="p-gutter-md rounded-md bg-warning-container border border-warning/30 text-on-warning-container flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+          <div class="flex items-start gap-gutter-sm">
+            <span class="material-symbols-outlined text-[22px] text-warning shrink-0 mt-0.5" aria-hidden="true">warning</span>
+            <div class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">1 Selisih Stok Belum Diselesaikan (-5 buah)</span>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm">
+                Dilaporkan pada Shift Pagi (11 Des 2026). Selisih fisik tidak otomatis menjadi mutasi stok; stok sistem tetap <strong>69 buah</strong> hingga penyesuaian resmi disetujui.
+              </p>
+            </div>
+          </div>
+          <a href="../scr-k-20-selisih-stok-dan-kas/SelisihStokDanKas.html" class="min-h-[44px] px-gutter-md rounded bg-surface-container-lowest border border-outline-variant text-on-surface hover:bg-surface-container-low font-label text-label-md inline-flex items-center justify-center shrink-0">
+            <span data-design-text-token="label-md">Lihat Temuan Selisih</span>
+          </a>
+        </div>
+
+        <!-- Inventory KPI Cards -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md items-stretch">
+          <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Stok Sistem Saat Ini</span>
+            <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-primary tabular-nums">69 buah</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Saldo terverifikasi</span>
+          </article>
+          <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Total Stok Masuk</span>
+            <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-success tabular-nums">+10 buah</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Kiriman pembuka</span>
+          </article>
+          <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Total Stok Keluar</span>
+            <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface tabular-nums">-16 buah</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Penjualan 2 paket</span>
+          </article>
+          <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Mutasi Terakhir</span>
+            <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface tabular-nums">-8 buah</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">11 Des • 11.52 WIB</span>
+          </article>
+        </section>
+
+        <!-- Error State (Hidden by default) -->
+        <div id="o8-error" role="alert" class="hidden items-center justify-between gap-gutter-md p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-[20px] text-error shrink-0" aria-hidden="true">cloud_off</span>
+            <span data-design-text-token="body-md" class="font-body text-body-md">Gagal memuat riwayat mutasi stok dari server.</span>
+          </div>
+          <button type="button" onclick="setInvState(&#39;normal&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-lowest border border-outline-variant text-on-surface font-label text-label-md">Coba Lagi</button>
+        </div>
+
+        <!-- Filters & Movement Table Card -->
+        <section class="bg-surface-container-lowest border border-outline-variant rounded-md overflow-hidden flex flex-col">
+
+          <!-- Filter Bar -->
+          <div class="p-gutter-md lg:p-gutter-lg border-b border-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm">
+            <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Riwayat Mutasi Stok</h2>
+            <div class="flex flex-wrap items-center gap-gutter-xs">
+              <select aria-label="Filter rentang tanggal" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+                <option>Hari Ini (11 Des 2026)</option>
+                <option>7 Hari Terakhir</option>
+                <option>Bulan Ini</option>
+              </select>
+              <select aria-label="Filter jenis mutasi" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+                <option>Semua Jenis Mutasi</option>
+                <option>Kiriman Masuk</option>
+                <option>Penjualan</option>
+                <option>Koreksi Resmi</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Skeleton (Hidden by default) -->
+          <div id="o8-skeleton" class="hidden p-gutter-lg flex-col gap-gutter-sm" aria-busy="true">
+            <div class="h-10 bg-surface-container rounded animate-pulse"></div>
+            <div class="h-10 bg-surface-container rounded animate-pulse"></div>
+            <div class="h-10 bg-surface-container rounded animate-pulse"></div>
+          </div>
+
+          <!-- Empty State (Hidden by default) -->
+          <div id="o8-empty" class="hidden p-gutter-xl flex-col items-center text-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-[32px] text-on-surface-variant" aria-hidden="true">inventory_2</span>
+            <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Belum Ada Mutasi Stok</span>
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">Tidak ada pergerakan stok pada rentang tanggal dan filter yang dipilih.</span>
+          </div>
+
+          <!-- Desktop & Tablet Table -->
+          <div id="o8-table-wrap" class="hidden md:block overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-surface-container-low border-b border-outline-variant">
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Tanggal &amp; Waktu</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Referensi</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Jenis Mutasi</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Operator</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant text-right">Stok Masuk</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant text-right">Stok Keluar</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant text-right">Saldo Stok</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Keterangan</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-outline-variant text-body-sm">
+                <tr onclick="openDetail(&#39;TRX-20261211-013&#39;,&#39;11 Des 2026 • 11.52 WIB&#39;,&#39;Penjualan&#39;,&#39;Rina Sari (Kasir Pagi)&#39;,&#39;-8 buah&#39;,&#39;69 buah&#39;,&#39;Penjualan 1 paket Dimsum Mozarella&#39;)" class="hover:bg-surface-container-low cursor-pointer">
+                  <td class="py-gutter-md px-gutter-md tabular-nums">11 Des 2026 • 11.52</td>
+                  <td class="py-gutter-md px-gutter-md font-mono text-mono-md text-primary">TRX-20261211-013</td>
+                  <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-surface-container-low text-on-surface font-label text-label-sm">Penjualan</span></td>
+                  <td class="py-gutter-md px-gutter-md">Rina Sari</td>
+                  <td class="py-gutter-md px-gutter-md text-right tabular-nums text-on-surface-variant">0 buah</td>
+                  <td class="py-gutter-md px-gutter-md text-right tabular-nums text-error font-label">-8 buah</td>
+                  <td class="py-gutter-md px-gutter-md text-right tabular-nums font-title text-title-md">69 buah</td>
+                  <td class="py-gutter-md px-gutter-md text-on-surface-variant">Penjualan 1 paket Dimsum Mozarella</td>
+                </tr>
+                <tr onclick="openDetail(&#39;TRX-20261211-012&#39;,&#39;11 Des 2026 • 11.42 WIB&#39;,&#39;Penjualan&#39;,&#39;Rina Sari (Kasir Pagi)&#39;,&#39;-8 buah&#39;,&#39;77 buah&#39;,&#39;Penjualan 1 paket Dimsum Mentai&#39;)" class="hover:bg-surface-container-low cursor-pointer">
+                  <td class="py-gutter-md px-gutter-md tabular-nums">11 Des 2026 • 11.42</td>
+                  <td class="py-gutter-md px-gutter-md font-mono text-mono-md text-primary">TRX-20261211-012</td>
+                  <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-surface-container-low text-on-surface font-label text-label-sm">Penjualan</span></td>
+                  <td class="py-gutter-md px-gutter-md">Rina Sari</td>
+                  <td class="py-gutter-md px-gutter-md text-right tabular-nums text-on-surface-variant">0 buah</td>
+                  <td class="py-gutter-md px-gutter-md text-right tabular-nums text-error font-label">-8 buah</td>
+                  <td class="py-gutter-md px-gutter-md text-right tabular-nums font-title text-title-md">77 buah</td>
+                  <td class="py-gutter-md px-gutter-md text-on-surface-variant">Penjualan 1 paket Dimsum Mentai</td>
+                </tr>
+                <tr onclick="openDetail(&#39;KRM-20261211-001&#39;,&#39;11 Des 2026 • 08.02 WIB&#39;,&#39;Kiriman Pembuka&#39;,&#39;Rina Sari (Kasir Pagi)&#39;,&#39;+10 buah&#39;,&#39;85 buah&#39;,&#39;Stok sebelumnya 75 buah + kiriman pembuka&#39;)" class="hover:bg-surface-container-low cursor-pointer">
+                  <td class="py-gutter-md px-gutter-md tabular-nums">11 Des 2026 • 08.02</td>
+                  <td class="py-gutter-md px-gutter-md font-mono text-mono-md text-primary">KRM-20261211-001</td>
+                  <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Kiriman Masuk</span></td>
+                  <td class="py-gutter-md px-gutter-md">Rina Sari</td>
+                  <td class="py-gutter-md px-gutter-md text-right tabular-nums text-success font-label">+10 buah</td>
+                  <td class="py-gutter-md px-gutter-md text-right tabular-nums text-on-surface-variant">0 buah</td>
+                  <td class="py-gutter-md px-gutter-md text-right tabular-nums font-title text-title-md">85 buah</td>
+                  <td class="py-gutter-md px-gutter-md text-on-surface-variant">Stok sebelumnya 75 buah + kiriman pembuka</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Mobile Responsive Movement Cards -->
+          <div id="o8-mobile-cards" class="md:hidden divide-y divide-outline-variant">
+            <button type="button" onclick="openDetail(&#39;TRX-20261211-013&#39;,&#39;11 Des 2026 • 11.52 WIB&#39;,&#39;Penjualan&#39;,&#39;Rina Sari (Kasir Pagi)&#39;,&#39;-8 buah&#39;,&#39;69 buah&#39;,&#39;Penjualan 1 paket Dimsum Mozarella&#39;)" class="w-full text-left p-gutter-md flex flex-col gap-gutter-xs hover:bg-surface-container-low">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span class="font-mono text-mono-md text-primary">TRX-20261211-013</span>
+                <span class="font-title text-title-md text-error tabular-nums">-8 buah</span>
+              </div>
+              <span class="font-body text-body-sm text-on-surface">Penjualan 1 paket Dimsum Mozarella</span>
+              <div class="flex items-center justify-between text-body-sm text-on-surface-variant tabular-nums">
+                <span>11 Des • 11.52 • Rina Sari</span>
+                <span class="font-label text-label-md text-on-surface">Saldo: 69 buah</span>
+              </div>
+            </button>
+            <button type="button" onclick="openDetail(&#39;TRX-20261211-012&#39;,&#39;11 Des 2026 • 11.42 WIB&#39;,&#39;Penjualan&#39;,&#39;Rina Sari (Kasir Pagi)&#39;,&#39;-8 buah&#39;,&#39;77 buah&#39;,&#39;Penjualan 1 paket Dimsum Mentai&#39;)" class="w-full text-left p-gutter-md flex flex-col gap-gutter-xs hover:bg-surface-container-low">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span class="font-mono text-mono-md text-primary">TRX-20261211-012</span>
+                <span class="font-title text-title-md text-error tabular-nums">-8 buah</span>
+              </div>
+              <span class="font-body text-body-sm text-on-surface">Penjualan 1 paket Dimsum Mentai</span>
+              <div class="flex items-center justify-between text-body-sm text-on-surface-variant tabular-nums">
+                <span>11 Des • 11.42 • Rina Sari</span>
+                <span class="font-label text-label-md text-on-surface">Saldo: 77 buah</span>
+              </div>
+            </button>
+            <button type="button" onclick="openDetail(&#39;KRM-20261211-001&#39;,&#39;11 Des 2026 • 08.02 WIB&#39;,&#39;Kiriman Pembuka&#39;,&#39;Rina Sari (Kasir Pagi)&#39;,&#39;+10 buah&#39;,&#39;85 buah&#39;,&#39;Stok sebelumnya 75 buah + kiriman pembuka&#39;)" class="w-full text-left p-gutter-md flex flex-col gap-gutter-xs hover:bg-surface-container-low">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span class="font-mono text-mono-md text-primary">KRM-20261211-001</span>
+                <span class="font-title text-title-md text-success tabular-nums">+10 buah</span>
+              </div>
+              <span class="font-body text-body-sm text-on-surface">Stok sebelumnya 75 buah + kiriman pembuka</span>
+              <div class="flex items-center justify-between text-body-sm text-on-surface-variant tabular-nums">
+                <span>11 Des • 08.02 • Rina Sari</span>
+                <span class="font-label text-label-md text-on-surface">Saldo: 85 buah</span>
+              </div>
+            </button>
+          </div>
+
+          <div class="p-gutter-md border-t border-outline-variant flex items-center justify-between text-label-sm text-outline">
+            <span>Klik baris untuk melihat detail mutasi</span>
+            <span>SCR-O-08</span>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function openDetail(ref, time, type, op, qty, bal, note) {
+      document.getElementById('det-ref').textContent = ref;
+      document.getElementById('det-time').textContent = time;
+      document.getElementById('det-type').textContent = type;
+      document.getElementById('det-op').textContent = op;
+      document.getElementById('det-qty').textContent = qty;
+      document.getElementById('det-bal').textContent = bal;
+      document.getElementById('det-note').textContent = note;
+      toggleDetailDrawer(true);
+    }
+
+    function toggleDetailDrawer(open) {
+      var el = document.getElementById('detail-drawer-backdrop');
+      if (open) {
+        el.classList.remove('hidden');
+        el.classList.add('flex');
+      } else {
+        el.classList.add('hidden');
+        el.classList.remove('flex');
+      }
+    }
+
+    function setInvState(state) {
+      document.querySelectorAll('[data-o8-btn]').forEach(function(b) {
+        b.className = b.getAttribute('data-o8-btn') === state
+          ? 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary'
+          : 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low';
+      });
+      var err = document.getElementById('o8-error');
+      var skel = document.getElementById('o8-skeleton');
+      var empty = document.getElementById('o8-empty');
+      var tbl = document.getElementById('o8-table-wrap');
+      var mob = document.getElementById('o8-mobile-cards');
+
+      err.classList.add('hidden'); err.classList.remove('flex');
+      skel.classList.add('hidden'); skel.classList.remove('flex');
+      empty.classList.add('hidden'); empty.classList.remove('flex');
+      tbl.className = 'hidden md:block overflow-x-auto';
+      mob.className = 'md:hidden divide-y divide-outline-variant';
+
+      if (state === 'loading') {
+        tbl.className = 'hidden'; mob.className = 'hidden';
+        skel.classList.remove('hidden'); skel.classList.add('flex');
+      } else if (state === 'empty') {
+        tbl.className = 'hidden'; mob.className = 'hidden';
+        empty.classList.remove('hidden'); empty.classList.add('flex');
+      } else if (state === 'error') {
+        tbl.className = 'hidden'; mob.className = 'hidden';
+        err.classList.remove('hidden'); err.classList.add('flex');
+      }
+    }
+
+    function toggleDrawer(open) {
+      var sidebar = document.getElementById('app-sidebar');
+      var backdrop = document.getElementById('drawer-backdrop');
+      if (open) {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+    }
+  </script>
+
+
+</body></html>

@@ -1,0 +1,306 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-K-01 — Login | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col justify-between px-gutter-md py-gutter-lg sm:px-gutter-lg" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Top State Preview Bar (Design Demonstration Only — Not in Production App) -->
+    <div class="w-full max-w-lg mx-auto flex flex-wrap items-center justify-center gap-gutter-xs bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs">
+      <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant px-gutter-sm">Pratinjau Desain (Demo):</span>
+      <button type="button" onclick="setLoginState(&#39;normal&#39;)" data-state-btn="normal" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary transition-colors duration-state-change">
+        <span data-design-text-token="label-md">Normal</span>
+      </button>
+      <button type="button" onclick="setLoginState(&#39;loading&#39;)" data-state-btn="loading" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low transition-colors duration-state-change">
+        <span data-design-text-token="label-md">Memuat</span>
+      </button>
+      <button type="button" onclick="setLoginState(&#39;invalid&#39;)" data-state-btn="invalid" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low transition-colors duration-state-change">
+        <span data-design-text-token="label-md">Kredensial Salah</span>
+      </button>
+      <button type="button" onclick="setLoginState(&#39;server-error&#39;)" data-state-btn="server-error" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low transition-colors duration-state-change">
+        <span data-design-text-token="label-md">Server Gangguan</span>
+      </button>
+    </div>
+
+    <!-- Centered Auth Card -->
+    <main class="w-full max-w-[420px] mx-auto my-gutter-lg">
+      <section class="bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-sm flex flex-col gap-gutter-lg">
+
+        <!-- Brand Identity -->
+        <header class="flex flex-col items-center text-center gap-gutter-md">
+          <div class="w-24 h-24 rounded-md bg-surface-container-lowest border border-outline-variant p-gutter-xs flex items-center justify-center overflow-hidden">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCDM31Q8CyMgjAjzdB6NIqdHvAabcvGpzuDfd3hGbPgrA33ySwn6UKCkvOsjVbD0moQya9HDG7GRP_VThM_JW9ZKjEvHgk6TQWqRnMRqpmxO_M8jmfy79QznZ6coYJb4i3jihf1UXePKwRf4cTSiKrG27srmyeP7dZMLXDcHPryUfGLZvxXBCnrTJfPAJSvJKwmtS7X0S_5iJVQ4Xmi3Os5-wJgeqtcQj8cILLftj6_ZTsuwo79SeYu23WZ" alt="Logo Dimsum Mentai Cihuy" class="w-full h-full object-contain">
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface text-balance">
+              Dimsum Mentai Cihuy
+            </h1>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">
+              Sistem POS &amp; Inventori
+            </p>
+            <div class="pt-gutter-xs flex items-center justify-center">
+              <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-surface-container-low border border-outline-variant text-on-surface-variant">
+                <span class="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">storefront</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md">Cabang Plaju</span>
+              </span>
+            </div>
+          </div>
+        </header>
+
+        <!-- Server Unavailable Alert (Hidden by default) -->
+        <div id="alert-server-error" role="alert" data-component-id="alert-error" data-component-type="alert" data-component-variant="error" class="hidden items-start gap-gutter-sm p-gutter-md rounded-md bg-error-container text-on-error-container border border-outline-variant">
+          <span class="material-symbols-outlined text-[20px] shrink-0 mt-0.5" aria-hidden="true">cloud_off</span>
+          <div class="flex flex-col gap-gutter-xs">
+            <p data-design-text-token="label-lg" class="font-label text-label-lg">Server tidak dapat dijangkau</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm">Koneksi ke server Cabang Plaju sedang terputus. Periksa jaringan Wi-Fi toko lalu coba masuk kembali.</p>
+          </div>
+        </div>
+
+        <!-- Invalid Credentials Alert (Hidden by default) -->
+        <div id="alert-invalid-credentials" role="alert" data-component-id="alert-error-credentials" data-component-type="alert" data-component-variant="error" class="hidden items-start gap-gutter-sm p-gutter-md rounded-md bg-error-container text-on-error-container border border-outline-variant">
+          <span class="material-symbols-outlined text-[20px] shrink-0 mt-0.5" aria-hidden="true">error</span>
+          <div class="flex flex-col gap-gutter-xs">
+            <p data-design-text-token="label-lg" class="font-label text-label-lg">Gagal masuk ke sistem</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm">Username atau kata sandi tidak sesuai. Pastikan akun Kasir Pagi, Kasir Sore, atau Owner sudah benar.</p>
+          </div>
+        </div>
+
+        <!-- Login Form -->
+        <form id="login-form" onsubmit="handleLoginSubmit(event)" class="flex flex-col gap-gutter-md" novalidate>
+
+          <!-- Username Field -->
+          <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Username</span>
+            <div class="relative flex items-center">
+              <span class="material-symbols-outlined text-[20px] text-outline absolute left-gutter-md pointer-events-none" aria-hidden="true">person</span>
+              <input id="username-input" type="text" name="username" autocomplete="username" placeholder="Contoh: kasir.pagi" value="kasir.pagi" class="w-full min-h-[44px] pl-[44px] pr-gutter-md py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant text-body-md text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary">
+            </div>
+          </label>
+
+          <!-- Password Field with Visibility Toggle -->
+          <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Kata Sandi</span>
+            <div class="relative flex items-center">
+              <span class="material-symbols-outlined text-[20px] text-outline absolute left-gutter-md pointer-events-none" aria-hidden="true">lock</span>
+              <input id="password-input" type="password" name="password" autocomplete="current-password" placeholder="Masukkan kata sandi" value="••••••••" class="w-full min-h-[44px] pl-[44px] pr-[44px] py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant text-body-md text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary">
+              <button id="toggle-password-btn" type="button" onclick="togglePasswordVisibility()" aria-label="Tampilkan kata sandi" class="absolute right-gutter-sm p-gutter-xs text-outline hover:text-on-surface rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                <span id="toggle-password-icon" class="material-symbols-outlined text-[20px]" aria-hidden="true">visibility</span>
+              </button>
+            </div>
+          </label>
+
+          <!-- Primary Action Button -->
+          <div class="pt-gutter-xs">
+            <button id="submit-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="w-full inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors duration-state-change ease-state-change disabled:opacity-70 disabled:cursor-not-allowed">
+              <span id="submit-spinner" class="hidden w-4 h-4 border-2 border-on-primary border-t-transparent rounded-full animate-spin" aria-hidden="true"></span>
+              <span id="submit-label" data-design-text-token="label-lg" class="font-label text-label-lg">Masuk</span>
+            </button>
+          </div>
+
+        </form>
+
+        <!-- Operational Notice -->
+        <footer class="pt-gutter-md border-t border-outline-variant flex items-center justify-between gap-gutter-sm">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">
+            Aplikasi internal kasir &amp; owner
+          </span>
+          <span data-design-text-token="mono-md" class="font-mono text-mono-md text-outline">
+            SCR-K-01
+          </span>
+        </footer>
+
+      </section>
+    </main>
+
+    <!-- Bottom Metadata -->
+    <footer class="w-full max-w-md mx-auto text-center">
+      <p data-design-text-token="body-sm" class="font-body text-body-sm text-outline">
+        Dimsum Mentai Cihuy — Cabang Plaju • Shift Pagi 08.00–14.00 • Shift Sore 14.00–22.00
+      </p>
+    </footer>
+
+  </div>
+
+  <script>
+    function togglePasswordVisibility() {
+      const input = document.getElementById('password-input');
+      const icon = document.getElementById('toggle-password-icon');
+      const btn = document.getElementById('toggle-password-btn');
+      if (input.type === 'password') {
+        input.type = 'text';
+        icon.textContent = 'visibility_off';
+        btn.setAttribute('aria-label', 'Sembunyikan kata sandi');
+      } else {
+        input.type = 'password';
+        icon.textContent = 'visibility';
+        btn.setAttribute('aria-label', 'Tampilkan kata sandi');
+      }
+    }
+
+    function setLoginState(state) {
+      const alertInvalid = document.getElementById('alert-invalid-credentials');
+      const alertServer = document.getElementById('alert-server-error');
+      const usernameInput = document.getElementById('username-input');
+      const passwordInput = document.getElementById('password-input');
+      const submitBtn = document.getElementById('submit-btn');
+      const submitSpinner = document.getElementById('submit-spinner');
+      const submitLabel = document.getElementById('submit-label');
+
+      // Reset alerts & inputs
+      alertInvalid.classList.add('hidden');
+      alertInvalid.classList.remove('flex');
+      alertServer.classList.add('hidden');
+      alertServer.classList.remove('flex');
+      usernameInput.removeAttribute('aria-invalid');
+      passwordInput.removeAttribute('aria-invalid');
+      usernameInput.classList.remove('border-error');
+      passwordInput.classList.remove('border-error');
+      usernameInput.classList.add('border-outline-variant');
+      passwordInput.classList.add('border-outline-variant');
+      submitBtn.disabled = false;
+      submitSpinner.classList.add('hidden');
+      submitLabel.textContent = 'Masuk';
+
+      // Update active state button
+      document.querySelectorAll('[data-state-btn]').forEach(btn => {
+        if (btn.dataset.stateBtn === state) {
+          btn.classList.add('bg-primary', 'text-on-primary');
+          btn.classList.remove('text-on-surface-variant', 'hover:bg-surface-container-low');
+        } else {
+          btn.classList.remove('bg-primary', 'text-on-primary');
+          btn.classList.add('text-on-surface-variant', 'hover:bg-surface-container-low');
+        }
+      });
+
+      if (state === 'loading') {
+        submitBtn.disabled = true;
+        submitSpinner.classList.remove('hidden');
+        submitLabel.textContent = 'Memeriksa kredensial...';
+      } else if (state === 'invalid') {
+        alertInvalid.classList.remove('hidden');
+        alertInvalid.classList.add('flex');
+        usernameInput.setAttribute('aria-invalid', 'true');
+        passwordInput.setAttribute('aria-invalid', 'true');
+        usernameInput.classList.remove('border-outline-variant');
+        passwordInput.classList.remove('border-outline-variant');
+        usernameInput.classList.add('border-error');
+        passwordInput.classList.add('border-error');
+      } else if (state === 'server-error') {
+        alertServer.classList.remove('hidden');
+        alertServer.classList.add('flex');
+      }
+    }
+
+    function handleLoginSubmit(e) {
+      e.preventDefault();
+      setLoginState('loading');
+      setTimeout(() => setLoginState('normal'), 1200);
+    }
+  </script>
+
+
+</body></html>

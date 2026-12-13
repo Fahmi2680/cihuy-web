@@ -1,0 +1,272 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-P1-02 — Ekspor PDF Laporan | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Top Export Control Bar (Not included in A4 Print Sheet) -->
+    <header class="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant px-gutter-md lg:px-gutter-xl min-h-[64px] flex flex-wrap items-center justify-between gap-gutter-sm">
+      <div class="flex items-center gap-gutter-sm">
+        <a href="../scr-o-15/LaporanPenjualan.html" aria-label="Kembali ke Laporan Penjualan" class="inline-flex items-center justify-center w-[44px] h-[44px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low shrink-0">
+          <span class="material-symbols-outlined text-[20px]">arrow_back</span>
+        </a>
+        <div class="flex flex-col">
+          <h1 class="font-title text-title-lg text-on-surface">Pratinjau Ekspor PDF (P1)</h1>
+          <span class="font-body text-body-sm text-on-surface-variant">Tata letak cetak A4 menggunakan data persis dari SCR-O-15</span>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-gutter-xs">
+        <a href="../scr-o-15/LaporanPenjualan.html" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface hover:bg-surface-container-low font-label text-label-lg inline-flex items-center">Batal</a>
+        <button type="button" onclick="setPdfState(&#39;ready&#39;)" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface hover:bg-surface-container-low font-label text-label-lg inline-flex items-center gap-gutter-xs">
+          <span class="material-symbols-outlined text-[18px]">print</span>
+          <span>Cetak</span>
+        </button>
+        <button type="button" onclick="setPdfState(&#39;ready&#39;)" class="min-h-[44px] px-gutter-lg rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center gap-gutter-xs">
+          <span class="material-symbols-outlined text-[18px]">download</span>
+          <span>Unduh PDF</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col items-center gap-gutter-lg">
+
+      <!-- Demo State Switcher -->
+      <div class="bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs flex flex-wrap items-center gap-gutter-xs">
+        <span class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Status Ekspor:</span>
+        <button type="button" onclick="setPdfState(&#39;ready&#39;)" data-p2-btn="ready" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">Siap Ekspor</button>
+        <button type="button" onclick="setPdfState(&#39;preparing&#39;)" data-p2-btn="preparing" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Menyiapkan</button>
+        <button type="button" onclick="setPdfState(&#39;fail&#39;)" data-p2-btn="fail" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Gagal Ekspor</button>
+        <button type="button" onclick="setPdfState(&#39;empty&#39;)" data-p2-btn="empty" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Data Kosong</button>
+      </div>
+
+      <!-- Status Banners -->
+      <div id="p2-prep" role="status" class="hidden max-w-[794px] w-full items-center gap-gutter-sm p-gutter-md rounded-md bg-info-container border border-info/30 text-on-info-container">
+        <span class="material-symbols-outlined text-[20px] text-info shrink-0">hourglass_top</span>
+        <span class="font-body text-body-md">Menyiapkan dokumen PDF A4...</span>
+      </div>
+      <div id="p2-fail" role="alert" class="hidden max-w-[794px] w-full items-center gap-gutter-sm p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container">
+        <span class="material-symbols-outlined text-[20px] text-error shrink-0">error</span>
+        <span class="font-body text-body-md">Gagal membuat berkas PDF. Akses laporan P0 tetap tersedia.</span>
+      </div>
+      <div id="p2-empty" class="hidden max-w-[794px] w-full p-gutter-xl bg-surface-container-lowest border border-outline-variant rounded-md flex-col items-center text-center gap-gutter-xs">
+        <span class="material-symbols-outlined text-[32px] text-on-surface-variant">description</span>
+        <span class="font-title text-title-md text-on-surface">Tidak Ada Data untuk Diekspor</span>
+        <span class="font-body text-body-md text-on-surface-variant">Pilih periode yang memiliki transaksi terlebih dahulu di halaman Laporan.</span>
+      </div>
+
+      <!-- A4 Print-Friendly Report Sheet (794px width, no browser sidebar or buttons) -->
+      <article id="p2-sheet" class="w-full max-w-[794px] bg-surface-container-lowest border border-outline-variant rounded-sm shadow-md p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg">
+        <!-- Report Header -->
+        <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-gutter-md border-b border-outline-variant pb-gutter-md">
+          <div class="flex items-center gap-gutter-md">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCDM31Q8CyMgjAjzdB6NIqdHvAabcvGpzuDfd3hGbPgrA33ySwn6UKCkvOsjVbD0moQya9HDG7GRP_VThM_JW9ZKjEvHgk6TQWqRnMRqpmxO_M8jmfy79QznZ6coYJb4i3jihf1UXePKwRf4cTSiKrG27srmyeP7dZMLXDcHPryUfGLZvxXBCnrTJfPAJSvJKwmtS7X0S_5iJVQ4Xmi3Os5-wJgeqtcQj8cILLftj6_ZTsuwo79SeYu23WZ" alt="Logo Dimsum Mentai Cihuy" class="w-12 h-12 object-contain rounded border border-outline-variant p-0.5 shrink-0">
+            <div class="flex flex-col">
+              <h2 class="font-title text-title-lg text-on-surface">Laporan Penjualan Harian</h2>
+              <span class="font-body text-body-sm text-on-surface-variant">Dimsum Mentai Cihuy • Cabang Plaju</span>
+            </div>
+          </div>
+          <div class="flex flex-col sm:items-end text-body-sm text-on-surface-variant">
+            <span>Periode: <strong>11 Des 2026</strong></span>
+            <span>Filter: Semua Shift • Semua Operator</span>
+            <span>Dicetak: 11 Des 2026, 16.05 WIB</span>
+          </div>
+        </div>
+
+        <!-- Exact Same Summary Dataset as SCR-O-15 -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm">
+          <div class="p-gutter-sm rounded border border-outline-variant flex flex-col">
+            <span class="font-label text-label-sm text-on-surface-variant">Total Penjualan</span>
+            <span class="font-title text-title-md text-on-surface tabular-nums">Rp640.000</span>
+          </div>
+          <div class="p-gutter-sm rounded border border-outline-variant flex flex-col">
+            <span class="font-label text-label-sm text-on-surface-variant">Penjualan Tunai</span>
+            <span class="font-title text-title-md text-on-surface tabular-nums">Rp380.000</span>
+          </div>
+          <div class="p-gutter-sm rounded border border-outline-variant flex flex-col">
+            <span class="font-label text-label-sm text-on-surface-variant">Penjualan QRIS</span>
+            <span class="font-title text-title-md text-on-surface tabular-nums">Rp260.000</span>
+          </div>
+          <div class="p-gutter-sm rounded border border-outline-variant flex flex-col">
+            <span class="font-label text-label-sm text-on-surface-variant">Jumlah Transaksi</span>
+            <span class="font-title text-title-md text-on-surface tabular-nums">12</span>
+          </div>
+        </div>
+
+        <!-- Product Sales Table -->
+        <div class="border border-outline-variant rounded overflow-hidden">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-surface-container-low border-b border-outline-variant">
+                <th class="py-gutter-xs px-gutter-md font-label text-label-sm text-on-surface-variant">Produk</th>
+                <th class="py-gutter-xs px-gutter-md font-label text-label-sm text-on-surface-variant text-right">Qty Terjual</th>
+                <th class="py-gutter-xs px-gutter-md font-label text-label-sm text-on-surface-variant text-right">Total Penjualan</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-outline-variant text-body-sm">
+              <tr>
+                <td class="py-gutter-xs px-gutter-md">Dimsum Mentai</td>
+                <td class="py-gutter-xs px-gutter-md text-right tabular-nums">12 paket</td>
+                <td class="py-gutter-xs px-gutter-md text-right tabular-nums">Rp240.000</td>
+              </tr>
+              <tr>
+                <td class="py-gutter-xs px-gutter-md">Dimsum Keju</td>
+                <td class="py-gutter-xs px-gutter-md text-right tabular-nums">8 paket</td>
+                <td class="py-gutter-xs px-gutter-md text-right tabular-nums">Rp200.000</td>
+              </tr>
+              <tr>
+                <td class="py-gutter-xs px-gutter-md">Dimsum Mozarella</td>
+                <td class="py-gutter-xs px-gutter-md text-right tabular-nums">5 paket</td>
+                <td class="py-gutter-xs px-gutter-md text-right tabular-nums">Rp140.000</td>
+              </tr>
+              <tr>
+                <td class="py-gutter-xs px-gutter-md">Dimsum Mix</td>
+                <td class="py-gutter-xs px-gutter-md text-right tabular-nums">2 paket</td>
+                <td class="py-gutter-xs px-gutter-md text-right tabular-nums">Rp60.000</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Stock Info & Footer -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm pt-gutter-md border-t border-outline-variant text-body-sm text-on-surface-variant">
+          <span>Stok Akhir Periode (Historis): <strong>64 buah</strong> • Data Ilustrasi</span>
+          <span class="tabular-nums">Halaman 1 dari 1</span>
+        </div>
+      </article>
+
+    </main>
+  </div>
+
+  <script>
+    function setPdfState(state) {
+      document.querySelectorAll('[data-p2-btn]').forEach(function(btn) {
+        var active = btn.getAttribute('data-p2-btn') === state;
+        btn.className = active
+          ? 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary'
+          : 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low';
+      });
+      var prep = document.getElementById('p2-prep');
+      var fail = document.getElementById('p2-fail');
+      var empty = document.getElementById('p2-empty');
+      var sheet = document.getElementById('p2-sheet');
+
+      [prep, fail, empty].forEach(function(el) { el.classList.add('hidden'); el.classList.remove('flex'); });
+      sheet.classList.remove('hidden'); sheet.classList.add('flex');
+
+      if (state === 'preparing') { prep.classList.remove('hidden'); prep.classList.add('flex'); }
+      else if (state === 'fail') { fail.classList.remove('hidden'); fail.classList.add('flex'); }
+      else if (state === 'empty') {
+        empty.classList.remove('hidden'); empty.classList.add('flex');
+        sheet.classList.add('hidden');
+      }
+    }
+  </script>
+
+
+</body></html>

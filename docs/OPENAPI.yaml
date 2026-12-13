@@ -1,0 +1,1537 @@
+openapi: 3.1.0
+info:
+  title: Dimsum Mentai Cihuy Web POS API
+  version: 1.1.0
+  description: |
+    API contract untuk aplikasi web responsif POS & Inventori Dimsum Mentai Cihuy.
+    Endpoint existing dari backend Python (central/service.py) dapat dipakai ulang
+    oleh frontend React melalui jalur /api. Endpoint yang ditandai "proposed" masih
+    perlu diimplementasi.
+
+    Autentikasi browser menggunakan HttpOnly Cookie (APPROVED, STAGE 3.2 A2).
+    Bearer token hanya digunakan oleh klien Android existing; tidak digunakan oleh web target.
+
+  contact:
+    name: Tim pengembang capstone
+  license:
+    name: Tidak ada lisensi (proyek capstone)
+
+servers:
+  - url: "{basePath}"
+    description: Same-origin via HTTPS reverse proxy (development dan production)
+    variables:
+      basePath:
+        default: http://127.0.0.1:8765
+        description: Development loopback via reverse proxy; production menggunakan HTTPS reverse proxy pada host yang sama
+
+# ============================================================================
+# SECURITY SCHEMES
+# ============================================================================
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: session_token
+      description: |
+        HttpOnly Cookie yang di-set oleh backend melalui Set-Cookie pada login.
+        Cookie atribut: HttpOnly, SameSite=Lax, Secure (pada HTTPS), Path=/.
+        Dikirim otomatis oleh browser pada setiap request ke same-origin.
+        Tidak disimpan di localStorage / sessionStorage / IndexedDB.
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: |
+        Token CSRF untuk proteksi request state-changing (POST/PUT/DELETE) saat
+        menggunakan HttpOnly Cookie. Diambil via GET /api/csrf-token (proposed).
+        Nilai token dikirim dalam header X-CSRF-Token pada setiap request mutasi.
+
+  schemas:
+    # ---------------------------------------------------------------
+    # Common response envelopes
+    # ---------------------------------------------------------------
+    OkResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+          const: true
+          example: true
+
+    ErrorResponse:
+      type: object
+      required: [ok, error]
+      properties:
+        ok:
+          type: boolean
+          const: false
+          example: false
+        error:
+          type: string
+          example: "Nama akun atau kata sandi salah"
+        rejected_key:
+          type: string
+          format: uuid
+          description: |
+            Hanya disertakan pada idempotensi conflict atau definitive rejection.
+            rejected_key saja BUKTI TIDAK CUKUP untuk definitive rejection;
+            tidak boleh digunakan sebagai dasar untuk mencabut pending journal lokal.
+        # Definitive rejection metadata (PROPOSED)
+        idempotency_key:
+          type: string
+          format: uuid
+          description: |
+            Idempotency key asli dari transaksi (PROPOSED).
+        fingerprint:
+          type: string
+          description: |
+            Server-computed fingerprint payload asli (PROPOSED).
+        owner:
+          type: string
+          description: |
+            Authorized transaction owner (PROPOSED).
+        rejection_status:
+          type: string
+          enum: [definitive_rejected, conflict]
+          description: |
+            Status penolakan definitif (PROPOSED).
+        error_code:
+          type: string
+          description: |
+            Kode error spesifik untuk definitive rejection (PROPOSED).
+        rejected_at:
+          type: string
+          format: date-time
+          description: |
+            Timestamp penolakan (PROPOSED).
+          example: "550e8400-e29b-41d4-a716-446655440000"
+
+    # ---------------------------------------------------------------
+    # Auth
+    # ---------------------------------------------------------------
+    LoginRequest:
+      type: object
+      required: [user, password]
+      properties:
+        user:
+          type: string
+          pattern: '^[a-z0-9._-]{2,32}$'
+          example: "kasir1"
+          description: "Username 2–32 karakter: huruf kecil, angka, titik, underscore, garis"
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          example: "rahasia123"
+          description: "Kata sandi 8–128 karakter"
+
+    LoginResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          description: |
+            Login berhasil. Tidak ada session token dalam body JSON response.
+            Session token dikirimkan melalui HttpOnly Cookie (Set-Cookie header).
+            Frontend tidak boleh membaca token dari JavaScript.
+
+    LogoutRequest:
+      type: object
+      properties: {}
+
+    LogoutResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+
+    # ---------------------------------------------------------------
+    # Session / CSRF (proposed new)
+    # ---------------------------------------------------------------
+    SessionResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            user:
+              type: string
+              example: "kasir1"
+            role:
+              type: string
+              enum: [owner, kasir]
+              example: "kasir"
+            expires:
+              type: integer
+              example: 1733923200
+              description: "Unix timestamp kedaluwarsa session"
+
+    CsrfTokenResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            csrf_token:
+              type: string
+              example: "csrf_random_token"
+              description: "Token CSRF untuk header X-CSRF-Token"
+
+    # ---------------------------------------------------------------
+    # Shift
+    # ---------------------------------------------------------------
+    OpenShiftRequest:
+      type: object
+      required: [slot, physical, float_cash]
+      properties:
+        slot:
+          type: string
+          enum: [Pagi, Sore]
+          example: "Pagi"
+        incoming:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+          default: 0
+          example: 0
+          description: "Stok masuk saat buka shift (opsional)"
+        physical:
+          type: integer
+          minimum: 0
+          example: 75
+          description: "Stok fisik pembuka"
+        float_cash:
+          type: integer
+          minimum: 0
+          example: 500000
+          description: "Kas pembuka"
+
+    OpenShiftResponse:
+      type: object
+      required: [ok, stock]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            stock:
+              type: integer
+              example: 75
+              description: "Stok sistem setelah buka shift"
+
+    CloseShiftRequest:
+      type: object
+      required: [shift, physical, expenses, deposit]
+      properties:
+        shift:
+          type: integer
+          example: 1
+          description: "ID duty (shift) yang akan ditutup"
+        physical:
+          type: integer
+          minimum: 0
+          example: 70
+          description: "Stok fisik akhir (audit)"
+        expenses:
+          type: integer
+          minimum: 0
+          example: 50000
+          description: "Pengeluaran kas selama shift"
+        deposit:
+          type: integer
+          minimum: 0
+          example: 450000
+          description: "Setoran kas"
+
+    CloseShiftResponse:
+      type: object
+      required: [ok, expected, cash_diff, phys_diff]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            expected:
+              type: integer
+              example: 450000
+              description: "float_cash + cash_sales - expenses"
+            cash_diff:
+              type: integer
+              example: 0
+              description: "deposit - expected"
+            phys_diff:
+              type: integer
+              example: -5
+              description: "stok fisik - stok sistem (selisih stok)"
+
+    PreviewCloseRequest:
+      type: object
+      required: [shift]
+      properties:
+        shift:
+          type: integer
+          example: 1
+
+    PreviewCloseResponse:
+      type: object
+      required: [ok, expected]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            expected:
+              type: integer
+            cash_sales:
+              type: integer
+            qr_sales:
+              type: integer
+            float_cash:
+              type: integer
+            expenses:
+              type: integer
+            stock:
+              type: integer
+
+    # ---------------------------------------------------------------
+    # Sale
+    # ---------------------------------------------------------------
+    SaleItemRequest:
+      type: object
+      required: [menu, qty]
+      properties:
+        menu:
+          type: integer
+          minimum: 0
+          example: 0
+          description: "catalog_id produk (bukan historical_price dari client)"
+        qty:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          example: 2
+
+    SaleRequest:
+      type: object
+      required: [shift, key, confirmed, method, received, items]
+      properties:
+        shift:
+          type: integer
+          example: 1
+          description: "ID duty (shift) aktif"
+        key:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+          description: "Idempotency key, stabil untuk seluruh retry transaksi yang sama"
+        confirmed:
+          type: boolean
+          const: true
+          example: true
+          description: "Wajib true; konfirmasi pembayaran"
+        method:
+          type: string
+          enum: [Tunai, QRIS, Kombinasi]
+          example: "Kombinasi"
+        received:
+          type: integer
+          minimum: 0
+          example: 150000
+          description: "Nominal diterima (untuk Tunai dan Kombinasi)"
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SaleItemRequest'
+        cash_amount:
+          type: integer
+          minimum: 0
+          example: 50000
+          description: "Nominal tunai (untuk Kombinasi)"
+        qr_amount:
+          type: integer
+          minimum: 0
+          example: 100000
+          description: "Nominal QRIS (untuk Kombinasi)"
+        idempotency_key:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+          description: "Opsional; idempotency key untuk koreksi"
+        fingerprint:
+          type: string
+          example: '["kasir1", 1, "Kombinasi", [[0, 2]], [50000, 100000]]'
+          description: "Sidik jari transaksi untuk deteksi perubahan cart/konten"
+        expected_total:
+          type: integer
+          minimum: 0
+          example: 150000
+          description: "Opsional; verifikasi harga tidak berubah sejak preview"
+
+    SaleResponse:
+      type: object
+      required: [ok, stock, change_due, key, total, items]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            stock:
+              type: integer
+              example: 73
+            change_due:
+              type: integer
+              example: 0
+              description: "Kembalian (Tunai/Kombinasi); 0 untuk QRIS"
+            key:
+              type: string
+              format: uuid
+            total:
+              type: integer
+              example: 150000
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  menu:
+                    type: integer
+                  qty:
+                    type: integer
+                  price:
+                    type: integer
+                  subtotal:
+                    type: integer
+            qr_photo_ref:
+              type: string
+              example: "photo/550e8400-e29b-41d4-a716-446655440000.jpg"
+
+    # ---------------------------------------------------------------
+    # Catalog
+    # ---------------------------------------------------------------
+    CatalogItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        price:
+          type: integer
+        type:
+          type: string
+          enum: [eceran, paket]
+        unit:
+          type: string
+        branch_id:
+          type: string
+        is_active:
+          type: integer
+        photo_ref:
+          type: string
+
+    CatalogRequest:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [list, add, update]
+        id:
+          type: integer
+        name:
+          type: string
+        price:
+          type: integer
+          minimum: 1
+        type:
+          type: string
+          enum: [eceran, paket]
+        unit:
+          type: string
+        is_active:
+          type: integer
+          enum: [0, 1]
+        branch_id:
+          type: string
+
+    CatalogResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            id:
+              type: integer
+            catalog:
+              type: array
+              items:
+                $ref: '#/components/schemas/CatalogItem'
+
+    # ---------------------------------------------------------------
+    # Package composition
+    # ---------------------------------------------------------------
+    PackageCompositionRequest:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [list, add]
+        package_id:
+          type: integer
+        component_id:
+          type: integer
+        quantity:
+          type: integer
+          minimum: 1
+
+    # ---------------------------------------------------------------
+    # Correction
+    # ---------------------------------------------------------------
+    CorrectionRequest:
+      type: object
+      required: [action, reference_type, reference_id, reason, act_koreksi]
+      properties:
+        action:
+          type: string
+          enum: [add]
+        reference_type:
+          type: string
+          enum: [sale, stock_movement]
+        reference_id:
+          type: string
+        reason:
+          type: string
+        act_koreksi:
+          type: string
+          enum: [batal, penyesuaian, retur]
+        qty_kembali:
+          type: integer
+          minimum: 0
+          default: 0
+        operation_id:
+          type: string
+          format: uuid
+          description: "Idempotency key untuk koreksi; unik per koreksi"
+        direction:
+          type: string
+          enum: [masuk, keluar]
+        refund_confirmed:
+          type: boolean
+          description: "Wajib true untuk pembatalan (batal)"
+
+    CorrectionResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            correction:
+              type: array
+              items:
+                type: object
+
+    # ---------------------------------------------------------------
+    # Report
+    # ---------------------------------------------------------------
+    ReportRequest:
+      type: object
+      properties:
+        period:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          example: "2026-12"
+        date:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          example: "2026-12-11"
+        shift_id:
+          type: integer
+        branch_id:
+          type: string
+          default: "PLAJU"
+
+    ReportResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            report:
+              type: object
+              properties:
+                branch:
+                  type: string
+                period:
+                  type: string
+                tunai:
+                  type: integer
+                qr:
+                  type: integer
+                total:
+                  type: integer
+                items:
+                  type: object
+                count:
+                  type: integer
+
+    # ---------------------------------------------------------------
+    # Cashier (account management)
+    # ---------------------------------------------------------------
+    CashierRequest:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [list, add, update]
+        user:
+          type: string
+          pattern: '^[a-z0-9._-]{2,32}$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+        role:
+          type: string
+          enum: [owner, kasir]
+        is_active:
+          type: integer
+          enum: [0, 1]
+
+    CashierResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            user:
+              type: string
+            role:
+              type: string
+            is_active:
+              type: integer
+            cashier:
+              type: array
+              items:
+                type: object
+
+    # ---------------------------------------------------------------
+    # QRIS reconciliation
+    # ---------------------------------------------------------------
+    QRReconciliationRequest:
+      type: object
+      required: [action, period, merchant_qr_total]
+      properties:
+        action:
+          type: string
+          enum: [add]
+        period:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+        branch_id:
+          type: string
+          default: "PLAJU"
+        merchant_qr_total:
+          type: integer
+          minimum: 0
+        note:
+          type: string
+
+    QRReconciliationResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            pos_qr_total:
+              type: integer
+            difference:
+              type: integer
+              description: "pos_qr_total - merchant_qr_total"
+
+    # ---------------------------------------------------------------
+    # Stock movement
+    # ---------------------------------------------------------------
+    StockMovementRequest:
+      type: object
+      properties:
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 50
+        offset:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          default: 0
+
+    StockMovementResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            stock_movement:
+              type: array
+              items:
+                type: object
+
+    # ---------------------------------------------------------------
+    # Stock discrepancy (BUG-10, proposed)
+    # ---------------------------------------------------------------
+    StockDiscrepancyRequest:
+      type: object
+      properties:
+        action:
+          type: string
+          enum: [list]
+        branch_id:
+          type: string
+        check_status:
+          type: string
+          enum: [pending, approved, rejected]
+
+    StockDiscrepancyResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            discrepancies:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  duty_id:
+                    type: integer
+                  sys_stock_at_audit:
+                    type: integer
+                  phys_stock_at_audit:
+                    type: integer
+                  diff:
+                    type: integer
+                  reason:
+                    type: string
+                  reporter:
+                    type: string
+                  reported_at:
+                    type: string
+                  check_status:
+                    type: string
+                  idempotency_key:
+                    type: string
+
+    StockDiscrepancyActionRequest:
+      type: object
+      required: [action, discrepancy_id]
+      properties:
+        action:
+          type: string
+          enum: [detail, approve, reject]
+        discrepancy_id:
+          type: integer
+        decision_reason:
+          type: string
+        idempotency_key:
+          type: string
+          format: uuid
+
+    StockDiscrepancyActionResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            check_status:
+              type: string
+              enum: [pending, approved, rejected]
+            correction_id:
+              type: integer
+              nullable: true
+            stock_after:
+              type: integer
+              nullable: true
+
+    # ---------------------------------------------------------------
+    # Transaction status (for pending recovery)
+    # ---------------------------------------------------------------
+    TransactionStatusResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            sale:
+              type: object
+              nullable: true
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                total:
+                  type: integer
+                status:
+                  type: string
+                seller:
+                  type: string
+                fingerprint:
+                  type: string
+                receipt:
+                  type: object
+
+    # ---------------------------------------------------------------
+    # Photo
+    # ---------------------------------------------------------------
+    PhotoUploadResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            photo_ref:
+              type: string
+              example: "photo/550e8400-e29b-41d4-a716-446655440000.jpg"
+
+    CatalogPhotoUploadResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            photo_ref:
+              type: string
+            format:
+              type: string
+              enum: [jpeg, png, webp]
+
+# ============================================================================
+# PATHS
+# ============================================================================
+
+paths:
+  /api/login:
+    post:
+      summary: Autentikasi pengguna dan buat session (public, memerlukan CSRF token dan rate limiting)
+      operationId: login
+      tags: [Authentication]
+      security: []
+      description: |
+        Endpoint publik untuk login. Memerlukan proteksi CSRF (token dikirim melalui
+        header X-CSRF-Token yang didapat dari GET /api/csrf-token atau halaman login)
+        dan rate limiting untuk mencegah brute force login. Tidak ada bearer token
+        yang dikembalikan dalam body JSON; session token hanya melalui Set-Cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login berhasil, session dibuat; Set-Cookie diset oleh backend
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: |
+                session_token=httpOnlyCookieValue; HttpOnly; SameSite=Lax; Secure; Path=/
+                Backend mengatur cookie otomatis; frontend tidak boleh membaca token dari JavaScript.
+        '400':
+          description: Data login tidak valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Nama akun atau kata sandi salah
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Akun tidak aktif
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/logout:
+    post:
+      summary: Logout dan cabut session; hapus cookie di browser
+      operationId: logout
+      tags: [Authentication]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogoutRequest'
+      responses:
+        '200':
+          description: Session dihapus; browser wajib menghapus HttpOnly cookie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogoutResponse'
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: |
+                session_token=; HttpOnly; SameSite=Lax; Secure; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT
+                Browser wajib menghapus cookie session saat menerima respons ini.
+        '401':
+          description: Tidak terautentikasi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/session:
+    get:
+      summary: Validasi sesi saat browser refresh (proposed new)
+      operationId: validateSession
+      tags: [Authentication, Proposed]
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Sesi masih valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '401':
+          description: Sesi expired atau tidak valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/csrf-token:
+    get:
+      summary: Ambil token CSRF untuk proteksi cookie (proposed new)
+      operationId: getCsrfToken
+      tags: [Security, Proposed]
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Token CSRF dikembalikan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfTokenResponse'
+        '401':
+          description: Tidak terautentikasi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/state:
+    post:
+      summary: Dashboard state dan query transaksi by key (untuk pending recovery)
+      operationId: state
+      tags: [Dashboard]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                key:
+                  type: string
+                  format: uuid
+                  description: "Kunci transaksi untuk pengecekan status pending"
+      responses:
+        '200':
+          description: Data dashboard atau detail transaksi
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    properties:
+                      ok:
+                        type: boolean
+                        const: true
+                      supports_delivery:
+                        type: boolean
+                      branch:
+                        type: string
+                      stock:
+                        type: integer
+                      role:
+                        type: string
+                      active:
+                        type: object
+                      busy:
+                        type: boolean
+                      history:
+                        type: array
+                  - $ref: '#/components/schemas/TransactionStatusResponse'
+        '401':
+          description: Tidak terautentikasi
+        '403':
+          description: Akses ditolak
+
+  /api/open:
+    post:
+      summary: Buka shift (Pagi/Sore)
+      operationId: openShift
+      tags: [Shift]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenShiftRequest'
+      responses:
+        '200':
+          description: Shift berhasil dibuka
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenShiftResponse'
+        '400':
+          description: Slot tidak dikenal atau input tidak valid
+        '409':
+          description: Masih ada shift aktif (one_open conflict)
+
+  /api/delivery:
+    post:
+      summary: Terima kiriman stok
+      operationId: delivery
+      tags: [Inventory]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shift, qty, ref]
+              properties:
+                shift:
+                  type: integer
+                qty:
+                  type: integer
+                  minimum: 1
+                  maximum: 1000000
+                ref:
+                  type: string
+                  pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$'
+      responses:
+        '200':
+          description: Stok berhasil ditambahkan
+        '409':
+          description: Nomor kiriman sudah digunakan atau shift tidak aktif
+
+  /api/sale:
+    post:
+      summary: Catat penjualan (Tunai/QRIS/Kombinasi) dengan idempotensi
+      operationId: createSale
+      tags: [POS]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaleRequest'
+      responses:
+        '200':
+          description: Transaksi berhasil dicatat (atau replay hasil sebelumnya)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaleResponse'
+        '400':
+          description: Validasi gagal (item tidak valid, harga nol, dll.)
+        '409':
+          description: |
+            Idempotensi conflict (key sama, fingerprint berbeda), definitive rejection,
+            stok tidak mencukupi, uang tunai kurang, QRIS tidak sama dengan total,
+            atau expected_total tidak cocok.
+
+  /api/close:
+    post:
+      summary: Tutup shift dan audit setoran
+      operationId: closeShift
+      tags: [Shift]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CloseShiftRequest'
+      responses:
+        '200':
+          description: Shift ditutup, setoran dicek, selisih dicatat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloseShiftResponse'
+        '409':
+          description: Shift bukan milik kasir atau sudah ditutup
+
+  /api/preview-close:
+    post:
+      summary: Pratinjau tutup shift tanpa mengubah data
+      operationId: previewClose
+      tags: [Shift]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PreviewCloseRequest'
+      responses:
+        '200':
+          description: Pratinjau tutup shift dikembalikan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreviewCloseResponse'
+        '409':
+          description: Shift bukan milik kasir atau sudah ditutup
+
+  /api/catalog:
+    post:
+      summary: Lihat/tambah/update katalog produk
+      operationId: catalog
+      tags: [Catalog]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogRequest'
+      responses:
+        '200':
+          description: Data katalog dikembalikan atau diperbarui
+        '403':
+          description: Hanya owner yang dapat add/update
+
+  /api/package-composition:
+    post:
+      summary: Lihat/tambah komposisi paket
+      operationId: packageComposition
+      tags: [Catalog]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PackageCompositionRequest'
+      responses:
+        '200':
+          description: Data komposisi paket dikembalikan atau ditambahkan
+        '403':
+          description: Hanya owner yang dapat add
+
+  /api/correction:
+    post:
+      summary: Lihat/tambah koreksi transaksi/stok
+      operationId: correction
+      tags: [Correction]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CorrectionRequest'
+      responses:
+        '200':
+          description: Koreksi dicatat dengan audit trail
+        '403':
+          description: Hanya owner yang dapat koreksi
+        '409':
+          description: Koreksi dengan operation_id sudah tercatat, atau transaksi sudah dibatalkan
+
+  /api/report:
+    post:
+      summary: Laporan penjualan
+      operationId: report
+      tags: [Reports]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportRequest'
+      responses:
+        '200':
+          description: Data laporan dikembalikan
+        '403':
+          description: Data semua shift hanya untuk owner
+
+  /api/cashier:
+    post:
+      summary: Manajemen akun kasir
+      operationId: cashier
+      tags: [Account]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CashierRequest'
+      responses:
+        '200':
+          description: Data akun dikembalikan atau diperbarui
+        '403':
+          description: Hanya owner yang dapat mengelola akun
+
+  /api/qr-reconciliation:
+    post:
+      summary: Rekonsiliasi QRIS (POS vs merchant)
+      operationId: qrReconciliation
+      tags: [Reconciliation]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QRReconciliationRequest'
+      responses:
+        '200':
+          description: Rekonsiliasi dicatat dengan selisih
+        '403':
+          description: Hanya owner
+
+  /api/stock-movement:
+    post:
+      summary: Riwayat mutasi stok
+      operationId: stockMovement
+      tags: [Inventory]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StockMovementRequest'
+      responses:
+        '200':
+          description: Riwayat mutasi stok dikembalikan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockMovementResponse'
+
+  /api/stock-discrepancy:
+    post:
+      summary: Daftar temuan selisih stok (BUG-10, proposed)
+      operationId: listStockDiscrepancy
+      tags: [Inventory, Proposed]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StockDiscrepancyRequest'
+      responses:
+        '200':
+          description: Daftar temuan selisih stok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockDiscrepancyResponse'
+        '403':
+          description: Hanya owner
+
+  /api/stock-discrepancy/{id}:
+    post:
+      summary: Detail, approve, atau reject temuan selisih stok (proposed)
+      operationId: manageStockDiscrepancy
+      tags: [Inventory, Proposed]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StockDiscrepancyActionRequest'
+      responses:
+        '200':
+          description: Detail, approve, atau reject selisih stok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockDiscrepancyActionResponse'
+        '403':
+          description: Hanya owner
+        '404':
+          description: Temuan tidak ditemukan
+        '409':
+          description: Sudah diapprove/reject atau idempotency conflict
+
+  /api/photo-upload:
+    post:
+      summary: Upload foto bukti QRIS (multipart/form-data)
+      operationId: photoUpload
+      tags: [Photo]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [sale_key]
+              properties:
+                sale_key:
+                  type: string
+                  format: uuid
+                photo:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Foto bukti QRIS diunggah
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhotoUploadResponse'
+        '400':
+          description: File tidak valid atau terlalu besar (max 5 MB)
+        '403':
+          description: Bukan pemilik transaksi
+        '409':
+          description: Foto untuk transaksi ini sudah diunggah
+
+  /api/catalog-photo-upload:
+    post:
+      summary: Upload foto produk (multipart/form-data, hanya owner)
+      operationId: catalogPhotoUpload
+      tags: [Photo]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [catalog_id]
+              properties:
+                catalog_id:
+                  type: string
+                photo:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Foto produk diunggah
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogPhotoUploadResponse'
+        '403':
+          description: Hanya owner
+        '413':
+          description: File terlalu besar (max 5 MB)
+
+  /api/catalog-photo-delete:
+    post:
+      summary: Hapus foto produk (hanya owner)
+      operationId: catalogPhotoDelete
+      tags: [Photo]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [catalog_id]
+              properties:
+                catalog_id:
+                  type: string
+      responses:
+        '200':
+          description: Foto produk dihapus
+        '403':
+          description: Hanya owner
+
+  /api/catalog-photo/{file}:
+    get:
+      summary: Unduh foto produk
+      operationId: catalogPhotoDownload
+      tags: [Photo]
+      security:
+        - cookieAuth: []
+      parameters:
+        - in: path
+          name: file
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: File foto produk dikembalikan
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: File tidak ditemukan
+
+  /api/photo/{file}:
+    get:
+      summary: Unduh foto bukti QRIS (owner atau pemilik transaksi)
+      operationId: photoDownload
+      tags: [Photo]
+      security:
+        - cookieAuth: []
+      parameters:
+        - in: path
+          name: file
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: File foto bukti QRIS dikembalikan
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '403':
+          description: Bukan pemilik transaksi dan bukan owner
+        '404':
+          description: File tidak ditemukan
+
+# ============================================================================
+# TAGS
+# ============================================================================
+
+tags:
+  - name: Authentication
+    description: Login, logout, session validation
+  - name: Dashboard
+    description: Data dashboard kasir dan owner
+  - name: Shift
+    description: Buka/tutup shift, preview close
+  - name: Inventory
+    description: Delivery, mutasi stok
+  - name: POS
+    description: Penjualan (Tunai/QRIS/Kombinasi)
+  - name: Catalog
+    description: Manajemen produk dan komposisi paket
+  - name: Correction
+    description: Koreksi transaksi dan stok
+  - name: Reports
+    description: Laporan penjualan
+  - name: Account
+    description: Manajemen akun kasir
+  - name: Reconciliation
+    description: Rekonsiliasi QRIS
+  - name: Photo
+    description: Upload dan unduh foto produk / bukti QRIS
+  - name: Security
+    description: CSRF token
+  - name: Proposed
+    description: Endpoint baru yang perlu diimplementasi
+
+# ============================================================================
+# NOTES (komentar valid dalam YAML)
+# ============================================================================
+# Catatan:
+# - Endpoint existing (EP-001 s.d. EP-020) berasal dari central/service.py.
+# - Endpoint proposed (EP-NEW-001, EP-NEW-002) perlu diimplementasi.
+# - Tidak ada klaim bahwa endpoint proposed telah tersedia.
+# - bearerAuth (Android existing) dipisahkan dari cookieAuth (target web).
+# - Server URL menggunakan relative basePath dengan variabel lingkungan.
+# - File ini adalah satu dokumen YAML (tidak ada pemisah multi-document).
+# - OpenAPI semantic validation: NOT VERIFIED (PyYAML / validator tidak tersedia di lingkungan ini).

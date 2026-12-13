@@ -1,0 +1,495 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-O-04 — Manajemen Katalog | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div id="drawer-backdrop" onclick="toggleDrawer(false)" class="hidden fixed inset-0 bg-on-surface/40 z-40 lg:hidden"></div>
+
+  <!-- Deactivate Confirmation Dialog -->
+  <div id="deactivate-modal" role="dialog" aria-modal="true" aria-labelledby="deact-title" class="hidden fixed inset-0 z-50 bg-on-surface/40 items-center justify-center p-gutter-md">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg max-w-md w-full flex flex-col gap-gutter-md shadow-lg">
+      <div class="flex items-start gap-gutter-sm">
+        <span class="material-symbols-outlined text-[24px] text-warning shrink-0" aria-hidden="true">visibility_off</span>
+        <div class="flex flex-col gap-gutter-xs">
+          <h3 id="deact-title" class="font-title text-title-lg text-on-surface">Nonaktifkan Produk?</h3>
+          <p class="font-body text-body-md text-on-surface-variant">
+            Produk yang dinonaktifkan tidak akan muncul di POS. Produk dengan riwayat transaksi tidak dihapus permanen dan dapat diaktifkan kembali kapan saja.
+          </p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-gutter-sm">
+        <button type="button" onclick="toggleDeactivateModal(false)" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface font-label text-label-lg">Batal</button>
+        <button type="button" onclick="toggleDeactivateModal(false)" class="min-h-[44px] px-gutter-md rounded bg-error text-on-error font-label text-label-lg">Ya, Nonaktifkan</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Owner Sidebar (10 items) -->
+    <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-50 w-[260px] bg-surface-container-lowest border-r border-outline-variant flex flex-col justify-between transform -translate-x-full lg:translate-x-0 lg:static lg:min-h-[1024px] transition-transform duration-surface-enter" data-stitch-vh="lg:min-h-[1024px]===lg:min-h-screen">
+      <div class="flex flex-col gap-gutter-md p-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm px-gutter-xs py-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCDM31Q8CyMgjAjzdB6NIqdHvAabcvGpzuDfd3hGbPgrA33ySwn6UKCkvOsjVbD0moQya9HDG7GRP_VThM_JW9ZKjEvHgk6TQWqRnMRqpmxO_M8jmfy79QznZ6coYJb4i3jihf1UXePKwRf4cTSiKrG27srmyeP7dZMLXDcHPryUfGLZvxXBCnrTJfPAJSvJKwmtS7X0S_5iJVQ4Xmi3Os5-wJgeqtcQj8cILLftj6_ZTsuwo79SeYu23WZ" alt="Logo Dimsum Mentai Cihuy" class="w-10 h-10 object-contain rounded border border-outline-variant bg-surface-container-lowest p-0.5 shrink-0">
+            <div class="flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">Dimsum Cihuy</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Cabang Plaju</span>
+            </div>
+          </div>
+          <button type="button" onclick="toggleDrawer(false)" aria-label="Tutup menu" class="lg:hidden p-gutter-xs text-on-surface-variant hover:text-on-surface rounded min-w-[44px] min-h-[44px] inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <nav aria-label="Navigasi Owner" class="flex flex-col gap-gutter-xs">
+          <a href="../scr-o-01-dashboard-owner-shift-tidak-aktif/DashboardOwnerShiftTidakAktif.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <a href="../scr-o-03-pos-owner/PosOwner.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">point_of_sale</span>
+            <span data-design-text-token="label-lg">Kasir / POS</span>
+          </a>
+          <a href="#produk" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded bg-primary-container text-on-primary-container font-label text-label-lg">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">restaurant_menu</span>
+            <span data-design-text-token="label-lg">Produk</span>
+          </a>
+          <a href="../scr-o-08-inventori-dan-mutasi-stok/InventoriDanMutasiStok.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory_2</span>
+            <span data-design-text-token="label-lg">Inventori</span>
+          </a>
+          <a href="../scr-o-09-manajemen-akun/ManajemenAkun.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">badge</span>
+            <span data-design-text-token="label-lg">Akun Kasir</span>
+          </a>
+          <a href="#riwayat" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span>
+            <span data-design-text-token="label-lg">Riwayat</span>
+          </a>
+          <a href="../scr-o-10-koreksi-transaksi/KoreksiTransaksi.html" class="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">tune</span>
+              <span data-design-text-token="label-lg">Koreksi</span>
+            </span>
+            <span class="inline-flex items-center justify-center min-w-[20px] h-[20px] px-gutter-xs rounded-full bg-warning-container text-on-warning-container font-label text-label-md tabular-nums">1</span>
+          </a>
+          <a href="#rekonsiliasi-qris" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">qr_code_scanner</span>
+            <span data-design-text-token="label-lg">Rekonsiliasi QRIS</span>
+          </a>
+          <a href="#laporan" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">analytics</span>
+            <span data-design-text-token="label-lg">Laporan</span>
+          </a>
+          <a href="../scr-o-17/BackupRecovery.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg">Pengaturan</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-outline-variant flex flex-col gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm px-gutter-xs">
+          <div class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">verified_user</span>
+          </div>
+          <div class="flex flex-col min-w-0">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Budi Santoso</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Owner • owner.cihuy</span>
+          </div>
+        </div>
+        <a href="../scr-k-01-login/Login.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded border border-outline-variant text-on-surface hover:bg-error-container hover:text-on-error-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Keluar</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Sticky Top Contextual Header -->
+      <header class="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant px-gutter-md lg:px-gutter-xl min-h-[64px] flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <button type="button" onclick="toggleDrawer(true)" aria-label="Buka menu navigasi" class="lg:hidden inline-flex items-center justify-center w-[44px] h-[44px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+          </button>
+          <div class="flex flex-col min-w-0">
+            <h1 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Manajemen Katalog</h1>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Kelola produk, harga jual, dan komposisi paket Cabang Plaju</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-gutter-sm shrink-0">
+          <a href="../scr-o-07-komposisi-paket/KomposisiPaket.html" class="hidden sm:inline-flex min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface hover:bg-surface-container-low font-label text-label-md items-center gap-gutter-xs">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">layers</span>
+            <span>Komposisi Paket</span>
+          </a>
+          <a href="../scr-o-05-tambah-produk/TambahProduk.html" class="min-h-[44px] px-gutter-md rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center gap-gutter-xs">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add</span>
+            <span>Tambah Produk</span>
+          </a>
+        </div>
+      </header>
+
+      <!-- Main Catalog Content -->
+      <main class="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto">
+
+        <!-- Demo State Switcher -->
+        <div class="bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs flex flex-wrap items-center gap-gutter-xs self-start">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Status:</span>
+          <button type="button" onclick="setCatalogState(&#39;normal&#39;)" data-o4-btn="normal" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">Normal</button>
+          <button type="button" onclick="setCatalogState(&#39;loading&#39;)" data-o4-btn="loading" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Memuat</button>
+          <button type="button" onclick="setCatalogState(&#39;empty&#39;)" data-o4-btn="empty" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Kosong</button>
+          <button type="button" onclick="setCatalogState(&#39;no-result&#39;)" data-o4-btn="no-result" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Pencarian Nihil</button>
+          <button type="button" onclick="setCatalogState(&#39;error&#39;)" data-o4-btn="error" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Server Error</button>
+        </div>
+
+        <!-- KPI Summary Cards -->
+        <section class="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md items-stretch">
+          <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md text-on-surface-variant">Total Produk</span>
+            <span class="font-headline text-headline-lg text-on-surface tabular-nums">5</span>
+          </article>
+          <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md text-on-surface-variant">Produk Aktif (Tampil di POS)</span>
+            <span class="font-headline text-headline-lg text-success tabular-nums">4</span>
+          </article>
+          <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md text-on-surface-variant">Produk Nonaktif</span>
+            <span class="font-headline text-headline-lg text-on-surface-variant tabular-nums">1</span>
+          </article>
+        </section>
+
+        <!-- Error Banner -->
+        <div id="o4-error" role="alert" class="hidden items-center justify-between gap-gutter-md p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-[20px] text-error shrink-0">cloud_off</span>
+            <span class="font-body text-body-md">Gagal memuat daftar katalog produk dari server.</span>
+          </div>
+          <button type="button" onclick="setCatalogState(&#39;normal&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-lowest border border-outline-variant text-on-surface font-label text-label-md">Coba Lagi</button>
+        </div>
+
+        <!-- Search, Filters & Product List -->
+        <section class="bg-surface-container-lowest border border-outline-variant rounded-md overflow-hidden flex flex-col">
+          <div class="p-gutter-md lg:p-gutter-lg border-b border-outline-variant flex flex-col md:flex-row md:items-center justify-between gap-gutter-sm">
+            <div class="relative flex-1 min-w-0">
+              <span class="material-symbols-outlined text-[20px] text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">search</span>
+              <input type="search" placeholder="Cari nama produk..." aria-label="Cari nama produk" class="w-full min-h-[44px] pl-10 pr-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+            </div>
+            <div class="flex flex-wrap items-center gap-gutter-xs">
+              <select aria-label="Filter status produk" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+                <option>Semua Status</option>
+                <option>Aktif</option>
+                <option>Nonaktif</option>
+              </select>
+              <select aria-label="Filter tipe produk" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+                <option>Semua Tipe</option>
+                <option>Paket</option>
+                <option>Eceran</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="o4-skeleton" class="hidden p-gutter-lg flex-col gap-gutter-sm" aria-busy="true">
+            <div class="h-12 bg-surface-container rounded animate-pulse"></div>
+            <div class="h-12 bg-surface-container rounded animate-pulse"></div>
+            <div class="h-12 bg-surface-container rounded animate-pulse"></div>
+          </div>
+
+          <div id="o4-empty" class="hidden p-gutter-xl flex-col items-center text-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-[32px] text-on-surface-variant">restaurant_menu</span>
+            <span id="o4-empty-title" class="font-title text-title-md text-on-surface">Belum Ada Produk</span>
+            <span id="o4-empty-desc" class="font-body text-body-md text-on-surface-variant">Tambahkan produk pertama untuk mulai berjualan di POS.</span>
+          </div>
+
+          <!-- Desktop & Tablet Table -->
+          <div id="o4-table-wrap" class="hidden md:block overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-surface-container-low border-b border-outline-variant">
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Foto (P1)</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Nama Produk</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Tipe</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Satuan</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant text-right">Harga</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Status</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-outline-variant text-body-sm">
+                <tr>
+                  <td class="py-gutter-md px-gutter-md"><a href="../scr-p1-01/FotoProduk.html" title="Kelola Foto (P1)" class="w-10 h-10 rounded bg-surface-container-low border border-outline-variant inline-flex items-center justify-center text-on-surface-variant hover:border-primary"><span class="material-symbols-outlined text-[20px]">image</span></a></td>
+                  <td class="py-gutter-md px-gutter-md font-title text-title-md">Dimsum Mentai</td>
+                  <td class="py-gutter-md px-gutter-md">Paket (8 buah)</td>
+                  <td class="py-gutter-md px-gutter-md">Paket</td>
+                  <td class="py-gutter-md px-gutter-md text-right font-label text-label-lg tabular-nums">Rp20.000</td>
+                  <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Aktif</span></td>
+                  <td class="py-gutter-md px-gutter-md text-right">
+                    <div class="inline-flex items-center gap-gutter-xs">
+                      <a href="../scr-o-06-edit-produk/EditProduk.html" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md inline-flex items-center">Edit</a>
+                      <button type="button" onclick="toggleDeactivateModal(true)" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant text-error hover:bg-error-container/50 font-label text-label-md">Nonaktifkan</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-gutter-md px-gutter-md"><a href="../scr-p1-01/FotoProduk.html" title="Kelola Foto (P1)" class="w-10 h-10 rounded bg-surface-container-low border border-outline-variant inline-flex items-center justify-center text-on-surface-variant hover:border-primary"><span class="material-symbols-outlined text-[20px]">image</span></a></td>
+                  <td class="py-gutter-md px-gutter-md font-title text-title-md">Dimsum Keju</td>
+                  <td class="py-gutter-md px-gutter-md">Paket (8 buah)</td>
+                  <td class="py-gutter-md px-gutter-md">Paket</td>
+                  <td class="py-gutter-md px-gutter-md text-right font-label text-label-lg tabular-nums">Rp25.000</td>
+                  <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Aktif</span></td>
+                  <td class="py-gutter-md px-gutter-md text-right">
+                    <div class="inline-flex items-center gap-gutter-xs">
+                      <a href="../scr-o-06-edit-produk/EditProduk.html" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md inline-flex items-center">Edit</a>
+                      <button type="button" onclick="toggleDeactivateModal(true)" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant text-error hover:bg-error-container/50 font-label text-label-md">Nonaktifkan</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-gutter-md px-gutter-md"><a href="../scr-p1-01/FotoProduk.html" title="Kelola Foto (P1)" class="w-10 h-10 rounded bg-surface-container-low border border-outline-variant inline-flex items-center justify-center text-on-surface-variant hover:border-primary"><span class="material-symbols-outlined text-[20px]">image</span></a></td>
+                  <td class="py-gutter-md px-gutter-md font-title text-title-md">Dimsum Mozarella</td>
+                  <td class="py-gutter-md px-gutter-md">Paket (8 buah)</td>
+                  <td class="py-gutter-md px-gutter-md">Paket</td>
+                  <td class="py-gutter-md px-gutter-md text-right font-label text-label-lg tabular-nums">Rp28.000</td>
+                  <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Aktif</span></td>
+                  <td class="py-gutter-md px-gutter-md text-right">
+                    <div class="inline-flex items-center gap-gutter-xs">
+                      <a href="../scr-o-06-edit-produk/EditProduk.html" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md inline-flex items-center">Edit</a>
+                      <button type="button" onclick="toggleDeactivateModal(true)" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant text-error hover:bg-error-container/50 font-label text-label-md">Nonaktifkan</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-gutter-md px-gutter-md"><a href="../scr-p1-01/FotoProduk.html" title="Kelola Foto (P1)" class="w-10 h-10 rounded bg-surface-container-low border border-outline-variant inline-flex items-center justify-center text-on-surface-variant hover:border-primary"><span class="material-symbols-outlined text-[20px]">image</span></a></td>
+                  <td class="py-gutter-md px-gutter-md font-title text-title-md">Dimsum Mix</td>
+                  <td class="py-gutter-md px-gutter-md">Paket (8 buah)</td>
+                  <td class="py-gutter-md px-gutter-md">Paket</td>
+                  <td class="py-gutter-md px-gutter-md text-right font-label text-label-lg tabular-nums">Rp30.000</td>
+                  <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Aktif</span></td>
+                  <td class="py-gutter-md px-gutter-md text-right">
+                    <div class="inline-flex items-center gap-gutter-xs">
+                      <a href="../scr-o-06-edit-produk/EditProduk.html" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md inline-flex items-center">Edit</a>
+                      <button type="button" onclick="toggleDeactivateModal(true)" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant text-error hover:bg-error-container/50 font-label text-label-md">Nonaktifkan</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="bg-surface-container-low/50">
+                  <td class="py-gutter-md px-gutter-md"><a href="../scr-p1-01/FotoProduk.html" title="Kelola Foto (P1)" class="w-10 h-10 rounded bg-surface-container-low border border-outline-variant inline-flex items-center justify-center text-on-surface-variant"><span class="material-symbols-outlined text-[20px]">image</span></a></td>
+                  <td class="py-gutter-md px-gutter-md font-title text-title-md text-on-surface-variant">Dimsum Bakar</td>
+                  <td class="py-gutter-md px-gutter-md text-on-surface-variant">Paket (8 buah)</td>
+                  <td class="py-gutter-md px-gutter-md text-on-surface-variant">Paket</td>
+                  <td class="py-gutter-md px-gutter-md text-right font-label text-label-lg text-on-surface-variant tabular-nums">Rp20.000</td>
+                  <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-surface-container text-on-surface-variant font-label text-label-sm">Nonaktif</span></td>
+                  <td class="py-gutter-md px-gutter-md text-right">
+                    <div class="inline-flex items-center gap-gutter-xs">
+                      <a href="../scr-o-06-edit-produk/EditProduk.html" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md inline-flex items-center">Edit</a>
+                      <button type="button" class="min-h-[36px] px-gutter-sm rounded border border-success/40 text-success hover:bg-success-container font-label text-label-md">Aktifkan Kembali</button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Mobile Cards -->
+          <div id="o4-mobile-cards" class="md:hidden divide-y divide-outline-variant">
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span class="font-title text-title-md">Dimsum Mentai</span>
+                <span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Aktif</span>
+              </div>
+              <div class="flex items-center justify-between text-body-sm text-on-surface-variant">
+                <span>Paket (8 buah)</span>
+                <span class="font-title text-title-md text-primary tabular-nums">Rp20.000</span>
+              </div>
+              <div class="flex items-center gap-gutter-xs pt-gutter-xs">
+                <a href="../scr-o-06-edit-produk/EditProduk.html" class="min-h-[44px] flex-1 rounded border border-outline-variant font-label text-label-md inline-flex items-center justify-center">Edit</a>
+                <button type="button" onclick="toggleDeactivateModal(true)" class="min-h-[44px] flex-1 rounded border border-outline-variant text-error font-label text-label-md">Nonaktifkan</button>
+              </div>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span class="font-title text-title-md">Dimsum Bakar</span>
+                <span class="px-gutter-sm py-0.5 rounded-full bg-surface-container text-on-surface-variant font-label text-label-sm">Nonaktif</span>
+              </div>
+              <div class="flex items-center justify-between text-body-sm text-on-surface-variant">
+                <span>Paket (8 buah)</span>
+                <span class="font-title text-title-md text-on-surface-variant tabular-nums">Rp20.000</span>
+              </div>
+              <div class="flex items-center gap-gutter-xs pt-gutter-xs">
+                <a href="../scr-o-06-edit-produk/EditProduk.html" class="min-h-[44px] flex-1 rounded border border-outline-variant font-label text-label-md inline-flex items-center justify-center">Edit</a>
+                <button type="button" class="min-h-[44px] flex-1 rounded border border-success/40 text-success font-label text-label-md">Aktifkan Kembali</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="p-gutter-md border-t border-outline-variant flex items-center justify-between text-label-sm text-outline">
+            <span>Produk dengan transaksi historis tidak dihapus permanen</span>
+            <span>SCR-O-04</span>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function toggleDeactivateModal(open) {
+      var m = document.getElementById('deactivate-modal');
+      if (open) { m.classList.remove('hidden'); m.classList.add('flex'); }
+      else { m.classList.add('hidden'); m.classList.remove('flex'); }
+    }
+    function setCatalogState(state) {
+      document.querySelectorAll('[data-o4-btn]').forEach(function(b) {
+        b.className = b.getAttribute('data-o4-btn') === state
+          ? 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary'
+          : 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low';
+      });
+      var err = document.getElementById('o4-error');
+      var skel = document.getElementById('o4-skeleton');
+      var empty = document.getElementById('o4-empty');
+      var tbl = document.getElementById('o4-table-wrap');
+      var mob = document.getElementById('o4-mobile-cards');
+      var et = document.getElementById('o4-empty-title');
+      var ed = document.getElementById('o4-empty-desc');
+
+      err.classList.add('hidden'); err.classList.remove('flex');
+      skel.classList.add('hidden'); skel.classList.remove('flex');
+      empty.classList.add('hidden'); empty.classList.remove('flex');
+      tbl.className = 'hidden md:block overflow-x-auto';
+      mob.className = 'md:hidden divide-y divide-outline-variant';
+
+      if (state === 'loading') {
+        tbl.className = 'hidden'; mob.className = 'hidden';
+        skel.classList.remove('hidden'); skel.classList.add('flex');
+      } else if (state === 'empty') {
+        tbl.className = 'hidden'; mob.className = 'hidden';
+        et.textContent = 'Belum Ada Produk';
+        ed.textContent = 'Tambahkan produk pertama untuk mulai berjualan di POS.';
+        empty.classList.remove('hidden'); empty.classList.add('flex');
+      } else if (state === 'no-result') {
+        tbl.className = 'hidden'; mob.className = 'hidden';
+        et.textContent = 'Produk Tidak Ditemukan';
+        ed.textContent = 'Tidak ada produk yang cocok dengan kata kunci atau filter yang dipilih.';
+        empty.classList.remove('hidden'); empty.classList.add('flex');
+      } else if (state === 'error') {
+        tbl.className = 'hidden'; mob.className = 'hidden';
+        err.classList.remove('hidden'); err.classList.add('flex');
+      }
+    }
+    function toggleDrawer(open) {
+      var sidebar = document.getElementById('app-sidebar');
+      var backdrop = document.getElementById('drawer-backdrop');
+      if (open) { sidebar.classList.remove('-translate-x-full'); backdrop.classList.remove('hidden'); }
+      else { sidebar.classList.add('-translate-x-full'); backdrop.classList.add('hidden'); }
+    }
+  </script>
+
+
+</body></html>

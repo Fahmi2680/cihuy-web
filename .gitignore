@@ -1,0 +1,69 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build output
+dist/
+build/
+
+# Python virtual environments & cache
+.venv/
+venv/
+env/
+.venv*/
+__pycache__/
+*.py[cod]
+*$py.class
+.mypy_cache/
+.ruff_cache/
+
+# Local environment (never commit secrets; keep sanitized example)
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Databases (isolated dev/test only — never commit data)
+.local/
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.db-wal
+*.db-shm
+
+# Nested stale duplicate of this project (not part of this repo)
+cihuy-web/
+
+# Archives & backups
+*.rar
+*.zip
+*.bak
+*.backup
+backup/
+backups/
+
+# Logs & runtime artifacts
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Test artifacts (runs/caches; intended evidence lives under docs/evidence/)
+playwright-report/
+test-results/
+trace/
+coverage/
+
+# Uploads (local product photos / transaction evidence — never commit)
+uploads/
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store

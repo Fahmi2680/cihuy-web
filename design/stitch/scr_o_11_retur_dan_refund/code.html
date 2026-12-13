@@ -1,0 +1,380 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-O-11 — Retur dan Refund | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div id="drawer-backdrop" onclick="toggleDrawer(false)" class="hidden fixed inset-0 bg-on-surface/40 z-40 lg:hidden"></div>
+
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Owner Sidebar (10 items) -->
+    <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-50 w-[260px] bg-surface-container-lowest border-r border-outline-variant flex flex-col justify-between transform -translate-x-full lg:translate-x-0 lg:static lg:min-h-[1024px] transition-transform duration-surface-enter" data-stitch-vh="lg:min-h-[1024px]===lg:min-h-screen">
+      <div class="flex flex-col gap-gutter-md p-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm px-gutter-xs py-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCDM31Q8CyMgjAjzdB6NIqdHvAabcvGpzuDfd3hGbPgrA33ySwn6UKCkvOsjVbD0moQya9HDG7GRP_VThM_JW9ZKjEvHgk6TQWqRnMRqpmxO_M8jmfy79QznZ6coYJb4i3jihf1UXePKwRf4cTSiKrG27srmyeP7dZMLXDcHPryUfGLZvxXBCnrTJfPAJSvJKwmtS7X0S_5iJVQ4Xmi3Os5-wJgeqtcQj8cILLftj6_ZTsuwo79SeYu23WZ" alt="Logo Dimsum Mentai Cihuy" class="w-10 h-10 object-contain rounded border border-outline-variant bg-surface-container-lowest p-0.5 shrink-0">
+            <div class="flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">Dimsum Cihuy</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Cabang Plaju</span>
+            </div>
+          </div>
+          <button type="button" onclick="toggleDrawer(false)" aria-label="Tutup menu" class="lg:hidden p-gutter-xs text-on-surface-variant hover:text-on-surface rounded min-w-[44px] min-h-[44px] inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <nav aria-label="Navigasi Owner" class="flex flex-col gap-gutter-xs">
+          <a href="../scr-o-01-dashboard-owner-shift-tidak-aktif/DashboardOwnerShiftTidakAktif.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <a href="../scr-o-03-pos-owner/PosOwner.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">point_of_sale</span>
+            <span data-design-text-token="label-lg">Kasir / POS</span>
+          </a>
+          <a href="../scr-o-04-manajemen-katalog/ManajemenKatalog.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">restaurant_menu</span>
+            <span data-design-text-token="label-lg">Produk</span>
+          </a>
+          <a href="../scr-o-08-inventori-dan-mutasi-stok/InventoriDanMutasiStok.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory_2</span>
+            <span data-design-text-token="label-lg">Inventori</span>
+          </a>
+          <a href="../scr-o-09-manajemen-akun/ManajemenAkun.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">badge</span>
+            <span data-design-text-token="label-lg">Akun Kasir</span>
+          </a>
+          <a href="#riwayat" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span>
+            <span data-design-text-token="label-lg">Riwayat</span>
+          </a>
+          <a href="../scr-o-10-koreksi-transaksi/KoreksiTransaksi.html" class="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded bg-primary-container text-on-primary-container font-label text-label-lg">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">tune</span>
+              <span data-design-text-token="label-lg">Koreksi</span>
+            </span>
+            <span class="inline-flex items-center justify-center min-w-[20px] h-[20px] px-gutter-xs rounded-full bg-warning-container text-on-warning-container font-label text-label-md tabular-nums">1</span>
+          </a>
+          <a href="#rekonsiliasi-qris" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">qr_code_scanner</span>
+            <span data-design-text-token="label-lg">Rekonsiliasi QRIS</span>
+          </a>
+          <a href="#laporan" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">analytics</span>
+            <span data-design-text-token="label-lg">Laporan</span>
+          </a>
+          <a href="../scr-o-17/BackupRecovery.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg">Pengaturan</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-outline-variant flex flex-col gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm px-gutter-xs">
+          <div class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">verified_user</span>
+          </div>
+          <div class="flex flex-col min-w-0">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Budi Santoso</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Owner • owner.cihuy</span>
+          </div>
+        </div>
+        <a href="../scr-k-01-login/Login.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded border border-outline-variant text-on-surface hover:bg-error-container hover:text-on-error-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Keluar</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Sticky Top Contextual Header -->
+      <header class="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant px-gutter-md lg:px-gutter-xl min-h-[64px] flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <button type="button" onclick="toggleDrawer(true)" aria-label="Buka menu navigasi" class="lg:hidden inline-flex items-center justify-center w-[44px] h-[44px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+          </button>
+          <a href="../scr-o-10-koreksi-transaksi/KoreksiTransaksi.html" aria-label="Kembali ke Koreksi Transaksi" class="inline-flex items-center justify-center w-[44px] h-[44px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_back</span>
+          </a>
+          <div class="flex flex-col min-w-0">
+            <h1 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Retur &amp; Refund</h1>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Pengembalian item transaksi dengan konfirmasi refund manual</p>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Content -->
+      <main class="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-5xl w-full mx-auto">
+
+        <!-- Demo State Switcher -->
+        <div class="bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs flex flex-wrap items-center gap-gutter-xs self-start">
+          <span class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Status:</span>
+          <button type="button" onclick="setReturState(&#39;ready&#39;)" data-o11-btn="ready" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">Siap Proses</button>
+          <button type="button" onclick="setReturState(&#39;success&#39;)" data-o11-btn="success" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Berhasil Diretur</button>
+          <button type="button" onclick="setReturState(&#39;duplicate&#39;)" data-o11-btn="duplicate" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Sudah Diretur</button>
+          <button type="button" onclick="setReturState(&#39;error&#39;)" data-o11-btn="error" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Gagal Server</button>
+        </div>
+
+        <!-- Status Banners -->
+        <div id="o11-success" role="status" class="hidden items-start gap-gutter-sm p-gutter-md rounded-md bg-success-container border border-success/30 text-on-success-container">
+          <span class="material-symbols-outlined text-[20px] text-success shrink-0 mt-0.5">check_circle</span>
+          <div class="flex flex-col gap-0.5">
+            <span class="font-label text-label-lg">Retur &amp; Refund Manual Berhasil Dicatat</span>
+            <span class="font-body text-body-sm">Referensi <span class="font-mono">RET-20261211-001</span>: Refund tunai <strong>Rp20.000</strong> dikonfirmasi secara manual dan stok bertambah <strong>+8 buah</strong>.</span>
+          </div>
+        </div>
+
+        <div id="o11-duplicate" role="alert" class="hidden items-start gap-gutter-sm p-gutter-md rounded-md bg-warning-container border border-warning/30 text-on-warning-container">
+          <span class="material-symbols-outlined text-[20px] text-warning shrink-0 mt-0.5">block</span>
+          <div class="flex flex-col gap-0.5">
+            <span class="font-label text-label-lg">Item Sudah Pernah Diretur</span>
+            <span class="font-body text-body-sm">Jumlah retur tidak dapat melebihi jumlah pembelian asli. Item Dimsum Mentai (1 paket) pada transaksi ini sudah diretur sebelumnya.</span>
+          </div>
+        </div>
+
+        <div id="o11-error" role="alert" class="hidden items-start gap-gutter-sm p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container">
+          <span class="material-symbols-outlined text-[20px] text-error shrink-0 mt-0.5">cloud_off</span>
+          <span class="font-body text-body-md">Gagal menyimpan proses retur ke server. Periksa koneksi lalu coba lagi.</span>
+        </div>
+
+        <!-- Transaction Reference Card -->
+        <section class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-md lg:p-gutter-lg flex flex-col gap-gutter-md">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-md">
+            <div class="flex flex-col gap-0.5">
+              <span class="font-label text-label-md text-on-surface-variant">Referensi Transaksi (Data Ilustrasi)</span>
+              <span class="font-mono text-title-md text-on-surface">TRX-20261211-014</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-gutter-sm">
+              <span class="px-gutter-sm py-1 rounded-full bg-surface-container-low border border-outline-variant font-label text-label-sm">Tunai • Total Rp48.000</span>
+              <span class="px-gutter-sm py-1 rounded-full bg-info-container text-on-info-container font-label text-label-sm">Harga Historis Terkunci</span>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-surface-container-low border-b border-outline-variant">
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Pilih</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Produk</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant text-right">Harga Historis</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant text-right">Qty Asli</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant text-right">Qty Retur</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant text-right">Pengembalian Stok</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-outline-variant text-body-sm">
+                <tr>
+                  <td class="py-gutter-md px-gutter-md">
+                    <input type="checkbox" checked aria-label="Pilih Dimsum Mentai" class="w-5 h-5 rounded border-outline-variant text-primary focus:ring-primary">
+                  </td>
+                  <td class="py-gutter-md px-gutter-md font-title text-title-md">Dimsum Mentai</td>
+                  <td class="py-gutter-md px-gutter-md text-right tabular-nums">Rp20.000</td>
+                  <td class="py-gutter-md px-gutter-md text-right tabular-nums">1 paket</td>
+                  <td class="py-gutter-md px-gutter-md text-right">
+                    <input type="number" min="0" max="1" value="1" aria-label="Qty retur Dimsum Mentai" class="w-20 min-h-[36px] px-gutter-sm rounded border border-outline-variant bg-surface text-right tabular-nums">
+                  </td>
+                  <td class="py-gutter-md px-gutter-md text-right font-label text-success tabular-nums">+8 buah</td>
+                </tr>
+                <tr>
+                  <td class="py-gutter-md px-gutter-md">
+                    <input type="checkbox" aria-label="Pilih Dimsum Mozarella" class="w-5 h-5 rounded border-outline-variant text-primary focus:ring-primary">
+                  </td>
+                  <td class="py-gutter-md px-gutter-md font-title text-title-md">Dimsum Mozarella</td>
+                  <td class="py-gutter-md px-gutter-md text-right tabular-nums">Rp28.000</td>
+                  <td class="py-gutter-md px-gutter-md text-right tabular-nums">1 paket</td>
+                  <td class="py-gutter-md px-gutter-md text-right">
+                    <input type="number" min="0" max="1" value="0" aria-label="Qty retur Dimsum Mozarella" class="w-20 min-h-[36px] px-gutter-sm rounded border border-outline-variant bg-surface text-right tabular-nums">
+                  </td>
+                  <td class="py-gutter-md px-gutter-md text-right font-label text-on-surface-variant tabular-nums">0 buah</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Refund Summary & Manual Confirmation -->
+        <section class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-md lg:p-gutter-lg flex flex-col gap-gutter-md">
+          <h2 class="font-title text-title-md text-on-surface">Detail Pengembalian &amp; Konfirmasi Manual</h2>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="ret-eligibility" class="font-label text-label-md text-on-surface">Kondisi Stok Retur</label>
+              <select id="ret-eligibility" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+                <option value="eligible">Layak jual / kemasan utuh (+8 buah kembali ke stok)</option>
+                <option value="damaged">Rusak / tidak layak jual (0 buah kembali ke stok)</option>
+              </select>
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="ret-reason" class="font-label text-label-md text-on-surface">Alasan Retur <span class="text-error">*</span></label>
+              <input id="ret-reason" type="text" value="Pelanggan salah pesan varian sebelum kemasan dibuka" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+            </div>
+          </div>
+
+          <div class="p-gutter-md rounded-md bg-surface-container-low border border-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+            <div class="flex flex-col gap-0.5">
+              <span class="font-label text-label-md text-on-surface-variant">Total Refund Tunai Manual</span>
+              <span class="font-headline text-headline-lg text-primary tabular-nums">Rp20.000</span>
+              <span class="font-body text-body-sm text-on-surface-variant">Dana dikembalikan secara manual oleh kasir/owner (tanpa transfer otomatis atau payment gateway).</span>
+            </div>
+            <div class="flex items-center gap-gutter-sm shrink-0">
+              <a href="../scr-o-10-koreksi-transaksi/KoreksiTransaksi.html" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface font-label text-label-lg inline-flex items-center">Batal</a>
+              <button id="o11-submit" type="button" onclick="setReturState(&#39;success&#39;)" class="min-h-[44px] px-gutter-lg rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg">Konfirmasi Retur &amp; Refund</button>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function toggleDrawer(open) {
+      var sidebar = document.getElementById('app-sidebar');
+      var backdrop = document.getElementById('drawer-backdrop');
+      if (open) {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+    }
+
+    function setReturState(state) {
+      document.querySelectorAll('[data-o11-btn]').forEach(function(btn) {
+        var active = btn.getAttribute('data-o11-btn') === state;
+        btn.className = active
+          ? 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary'
+          : 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low';
+      });
+      var ok = document.getElementById('o11-success');
+      var dup = document.getElementById('o11-duplicate');
+      var err = document.getElementById('o11-error');
+      var btn = document.getElementById('o11-submit');
+
+      [ok, dup, err].forEach(function(el) { el.classList.add('hidden'); el.classList.remove('flex'); });
+      btn.disabled = false;
+      btn.classList.remove('opacity-50', 'cursor-not-allowed');
+
+      if (state === 'success') {
+        ok.classList.remove('hidden'); ok.classList.add('flex');
+      } else if (state === 'duplicate') {
+        dup.classList.remove('hidden'); dup.classList.add('flex');
+        btn.disabled = true;
+        btn.classList.add('opacity-50', 'cursor-not-allowed');
+      } else if (state === 'error') {
+        err.classList.remove('hidden'); err.classList.add('flex');
+      }
+    }
+  </script>
+
+
+</body></html>

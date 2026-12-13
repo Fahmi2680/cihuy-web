@@ -1,0 +1,545 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-K-05 — Katalog POS (Keranjang Kosong) | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div id="drawer-backdrop" onclick="toggleDrawer(false)" class="hidden fixed inset-0 bg-on-surface/40 z-40 lg:hidden"></div>
+
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Desktop Sidebar / Collapsible Tablet & Mobile Drawer -->
+    <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-50 w-[260px] bg-surface-container-lowest border-r border-outline-variant flex flex-col justify-between transform -translate-x-full lg:translate-x-0 lg:static lg:min-h-[1024px] transition-transform duration-surface-enter" data-stitch-vh="lg:min-h-[1024px]===lg:min-h-screen">
+      <div class="flex flex-col gap-gutter-lg p-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm px-gutter-xs py-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCDM31Q8CyMgjAjzdB6NIqdHvAabcvGpzuDfd3hGbPgrA33ySwn6UKCkvOsjVbD0moQya9HDG7GRP_VThM_JW9ZKjEvHgk6TQWqRnMRqpmxO_M8jmfy79QznZ6coYJb4i3jihf1UXePKwRf4cTSiKrG27srmyeP7dZMLXDcHPryUfGLZvxXBCnrTJfPAJSvJKwmtS7X0S_5iJVQ4Xmi3Os5-wJgeqtcQj8cILLftj6_ZTsuwo79SeYu23WZ" alt="Logo Dimsum Mentai Cihuy" class="w-10 h-10 object-contain rounded border border-outline-variant bg-surface-container-lowest p-0.5 shrink-0">
+            <div class="flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">Dimsum Cihuy</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Cabang Plaju</span>
+            </div>
+          </div>
+          <button type="button" onclick="toggleDrawer(false)" aria-label="Tutup menu" class="lg:hidden p-gutter-xs text-on-surface-variant hover:text-on-surface rounded min-w-[44px] min-h-[44px] inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <nav aria-label="Navigasi Kasir" class="flex flex-col gap-gutter-xs">
+          <a href="../scr-k-02-dashboard-kasir-shift-aktif/DashboardKasirShiftAktif.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <a href="#pos" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded bg-primary-container text-on-primary-container font-label text-label-lg">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">point_of_sale</span>
+            <span data-design-text-token="label-lg">Catat Penjualan</span>
+          </a>
+          <a href="#terima-stok" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory_2</span>
+            <span data-design-text-token="label-lg">Terima Kiriman Stok</span>
+          </a>
+          <a href="#riwayat" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span>
+            <span data-design-text-token="label-lg">Riwayat Transaksi</span>
+          </a>
+          <a href="#tutup-shift" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">lock_clock</span>
+            <span data-design-text-token="label-lg">Tutup Shift</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-outline-variant flex flex-col gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm px-gutter-xs">
+          <div class="w-9 h-9 rounded-full bg-surface-container-low border border-outline-variant flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">person</span>
+          </div>
+          <div class="flex flex-col min-w-0">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Rina Sari</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Kasir Pagi • kasir.pagi</span>
+          </div>
+        </div>
+        <a href="../scr-k-01-login/Login.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded border border-outline-variant text-on-surface hover:bg-error-container hover:text-on-error-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Keluar</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Sticky Top Contextual Header -->
+      <header class="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant px-gutter-md lg:px-gutter-xl min-h-[64px] flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <button type="button" onclick="toggleDrawer(true)" aria-label="Buka menu navigasi" class="lg:hidden inline-flex items-center justify-center w-[44px] h-[44px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+          </button>
+          <div class="flex flex-col min-w-0">
+            <h1 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Catat Penjualan (POS)</h1>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant tabular-nums">Shift Pagi (08.00–14.00) • Rina Sari</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-gutter-sm shrink-0">
+          <span class="hidden sm:inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-surface-container-low border border-outline-variant text-on-surface-variant">
+            <span class="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">inventory_2</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md tabular-nums">Stok: 85 buah</span>
+          </span>
+          <span class="hidden md:inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-surface-container-low border border-outline-variant text-on-surface-variant">
+            <span class="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">storefront</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Cabang Plaju</span>
+          </span>
+          <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container">
+            <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Shift Aktif</span>
+          </span>
+        </div>
+      </header>
+
+      <!-- Main Operational Content -->
+      <main class="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl pb-24 lg:pb-gutter-xl flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto">
+
+        <!-- Design Demo State Switcher (Not in Production App) -->
+        <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">
+            Cabang Plaju • <span class="text-outline">Data katalog contoh (1 paket = 8 buah stok)</span>
+          </span>
+          <div class="flex flex-wrap items-center gap-gutter-xs bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Status:</span>
+            <button type="button" onclick="setPosEmptyState(&#39;normal&#39;)" data-k5-btn="normal" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">
+              <span data-design-text-token="label-md">Normal</span>
+            </button>
+            <button type="button" onclick="setPosEmptyState(&#39;loading&#39;)" data-k5-btn="loading" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">
+              <span data-design-text-token="label-md">Memuat</span>
+            </button>
+            <button type="button" onclick="setPosEmptyState(&#39;insufficient-stock&#39;)" data-k5-btn="insufficient-stock" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">
+              <span data-design-text-token="label-md">Stok Kurang</span>
+            </button>
+            <button type="button" onclick="setPosEmptyState(&#39;other-shift&#39;)" data-k5-btn="other-shift" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">
+              <span data-design-text-token="label-md">Shift User Lain</span>
+            </button>
+            <button type="button" onclick="setPosEmptyState(&#39;server-error&#39;)" data-k5-btn="server-error" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">
+              <span data-design-text-token="label-md">Server Gangguan</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Unauthorized Shift Banner (Hidden by default) -->
+        <div id="k5-other-shift-alert" role="alert" class="hidden items-start gap-gutter-sm p-gutter-md rounded-md bg-warning-container border border-warning/30 text-on-warning-container">
+          <span class="material-symbols-outlined text-[20px] text-warning shrink-0 mt-0.5" aria-hidden="true">lock</span>
+          <div class="flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Akses POS Dinonaktifkan — Shift Dimiliki Kasir Lain</span>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm">Shift Sore saat ini sedang dijalankan oleh Andi Pratama. Hanya operator shift aktif yang dapat mencatat penjualan.</p>
+          </div>
+        </div>
+
+        <!-- Server Error Alert (Hidden by default) -->
+        <div id="k5-server-error" role="alert" class="hidden items-start justify-between gap-gutter-md p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container">
+          <div class="flex items-start gap-gutter-sm">
+            <span class="material-symbols-outlined text-[20px] text-error shrink-0 mt-0.5" aria-hidden="true">cloud_off</span>
+            <div class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Gagal Memuat Katalog Produk</span>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm">Koneksi ke server terputus. Mode transaksi offline tidak tersedia; periksa jaringan lalu muat ulang.</p>
+            </div>
+          </div>
+          <button type="button" onclick="setPosEmptyState(&#39;normal&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-lowest border border-outline-variant text-on-surface font-label text-label-md shrink-0">
+            <span data-design-text-token="label-md">Coba Lagi</span>
+          </button>
+        </div>
+
+        <!-- Two-Column POS Workspace -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+          <!-- Left Column: Search, Filters & Product Catalog (7 cols on desktop) -->
+          <section aria-label="Katalog Produk" class="lg:col-span-7 xl:col-span-8 flex flex-col gap-gutter-md">
+
+            <!-- Search & Type Filter Bar -->
+            <div class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-md flex flex-col sm:flex-row gap-gutter-sm sm:items-center justify-between">
+              <div class="relative flex-1 min-w-0">
+                <span class="material-symbols-outlined text-[20px] text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">search</span>
+                <input type="search" placeholder="Cari produk dimsum..." aria-label="Cari produk dimsum" class="w-full min-h-[44px] pl-10 pr-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md focus:border-primary focus:ring-1 focus:ring-primary">
+              </div>
+              <div class="flex items-center gap-gutter-xs flex-wrap">
+                <button type="button" class="min-h-[44px] px-gutter-md rounded bg-primary-container text-on-primary-container font-label text-label-md">
+                  <span data-design-text-token="label-md">Semua</span>
+                </button>
+                <button type="button" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low font-label text-label-md">
+                  <span data-design-text-token="label-md">Paket</span>
+                </button>
+                <button type="button" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low font-label text-label-md">
+                  <span data-design-text-token="label-md">Satuan</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Loading Skeleton Grid (Hidden by default) -->
+            <div id="k5-catalog-skeleton" class="hidden grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-gutter-md" aria-busy="true">
+              <div class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
+                <div class="h-24 bg-surface-container rounded animate-pulse"></div>
+                <div class="h-4 w-3/4 bg-surface-container rounded animate-pulse"></div>
+                <div class="h-5 w-1/2 bg-surface-container rounded animate-pulse"></div>
+                <div class="h-11 w-full bg-surface-container rounded animate-pulse"></div>
+              </div>
+              <div class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
+                <div class="h-24 bg-surface-container rounded animate-pulse"></div>
+                <div class="h-4 w-2/3 bg-surface-container rounded animate-pulse"></div>
+                <div class="h-5 w-1/2 bg-surface-container rounded animate-pulse"></div>
+                <div class="h-11 w-full bg-surface-container rounded animate-pulse"></div>
+              </div>
+              <div class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
+                <div class="h-24 bg-surface-container rounded animate-pulse"></div>
+                <div class="h-4 w-3/4 bg-surface-container rounded animate-pulse"></div>
+                <div class="h-5 w-1/2 bg-surface-container rounded animate-pulse"></div>
+                <div class="h-11 w-full bg-surface-container rounded animate-pulse"></div>
+              </div>
+            </div>
+
+            <!-- Product Grid -->
+            <div id="k5-catalog-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-gutter-md items-stretch">
+
+              <!-- Product 1: Dimsum Mentai -->
+              <article data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-md flex flex-col justify-between gap-gutter-md hover:border-outline transition-colors duration-state-change">
+                <div class="flex flex-col gap-gutter-sm">
+                  <div class="h-24 rounded bg-surface-container-low border border-outline-variant flex items-center justify-center text-on-surface-variant" aria-hidden="true">
+                    <span class="material-symbols-outlined text-[32px]">ramen_dining</span>
+                  </div>
+                  <div class="flex items-start justify-between gap-gutter-xs">
+                    <h2 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Dimsum Mentai</h2>
+                    <span class="px-gutter-xs py-0.5 rounded bg-surface-container-low text-on-surface-variant font-label text-label-sm shrink-0">Paket</span>
+                  </div>
+                  <div class="flex items-baseline justify-between gap-gutter-xs">
+                    <span data-design-text-token="headline-md" class="font-headline text-headline-md text-primary tabular-nums">Rp20.000</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">/ paket</span>
+                  </div>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant tabular-nums">Konsumsi stok: 8 buah • Tersedia 10 paket</p>
+                </div>
+                <a href="../scr-k-06-katalog-pos-keranjang-terisi/KatalogPosKeranjangTerisi.html" data-k5-add class="min-h-[44px] w-full px-gutter-md py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add_shopping_cart</span>
+                  <span data-design-text-token="label-lg">Tambah</span>
+                </a>
+              </article>
+
+              <!-- Product 2: Dimsum Keju -->
+              <article data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-md flex flex-col justify-between gap-gutter-md hover:border-outline transition-colors duration-state-change">
+                <div class="flex flex-col gap-gutter-sm">
+                  <div class="h-24 rounded bg-surface-container-low border border-outline-variant flex items-center justify-center text-on-surface-variant" aria-hidden="true">
+                    <span class="material-symbols-outlined text-[32px]">ramen_dining</span>
+                  </div>
+                  <div class="flex items-start justify-between gap-gutter-xs">
+                    <h2 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Dimsum Keju</h2>
+                    <span class="px-gutter-xs py-0.5 rounded bg-surface-container-low text-on-surface-variant font-label text-label-sm shrink-0">Paket</span>
+                  </div>
+                  <div class="flex items-baseline justify-between gap-gutter-xs">
+                    <span data-design-text-token="headline-md" class="font-headline text-headline-md text-primary tabular-nums">Rp25.000</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">/ paket</span>
+                  </div>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant tabular-nums">Konsumsi stok: 8 buah • Tersedia 10 paket</p>
+                </div>
+                <a href="../scr-k-06-katalog-pos-keranjang-terisi/KatalogPosKeranjangTerisi.html" data-k5-add class="min-h-[44px] w-full px-gutter-md py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add_shopping_cart</span>
+                  <span data-design-text-token="label-lg">Tambah</span>
+                </a>
+              </article>
+
+              <!-- Product 3: Dimsum Mozarella -->
+              <article data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-md flex flex-col justify-between gap-gutter-md hover:border-outline transition-colors duration-state-change">
+                <div class="flex flex-col gap-gutter-sm">
+                  <div class="h-24 rounded bg-surface-container-low border border-outline-variant flex items-center justify-center text-on-surface-variant" aria-hidden="true">
+                    <span class="material-symbols-outlined text-[32px]">ramen_dining</span>
+                  </div>
+                  <div class="flex items-start justify-between gap-gutter-xs">
+                    <h2 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Dimsum Mozarella</h2>
+                    <span class="px-gutter-xs py-0.5 rounded bg-surface-container-low text-on-surface-variant font-label text-label-sm shrink-0">Paket</span>
+                  </div>
+                  <div class="flex items-baseline justify-between gap-gutter-xs">
+                    <span data-design-text-token="headline-md" class="font-headline text-headline-md text-primary tabular-nums">Rp28.000</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">/ paket</span>
+                  </div>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant tabular-nums">Konsumsi stok: 8 buah • Tersedia 10 paket</p>
+                </div>
+                <a href="../scr-k-06-katalog-pos-keranjang-terisi/KatalogPosKeranjangTerisi.html" data-k5-add class="min-h-[44px] w-full px-gutter-md py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add_shopping_cart</span>
+                  <span data-design-text-token="label-lg">Tambah</span>
+                </a>
+              </article>
+
+              <!-- Product 4: Dimsum Mix -->
+              <article data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-md flex flex-col justify-between gap-gutter-md hover:border-outline transition-colors duration-state-change">
+                <div class="flex flex-col gap-gutter-sm">
+                  <div class="h-24 rounded bg-surface-container-low border border-outline-variant flex items-center justify-center text-on-surface-variant" aria-hidden="true">
+                    <span class="material-symbols-outlined text-[32px]">ramen_dining</span>
+                  </div>
+                  <div class="flex items-start justify-between gap-gutter-xs">
+                    <h2 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Dimsum Mix</h2>
+                    <span class="px-gutter-xs py-0.5 rounded bg-surface-container-low text-on-surface-variant font-label text-label-sm shrink-0">Paket</span>
+                  </div>
+                  <div class="flex items-baseline justify-between gap-gutter-xs">
+                    <span data-design-text-token="headline-md" class="font-headline text-headline-md text-primary tabular-nums">Rp30.000</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">/ paket</span>
+                  </div>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant tabular-nums">Konsumsi stok: 8 buah • Tersedia 10 paket</p>
+                </div>
+                <a href="../scr-k-06-katalog-pos-keranjang-terisi/KatalogPosKeranjangTerisi.html" data-k5-add class="min-h-[44px] w-full px-gutter-md py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add_shopping_cart</span>
+                  <span data-design-text-token="label-lg">Tambah</span>
+                </a>
+              </article>
+
+              <!-- Product 5: Dimsum Bakar (Also demonstrates insufficient stock / unavailable state in demo) -->
+              <article id="k5-card-bakar" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-md flex flex-col justify-between gap-gutter-md hover:border-outline transition-colors duration-state-change">
+                <div class="flex flex-col gap-gutter-sm">
+                  <div class="h-24 rounded bg-surface-container-low border border-outline-variant flex items-center justify-center text-on-surface-variant" aria-hidden="true">
+                    <span class="material-symbols-outlined text-[32px]">ramen_dining</span>
+                  </div>
+                  <div class="flex items-start justify-between gap-gutter-xs">
+                    <h2 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Dimsum Bakar</h2>
+                    <span id="k5-bakar-badge" class="px-gutter-xs py-0.5 rounded bg-surface-container-low text-on-surface-variant font-label text-label-sm shrink-0">Paket</span>
+                  </div>
+                  <div class="flex items-baseline justify-between gap-gutter-xs">
+                    <span data-design-text-token="headline-md" class="font-headline text-headline-md text-primary tabular-nums">Rp20.000</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">/ paket</span>
+                  </div>
+                  <p id="k5-bakar-stock" data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant tabular-nums">Konsumsi stok: 8 buah • Tersedia 10 paket</p>
+                </div>
+                <a id="k5-bakar-btn" href="../scr-k-06-katalog-pos-keranjang-terisi/KatalogPosKeranjangTerisi.html" data-k5-add class="min-h-[44px] w-full px-gutter-md py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add_shopping_cart</span>
+                  <span data-design-text-token="label-lg">Tambah</span>
+                </a>
+              </article>
+
+            </div>
+          </section>
+
+          <!-- Right Column: Persistent Order Summary (Empty Cart) -->
+          <aside aria-label="Ringkasan Pesanan" class="lg:col-span-5 xl:col-span-4 bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-lg lg:sticky lg:top-20">
+            <div class="flex items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-md">
+              <div class="flex flex-col">
+                <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Keranjang Pesanan</h2>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">0 jenis produk • 0 paket</span>
+              </div>
+              <span class="px-gutter-sm py-gutter-xs rounded-full bg-surface-container-low text-on-surface-variant font-label text-label-md tabular-nums">0 item</span>
+            </div>
+
+            <!-- Empty Cart State -->
+            <div class="py-gutter-xl px-gutter-md flex flex-col items-center text-center gap-gutter-sm">
+              <div class="w-14 h-14 rounded-full bg-surface-container-low border border-outline-variant flex items-center justify-center text-on-surface-variant">
+                <span class="material-symbols-outlined text-[28px]" aria-hidden="true">shopping_cart</span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Keranjang Masih Kosong</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant max-w-xs text-pretty">
+                Pilih produk di daftar katalog untuk menambahkan pesanan ke transaksi shift ini.
+              </p>
+            </div>
+
+            <!-- Order Total & Disabled Checkout -->
+            <div class="border-t border-outline-variant pt-gutter-md flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Total Pembayaran</span>
+                <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface tabular-nums">Rp0</span>
+              </div>
+              <button type="button" disabled class="min-h-[48px] w-full px-gutter-lg py-gutter-sm rounded bg-surface-container text-on-surface-variant font-label text-label-lg cursor-not-allowed inline-flex items-center justify-center gap-gutter-xs">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_forward</span>
+                <span data-design-text-token="label-lg">Lanjut ke Konfirmasi</span>
+              </button>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-outline text-center">SCR-K-05 • Stok sistem: 85 buah</span>
+            </div>
+          </aside>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Sticky Bottom Checkout Bar -->
+  <div class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-container-lowest border-t border-outline-variant p-gutter-sm px-gutter-md flex items-center justify-between gap-gutter-md">
+    <div class="flex flex-col">
+      <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant tabular-nums">Keranjang kosong (0 item)</span>
+      <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface tabular-nums">Rp0</span>
+    </div>
+    <button type="button" disabled class="min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-surface-container text-on-surface-variant font-label text-label-lg cursor-not-allowed">
+      <span data-design-text-token="label-lg">Lanjut</span>
+    </button>
+  </div>
+
+  <script>
+    function toggleDrawer(open) {
+      var sidebar = document.getElementById('app-sidebar');
+      var backdrop = document.getElementById('drawer-backdrop');
+      if (open) {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+    }
+
+    function setPosEmptyState(state) {
+      var btns = document.querySelectorAll('[data-k5-btn]');
+      btns.forEach(function(b) {
+        if (b.getAttribute('data-k5-btn') === state) {
+          b.className = 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary';
+        } else {
+          b.className = 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low';
+        }
+      });
+
+      var skeleton = document.getElementById('k5-catalog-skeleton');
+      var grid = document.getElementById('k5-catalog-grid');
+      var otherAlert = document.getElementById('k5-other-shift-alert');
+      var serverErr = document.getElementById('k5-server-error');
+      var bakarBadge = document.getElementById('k5-bakar-badge');
+      var bakarStock = document.getElementById('k5-bakar-stock');
+      var bakarBtn = document.getElementById('k5-bakar-btn');
+      var addLinks = document.querySelectorAll('[data-k5-add]');
+
+      skeleton.classList.add('hidden');
+      skeleton.classList.remove('grid');
+      grid.classList.remove('hidden');
+      otherAlert.classList.add('hidden');
+      otherAlert.classList.remove('flex');
+      serverErr.classList.add('hidden');
+      serverErr.classList.remove('flex');
+
+      bakarBadge.textContent = 'Paket';
+      bakarBadge.className = 'px-gutter-xs py-0.5 rounded bg-surface-container-low text-on-surface-variant font-label text-label-sm shrink-0';
+      bakarStock.textContent = 'Konsumsi stok: 8 buah • Tersedia 10 paket';
+      bakarStock.className = 'font-body text-body-sm text-on-surface-variant tabular-nums';
+      bakarBtn.className = 'min-h-[44px] w-full px-gutter-md py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change';
+      bakarBtn.innerHTML = '<span class="material-symbols-outlined text-[20px]" aria-hidden="true">add_shopping_cart</span><span data-design-text-token="label-lg">Tambah</span>';
+
+      addLinks.forEach(function(a) {
+        a.classList.remove('opacity-50', 'pointer-events-none');
+      });
+
+      if (state === 'loading') {
+        grid.classList.add('hidden');
+        skeleton.classList.remove('hidden');
+        skeleton.classList.add('grid');
+      } else if (state === 'insufficient-stock') {
+        bakarBadge.textContent = 'Stok Habis';
+        bakarBadge.className = 'px-gutter-xs py-0.5 rounded bg-error-container text-on-error-container font-label text-label-sm shrink-0';
+        bakarStock.textContent = 'Stok sistem tidak cukup untuk 1 paket (butuh 8 buah)';
+        bakarStock.className = 'font-body text-body-sm text-error';
+        bakarBtn.className = 'min-h-[44px] w-full px-gutter-md py-gutter-sm rounded bg-surface-container text-on-surface-variant font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs pointer-events-none';
+        bakarBtn.innerHTML = '<span class="material-symbols-outlined text-[20px]" aria-hidden="true">block</span><span data-design-text-token="label-lg">Stok Tidak Cukup</span>';
+      } else if (state === 'other-shift') {
+        otherAlert.classList.remove('hidden');
+        otherAlert.classList.add('flex');
+        addLinks.forEach(function(a) {
+          a.classList.add('opacity-50', 'pointer-events-none');
+        });
+      } else if (state === 'server-error') {
+        grid.classList.add('hidden');
+        serverErr.classList.remove('hidden');
+        serverErr.classList.add('flex');
+      }
+    }
+  </script>
+
+
+</body></html>

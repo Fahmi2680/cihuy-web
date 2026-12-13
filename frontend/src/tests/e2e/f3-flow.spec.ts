@@ -1,0 +1,98 @@
+// F3 browser flow: open shift, delivery, close (with discrepancy), owner catalog/inventory.
+// Runs against the isolated support.ts harness (own backend+DB+Vite), never 5173/8780.
+import { test, expect, login } from './support'
+import path from 'node:path'
+
+import { fileURLToPath } from 'node:url'
+const SCREENS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../docs/evidence/f3/screens')
+import { mkdirSync } from 'node:fs'
+mkdirSync(SCREENS, { recursive: true })
+
+async function shot(page, name: string) {
+  await page.screenshot({ path: path.join(SCREENS, `${name}.png`), fullPage: true })
+}
+
+test.describe('F3 shift & inventory flow', () => {
+  test.use({ shift: 'none' })
+
+  test('kasir opens a shift (physical 0/incoming accepted)', async ({ page }) => {
+    await login(page, 'kasir')
+    await page.goto('/inventory/open')
+    await expect(page.getByRole('heading', { name: 'Buka Shift' })).toBeVisible()
+    await page.getByTestId('open-incoming').fill('0')
+    await page.getByTestId('open-physical').fill('100')
+    await page.getByTestId('open-float').fill('50000')
+    await page.getByRole('button', { name: 'Buka Shift' }).click()
+    await expect(page.getByText(/Shift berhasil dibuka/)).toBeVisible()
+    await expect(page.getByText(/136 pcs/)).toBeVisible()
+    await shot(page, '01-open-shift')
+  })
+})
+
+test.describe('F3 delivery', () => {
+  test.use({ shift: 'kasir' })
+
+  test('kasir receives delivery and stock increases once', async ({ page }) => {
+    await login(page, 'kasir')
+    await page.goto('/inventory/delivery')
+    await expect(page.getByRole('heading', { name: 'Terima Kiriman Stok' })).toBeVisible()
+    await page.getByTestId('delivery-ref').fill('E2E-001')
+    await page.getByTestId('delivery-qty').fill('40')
+    await page.getByRole('button', { name: 'Terima Kiriman' }).click()
+    await expect(page.getByText(/Kiriman diterima/)).toBeVisible()
+    await expect(page.getByText(/176 pcs/)).toBeVisible() // 136 + 40
+    // duplicate submit with same ref/qty is idempotent (no double increment)
+    await page.getByTestId('delivery-ref').fill('E2E-001')
+    await page.getByTestId('delivery-qty').fill('40')
+    await page.getByRole('button', { name: 'Terima Kiriman' }).click()
+    await expect(page.getByText(/sudah tercatat/)).toBeVisible()
+    await expect(page.getByText(/176 pcs/)).toBeVisible()
+    await shot(page, '02-delivery')
+  })
+})
+
+test.describe('F3 close with discrepancy', () => {
+  test.use({ shift: 'kasir' })
+
+  test('kasir closes shift, records pending discrepancy without changing stock', async ({ page }) => {
+    await login(page, 'kasir')
+    await page.goto('/inventory/close')
+    await expect(page.getByRole('heading', { name: 'Tutup Shift' })).toBeVisible()
+    await expect(page.getByText(/Pratinjau Penutupan/)).toBeVisible()
+    // expected = 150000 float + 15000 cash - 0 = 165000; physical 133 vs stock 136 -> -3
+    await page.getByTestId('close-physical').fill('133')
+    await page.getByTestId('close-expenses').fill('0')
+    await page.getByTestId('close-deposit').fill('165000')
+    await page.getByRole('button', { name: 'Tutup Shift' }).click()
+    await expect(page.getByText(/Shift ditutup/)).toBeVisible()
+    await expect(page.getByText(/selisih stok -3/)).toBeVisible()
+    await expect(page.getByText(/dicatat sebagai pending/)).toBeVisible()
+    await expect(page.getByText(/stok sistem tidak diubah/)).toBeVisible()
+    await shot(page, '03-close-discrepancy')
+  })
+})
+
+test.describe('F3 owner catalog & inventory', () => {
+  test.use({ shift: 'owner' })
+
+  test('owner adds a product and it appears in catalog', async ({ page }) => {
+    await login(page, 'owner')
+    await page.goto('/owner/catalog')
+    await expect(page.getByRole('heading', { name: 'Manajemen Katalog' })).toBeVisible()
+    await page.getByTestId('catalog-name').fill('Es Campur Uji')
+    await page.getByTestId('catalog-price').fill('12000')
+    await page.getByTestId('catalog-unit').fill('porsi')
+    await page.getByRole('button', { name: 'Tambah Produk' }).click()
+    await expect(page.getByText(/ditambahkan/)).toBeVisible()
+    await expect(page.getByRole('cell', { name: 'Es Campur Uji' })).toBeVisible()
+    await shot(page, '04-catalog')
+  })
+
+  test('owner inventory page renders movements and discrepancy section', async ({ page }) => {
+    await login(page, 'owner')
+    await page.goto('/owner/inventory')
+    await expect(page.getByRole('heading', { name: 'Inventori & Mutasi Stok' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Perbarui' })).toBeVisible()
+    await shot(page, '05-inventory')
+  })
+})

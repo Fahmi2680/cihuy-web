@@ -1,0 +1,112 @@
+"""Regression tests for schema v4.1 migration (v4→v5) and idempotency.
+
+Uses isolated synthetic databases under .local/test/ and never the operational
+or Android database.
+"""
+from contextlib import closing
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from backend import schema
+from backend.database import DEFAULT_TEST_DIR, connect_validated
+
+
+class MigrationTests(unittest.TestCase):
+    def setUp(self):
+        DEFAULT_TEST_DIR.mkdir(parents=True, exist_ok=True)
+        self.tmp = tempfile.TemporaryDirectory(prefix="f3-migration-", dir=DEFAULT_TEST_DIR)
+        self.addCleanup(self.tmp.cleanup)
+        self.db = Path(self.tmp.name) / "migration.sqlite"
+        # Fixture accounts are opt-in; enable them only for this isolated test DB.
+        self._old_dev = os.environ.get("CIHUY_DEV_MODE")
+        self._old_test = os.environ.get("CIHUY_TEST_MODE")
+        os.environ["CIHUY_DEV_MODE"] = "true"
+        os.environ["CIHUY_TEST_MODE"] = "true"
+        self.addCleanup(self._restore_modes)
+
+    def _restore_modes(self):
+        for key, value in (("CIHUY_DEV_MODE", self._old_dev), ("CIHUY_TEST_MODE", self._old_test)):
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _columns(self):
+        with closing(connect_validated(self.db)) as d:
+            return {r["name"] for r in d.execute("pragma table_info(stock_discrepancy)")}
+
+    def _version(self):
+        with closing(connect_validated(self.db)) as d:
+            return d.execute("pragma user_version").fetchone()[0]
+
+    def _create_v4_fixture(self):
+        # Start from a real v5 database, then remove the v4.1 table and stamp v4.
+        schema.initialize_database(self.db)
+        with closing(connect_validated(self.db)) as d, d:
+            d.execute("drop table if exists stock_discrepancy")
+            d.execute("pragma user_version=4")
+        self.assertEqual(self._version(), 4)
+        self.assertNotIn("stock_discrepancy", self._columns())
+
+    def test_fresh_initialization_is_v5_with_14_columns(self):
+        schema.initialize_database(self.db)
+        self.assertEqual(self._version(), 5)
+        self.assertEqual(len(self._columns()), 14)
+        self.assertIn("idempotency_key", self._columns())
+
+    def test_v4_upgrade_adds_discrepancy_and_stamps_v5(self):
+        self._create_v4_fixture()
+        with closing(connect_validated(self.db)) as d:
+            schema.upgrade(d, schema.ASSETS_DIR)
+        self.assertEqual(self._version(), 5)
+        self.assertEqual(len(self._columns()), 14)
+        self.assertIn("check_status", self._columns())
+        self.assertIn("idempotency_key", self._columns())
+
+    def test_repeated_upgrade_is_idempotent(self):
+        schema.initialize_database(self.db)
+        before = self._version()
+        with closing(connect_validated(self.db)) as d:
+            schema.upgrade(d, schema.ASSETS_DIR)
+        with closing(connect_validated(self.db)) as d:
+            schema.upgrade(d, schema.ASSETS_DIR)
+        self.assertEqual(self._version(), before)
+        self.assertEqual(len(self._columns()), 14)
+
+    def test_discrepancy_idempotency_key_is_unique(self):
+        schema.initialize_database(self.db)
+        with closing(connect_validated(self.db)) as d, d:
+            d.execute(
+                "insert into duty(user,slot,sys_open,phys_open,float_cash) values('owner','Pagi',100,100,50000)"
+            )
+            duty_id = d.execute("select id from duty order by id desc limit 1").fetchone()[0]
+            d.execute(
+                "insert into stock_discrepancy(duty_id,sys_stock_at_audit,phys_stock_at_audit,diff,"
+                "reporter,reported_at,idempotency_key) values(?,100,90,-10,'tester','2026-01-01T00:00:00+07:00','key-1')",
+                (duty_id,)
+            )
+            with self.assertRaises(Exception) as ctx:
+                d.execute(
+                    "insert into stock_discrepancy(duty_id,sys_stock_at_audit,phys_stock_at_audit,diff,"
+                    "reporter,reported_at,idempotency_key) values(?,100,90,-10,'tester','2026-01-01T00:00:00+07:00','key-1')",
+                    (duty_id,),
+                )
+            self.assertIn("unique", str(ctx.exception).lower())
+
+    def test_v4_upgrade_does_not_change_system_stock(self):
+        self._create_v4_fixture()
+        with closing(connect_validated(self.db)) as d:
+            before = d.execute("select remaining from stock").fetchone()[0]
+        with closing(connect_validated(self.db)) as d:
+            schema.upgrade(d, schema.ASSETS_DIR)
+        with closing(connect_validated(self.db)) as d:
+            after = d.execute("select remaining from stock").fetchone()[0]
+            self.assertEqual(list(d.execute("pragma foreign_key_check")), [])
+            self.assertEqual(d.execute("pragma integrity_check").fetchone()[0], "ok")
+        self.assertEqual(before, after)
+
+
+if __name__ == "__main__":
+    unittest.main()

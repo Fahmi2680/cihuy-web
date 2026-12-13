@@ -1,0 +1,209 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-O-18 — Logout Owner | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div class="min-h-[1024px] flex flex-col items-center justify-center p-gutter-md sm:p-gutter-lg gap-gutter-lg" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Demo State Switcher -->
+    <div class="bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs flex flex-wrap items-center justify-center gap-gutter-xs">
+      <span class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Kondisi Logout Owner:</span>
+      <button type="button" onclick="setOwnerLogoutState(&#39;normal&#39;)" data-o18-btn="normal" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">Normal</button>
+      <button type="button" onclick="setOwnerLogoutState(&#39;active-shift&#39;)" data-o18-btn="active-shift" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Owner Shift Aktif</button>
+      <button type="button" onclick="setOwnerLogoutState(&#39;pending&#39;)" data-o18-btn="pending" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Transaksi Pending</button>
+      <button type="button" onclick="setOwnerLogoutState(&#39;submitting&#39;)" data-o18-btn="submitting" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Sedang Keluar</button>
+      <button type="button" onclick="setOwnerLogoutState(&#39;error&#39;)" data-o18-btn="error" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Server Error</button>
+    </div>
+
+    <!-- Reused Logout Confirmation Component (SCR-K-22 parity) -->
+    <section role="dialog" aria-modal="true" aria-labelledby="o18-title" class="bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg max-w-md w-full flex flex-col gap-gutter-md shadow-lg">
+      <div class="flex items-center gap-gutter-sm">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrCDM31Q8CyMgjAjzdB6NIqdHvAabcvGpzuDfd3hGbPgrA33ySwn6UKCkvOsjVbD0moQya9HDG7GRP_VThM_JW9ZKjEvHgk6TQWqRnMRqpmxO_M8jmfy79QznZ6coYJb4i3jihf1UXePKwRf4cTSiKrG27srmyeP7dZMLXDcHPryUfGLZvxXBCnrTJfPAJSvJKwmtS7X0S_5iJVQ4Xmi3Os5-wJgeqtcQj8cILLftj6_ZTsuwo79SeYu23WZ" alt="Logo Dimsum Mentai Cihuy" class="w-10 h-10 object-contain rounded border border-outline-variant bg-surface-container-lowest p-0.5 shrink-0">
+        <div class="flex flex-col">
+          <h1 id="o18-title" class="font-title text-title-lg text-on-surface">Keluar dari Akun?</h1>
+          <span class="font-body text-body-sm text-on-surface-variant">Budi Santoso (Owner • owner.cihuy) • Cabang Plaju</span>
+        </div>
+      </div>
+
+      <p class="font-body text-body-md text-on-surface-variant">Anda akan keluar dari sesi pengguna saat ini. Operasi koreksi atau pemeriksaan selisih yang belum disimpan tidak akan disetujui secara otomatis.</p>
+
+      <!-- Active Shift Warning (Owner operating active shift) -->
+      <div id="o18-active-shift" class="hidden items-start gap-gutter-sm p-gutter-md rounded-md bg-warning-container border border-warning/30 text-on-warning-container">
+        <span class="material-symbols-outlined text-[20px] text-warning shrink-0 mt-0.5">lock_clock</span>
+        <div class="flex flex-col gap-0.5">
+          <span class="font-label text-label-lg">Anda Sedang Mengoperasikan Shift Aktif</span>
+          <span class="font-body text-body-sm">Keluar dari akun <strong>tidak</strong> menutup shift secara otomatis dan tidak menyetujui koreksi tertunda. Shift tetap berjalan hingga Anda menutupnya.</span>
+        </div>
+      </div>
+
+      <!-- Pending Transaction Warning -->
+      <div id="o18-pending" class="hidden flex-col gap-gutter-sm p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container">
+        <div class="flex items-start gap-gutter-sm">
+          <span class="material-symbols-outlined text-[20px] text-error shrink-0 mt-0.5">pending_actions</span>
+          <div class="flex flex-col gap-0.5">
+            <span class="font-label text-label-lg">Ada Transaksi Belum Terkonfirmasi</span>
+            <span class="font-body text-body-sm">Transaksi tertunda tetap disimpan untuk pemulihan dan tidak dihapus saat keluar.</span>
+          </div>
+        </div>
+        <a href="../scr-k-13-pending-transaction-recovery/PendingTransactionRecovery.html" class="min-h-[44px] px-gutter-md rounded bg-surface-container-lowest border border-outline-variant text-on-surface font-label text-label-md inline-flex items-center justify-center gap-gutter-xs">
+          <span class="material-symbols-outlined text-[18px]">fact_check</span>
+          <span>Periksa Status Transaksi</span>
+        </a>
+      </div>
+
+      <!-- Server Error -->
+      <div id="o18-error" role="alert" class="hidden items-start gap-gutter-sm p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container">
+        <span class="material-symbols-outlined text-[20px] text-error shrink-0 mt-0.5">cloud_off</span>
+        <span class="font-body text-body-sm">Server tidak merespons atau pencabutan sesi belum terkonfirmasi. Operasi yang tertunda tidak dibuang diam-diam.</span>
+      </div>
+
+      <!-- Dialog Actions -->
+      <div class="flex items-center justify-end gap-gutter-sm pt-gutter-sm border-t border-outline-variant">
+        <a href="../scr-o-01-dashboard-owner-shift-tidak-aktif/DashboardOwnerShiftTidakAktif.html" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface hover:bg-surface-container-low font-label text-label-lg inline-flex items-center">Batal</a>
+        <a id="o18-confirm-btn" href="../scr-k-01-login/Login.html" class="min-h-[44px] px-gutter-lg rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center gap-gutter-xs">
+          <span class="material-symbols-outlined text-[18px]">logout</span>
+          <span id="o18-confirm-label">Keluar</span>
+        </a>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    function setOwnerLogoutState(state) {
+      document.querySelectorAll('[data-o18-btn]').forEach(function(btn) {
+        var active = btn.getAttribute('data-o18-btn') === state;
+        btn.className = active
+          ? 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary'
+          : 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low';
+      });
+      var as = document.getElementById('o18-active-shift');
+      var pd = document.getElementById('o18-pending');
+      var er = document.getElementById('o18-error');
+      var lbl = document.getElementById('o18-confirm-label');
+      var btn = document.getElementById('o18-confirm-btn');
+
+      [as, pd, er].forEach(function(el) { el.classList.add('hidden'); el.classList.remove('flex'); });
+      lbl.textContent = 'Keluar';
+      btn.classList.remove('opacity-60', 'pointer-events-none');
+
+      if (state === 'active-shift') {
+        as.classList.remove('hidden'); as.classList.add('flex');
+      } else if (state === 'pending') {
+        pd.classList.remove('hidden'); pd.classList.add('flex');
+      } else if (state === 'submitting') {
+        lbl.textContent = 'Sedang Keluar...';
+        btn.classList.add('opacity-60', 'pointer-events-none');
+      } else if (state === 'error') {
+        er.classList.remove('hidden'); er.classList.add('flex');
+      }
+    }
+  </script>
+
+
+</body></html>

@@ -1,0 +1,105 @@
+@import 'material-symbols/outlined.css';
+@font-face {
+  font-family: 'Plus Jakarta Sans'; font-weight: 200 800; font-style: normal; font-display: swap;
+  src: url('@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Source Code Pro'; font-weight: 200 900; font-style: normal; font-display: swap;
+  src: url('@fontsource-variable/source-code-pro/files/source-code-pro-latin-wght-normal.woff2') format('woff2');
+}
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --primary: #C0000A;
+    --primary-hover: #A90007;
+    --primary-container: #FFEDEA;
+    --surface: #F8F9FA;
+    --surface-lowest: #FFFFFF;
+    --surface-container-low: #F1F3F5;
+    --surface-container: #E9ECEF;
+    --border: #E4E4E7;
+    --border-outline-variant: #E4E4E7;
+    --text: #18181B;
+    --text-on-surface: #18181B;
+    --text-on-surface-variant: #52525B;
+    --text-outline: #71717A;
+    --success: #15803D;
+    --success-container: #DCFCE7;
+    --on-success: #FFFFFF;
+    --on-success-container: #14532D;
+    --warning: #B45309;
+    --warning-container: #FEF3C7;
+    --on-warning: #FFFFFF;
+    --on-warning-container: #78350F;
+    --error: #B91C1C;
+    --error-container: #FEE2E2;
+    --on-error: #FFFFFF;
+    --on-error-container: #7F1D1D;
+    --info: #0369A1;
+    --info-container: #E0F2FE;
+    --on-info: #FFFFFF;
+    --on-info-container: #0C4A6E;
+
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--text);
+    background: var(--surface);
+    color-scheme: light;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+  }
+
+  #root {
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+  }
+
+  /* Material Symbols Outlined */
+  .material-symbols-outlined {
+    font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    line-height: 1 !important;
+    box-sizing: content-box;
+    overflow: hidden;
+    white-space: nowrap;
+    direction: ltr;
+    vertical-align: middle;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply bg-primary text-white px-4 py-2 rounded text-sm font-semibold;
+  }
+  .btn-primary:hover {
+    @apply bg-primary-hover;
+  }
+  .input-field {
+    @apply border border-border rounded bg-surface-lowest text-text px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary;
+  }
+  .card {
+    @apply bg-surface-lowest border border-border rounded-md p-4;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}

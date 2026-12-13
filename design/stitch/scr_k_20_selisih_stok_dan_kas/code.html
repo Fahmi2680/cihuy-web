@@ -1,0 +1,274 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-K-20 — Selisih Stok dan Kas | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div class="min-h-[1024px] bg-surface p-gutter-md sm:p-gutter-lg lg:p-gutter-xl pb-24 lg:pb-gutter-xl flex flex-col items-center gap-gutter-lg" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Design Demo State Switcher -->
+    <div class="w-full max-w-3xl bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs flex flex-wrap items-center gap-gutter-xs">
+      <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Status:</span>
+      <button type="button" onclick="setDiscrepancyState(&#39;form&#39;)" data-k20-btn="form" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">Pencatatan Selisih</button>
+      <button type="button" onclick="setDiscrepancyState(&#39;recorded&#39;)" data-k20-btn="recorded" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Berhasil Dicatat</button>
+    </div>
+
+    <!-- Discrepancy Review Card -->
+    <article class="w-full max-w-3xl bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-lg shadow-sm">
+
+      <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-md">
+        <div class="flex flex-col">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Pencatatan Selisih Stok &amp; Kas</h1>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Shift Pagi (08.00–14.00) • Cabang Plaju</p>
+        </div>
+        <span class="self-start sm:self-auto px-gutter-sm py-gutter-xs rounded-full bg-warning-container text-on-warning-container font-label text-label-md inline-flex items-center gap-gutter-xs">
+          <span class="w-2 h-2 rounded-full bg-warning" aria-hidden="true"></span>
+          <span>Menunggu Pemeriksaan Owner</span>
+        </span>
+      </header>
+
+      <!-- Success Recorded Banner (Hidden by default) -->
+      <div id="k20-success" role="status" class="hidden items-start gap-gutter-sm p-gutter-md rounded-md bg-success-container border border-success/30 text-on-success-container">
+        <span class="material-symbols-outlined text-[20px] text-success shrink-0 mt-0.5" aria-hidden="true">check_circle</span>
+        <div class="flex flex-col">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Selisih Berhasil Dicatat (Belum Diselesaikan)</span>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm">
+            Temuan selisih stok (-5 buah) dan kas (-Rp3.000) telah dicatat untuk ditinjau Owner. Stok sistem tetap <strong>69 buah</strong> dan catatan kas tidak diubah otomatis.
+          </p>
+        </div>
+      </div>
+
+      <!-- Review Warning -->
+      <div role="alert" class="p-gutter-md rounded-md bg-warning-container border border-warning/30 text-on-warning-container flex items-start gap-gutter-sm">
+        <span class="material-symbols-outlined text-[22px] text-warning shrink-0 mt-0.5" aria-hidden="true">warning</span>
+        <div class="flex flex-col gap-gutter-xs">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Perbedaan Stok dan Setoran Kas Terdeteksi</span>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm">
+            Pencatatan ini <strong>tidak otomatis mengubah stok sistem (tetap 69 buah)</strong> maupun catatan kas, dan bukan penyesuaian stok yang disetujui. Peninjauan dilakukan oleh Owner.
+          </p>
+        </div>
+      </div>
+
+      <!-- Separate Stock & Cash Discrepancy Panels -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+
+        <!-- Stock Discrepancy -->
+        <section class="p-gutter-md rounded-md bg-surface-container-low border border-outline-variant flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between border-b border-outline-variant pb-gutter-xs">
+            <h2 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Selisih Stok</h2>
+            <span class="px-gutter-sm py-0.5 rounded-full bg-error-container text-on-error-container font-label text-label-md tabular-nums">-5 buah</span>
+          </div>
+          <div class="flex items-center justify-between text-body-md">
+            <span class="text-on-surface-variant">Stok Sistem</span>
+            <span class="font-label text-label-lg tabular-nums">69 buah</span>
+          </div>
+          <div class="flex items-center justify-between text-body-md">
+            <span class="text-on-surface-variant">Stok Fisik Akhir</span>
+            <span class="font-label text-label-lg tabular-nums">64 buah</span>
+          </div>
+          <div class="flex items-center justify-between text-body-md border-t border-outline-variant pt-gutter-xs">
+            <span class="font-label text-label-md text-on-surface">Selisih (Fisik − Sistem)</span>
+            <span class="font-title text-title-md text-error tabular-nums">-5 buah</span>
+          </div>
+        </section>
+
+        <!-- Cash Discrepancy -->
+        <section class="p-gutter-md rounded-md bg-surface-container-low border border-outline-variant flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between border-b border-outline-variant pb-gutter-xs">
+            <h2 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Selisih Kas</h2>
+            <span class="px-gutter-sm py-0.5 rounded-full bg-error-container text-on-error-container font-label text-label-md tabular-nums">-Rp3.000</span>
+          </div>
+          <div class="flex items-center justify-between text-body-md">
+            <span class="text-on-surface-variant">Setoran Seharusnya</span>
+            <span class="font-label text-label-lg tabular-nums">Rp93.000</span>
+          </div>
+          <div class="flex items-center justify-between text-body-md">
+            <span class="text-on-surface-variant">Setoran Aktual</span>
+            <span class="font-label text-label-lg tabular-nums">Rp90.000</span>
+          </div>
+          <div class="flex items-center justify-between text-body-md border-t border-outline-variant pt-gutter-xs">
+            <span class="font-label text-label-md text-on-surface">Selisih (Aktual − Seharusnya)</span>
+            <span class="font-title text-title-md text-error tabular-nums">-Rp3.000</span>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Required Explanations -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="k20-stock-reason" data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Penjelasan Selisih Stok (Wajib)</label>
+          <textarea id="k20-stock-reason" rows="3" class="w-full p-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md focus:border-primary focus:ring-1 focus:ring-primary">5 buah dimsum rusak saat pengukusan sore hari dan belum dicatat sebagai koreksi.</textarea>
+        </div>
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="k20-cash-reason" data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Penjelasan Selisih Kas (Wajib)</label>
+          <textarea id="k20-cash-reason" rows="3" class="w-full p-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md focus:border-primary focus:ring-1 focus:ring-primary">Selisih kembalian uang receh sebesar Rp3.000 pada transaksi tunai.</textarea>
+        </div>
+      </div>
+
+      <!-- Audit Metadata -->
+      <div class="p-gutter-md rounded-md bg-surface-container-low border border-outline-variant grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm text-body-sm">
+        <div class="flex flex-col">
+          <span class="text-on-surface-variant">Operator Pelapor</span>
+          <span class="font-label text-label-md text-on-surface">Rina Sari (Kasir Pagi)</span>
+        </div>
+        <div class="flex flex-col">
+          <span class="text-on-surface-variant">Waktu Pelaporan</span>
+          <span class="font-label text-label-md text-on-surface tabular-nums">11 Des 2026 • 14.05 WIB</span>
+        </div>
+        <div class="flex flex-col">
+          <span class="text-on-surface-variant">Shift Terkait</span>
+          <span class="font-label text-label-md text-on-surface">Shift Pagi (08.00–14.00)</span>
+        </div>
+      </div>
+
+      <!-- Desktop Actions -->
+      <footer class="hidden lg:flex items-center justify-between gap-gutter-md pt-gutter-xs">
+        <a href="../scr-k-18-tutup-shift/TutupShift.html" class="min-h-[44px] px-gutter-lg py-gutter-sm rounded border border-outline-variant text-on-surface hover:bg-surface-container-low font-label text-label-lg inline-flex items-center justify-center">
+          <span data-design-text-token="label-lg">Periksa Kembali</span>
+        </a>
+        <button type="button" onclick="setDiscrepancyState(&#39;recorded&#39;)" class="min-h-[48px] px-gutter-xl py-gutter-sm rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">assignment_turned_in</span>
+          <span data-design-text-token="label-lg">Konfirmasi Pencatatan Selisih</span>
+        </button>
+      </footer>
+
+      <span data-design-text-token="label-sm" class="font-label text-label-sm text-outline text-center">SCR-K-20 • Cabang Plaju</span>
+    </article>
+
+  </div>
+
+  <!-- Mobile & Tablet Sticky Bottom Action Bar -->
+  <div class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-container-lowest border-t border-outline-variant p-gutter-sm px-gutter-md flex items-center justify-between gap-gutter-sm">
+    <a href="../scr-k-18-tutup-shift/TutupShift.html" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface font-label text-label-lg inline-flex items-center justify-center shrink-0">
+      <span data-design-text-token="label-lg">Periksa</span>
+    </a>
+    <button type="button" onclick="setDiscrepancyState(&#39;recorded&#39;)" class="min-h-[44px] flex-1 px-gutter-md rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs">
+      <span data-design-text-token="label-lg">Konfirmasi Pencatatan</span>
+    </button>
+  </div>
+
+  <script>
+    function setDiscrepancyState(state) {
+      document.querySelectorAll('[data-k20-btn]').forEach(function(b) {
+        b.className = b.getAttribute('data-k20-btn') === state
+          ? 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary'
+          : 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low';
+      });
+      var succ = document.getElementById('k20-success');
+      if (state === 'recorded') {
+        succ.classList.remove('hidden');
+        succ.classList.add('flex');
+      } else {
+        succ.classList.add('hidden');
+        succ.classList.remove('flex');
+      }
+    }
+  </script>
+
+
+</body></html>

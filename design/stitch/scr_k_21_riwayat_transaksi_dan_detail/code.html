@@ -1,0 +1,595 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-K-21 — Riwayat Transaksi dan Detail | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div id="drawer-backdrop" onclick="toggleDrawer(false)" class="hidden fixed inset-0 bg-on-surface/40 z-40 lg:hidden"></div>
+
+  <!-- Transaction Detail Drawer -->
+  <div id="trx-detail-drawer" role="dialog" aria-modal="true" aria-labelledby="trx-d-title" class="hidden fixed inset-y-0 right-0 z-50 w-full max-w-lg bg-surface-container-lowest border-l border-outline-variant shadow-xl flex-col justify-between">
+    <div class="p-gutter-lg flex flex-col gap-gutter-md overflow-y-auto">
+      <div class="flex items-start justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-md">
+        <div class="flex flex-col gap-0.5">
+          <span class="font-label text-label-sm text-on-surface-variant">Detail Transaksi</span>
+          <h3 id="trx-d-title" class="font-mono text-title-lg text-on-surface">TRX-20261211-014</h3>
+          <span id="trx-d-time" class="font-body text-body-sm text-on-surface-variant">11 Des 2026, 11.20 WIB • Cabang Plaju</span>
+        </div>
+        <button type="button" onclick="toggleDetailDrawer(false)" aria-label="Tutup detail" class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded text-on-surface-variant hover:bg-surface-container-low">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+
+      <!-- Metadata Grid -->
+      <div class="grid grid-cols-2 gap-gutter-sm">
+        <div class="p-gutter-sm rounded bg-surface-container-low border border-outline-variant flex flex-col">
+          <span class="font-label text-label-sm text-on-surface-variant">Operator</span>
+          <span id="trx-d-op" class="font-mono text-body-md text-on-surface">kasir.pagi</span>
+        </div>
+        <div class="p-gutter-sm rounded bg-surface-container-low border border-outline-variant flex flex-col">
+          <span class="font-label text-label-sm text-on-surface-variant">Shift</span>
+          <span id="trx-d-shift" class="font-body text-body-md text-on-surface">Shift Pagi</span>
+        </div>
+        <div class="p-gutter-sm rounded bg-surface-container-low border border-outline-variant flex flex-col">
+          <span class="font-label text-label-sm text-on-surface-variant">Metode Pembayaran</span>
+          <span id="trx-d-method" class="font-body text-body-md text-on-surface">Tunai</span>
+        </div>
+        <div class="p-gutter-sm rounded bg-surface-container-low border border-outline-variant flex flex-col">
+          <span class="font-label text-label-sm text-on-surface-variant">Status</span>
+          <span id="trx-d-status" class="font-label text-label-md text-success">Tercatat</span>
+        </div>
+      </div>
+
+      <!-- Item List (Historical Prices) -->
+      <div class="border border-outline-variant rounded-md overflow-hidden flex flex-col">
+        <div class="px-gutter-md py-gutter-sm bg-surface-container-low border-b border-outline-variant flex items-center justify-between">
+          <span class="font-label text-label-md text-on-surface">Rincian Item (Harga Historis)</span>
+          <span class="font-body text-body-sm text-on-surface-variant">2 item</span>
+        </div>
+        <div class="divide-y divide-outline-variant text-body-sm">
+          <div class="px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-sm">
+            <div class="flex flex-col">
+              <span class="font-title text-title-md text-on-surface">Dimsum Mentai</span>
+              <span class="font-body text-body-sm text-on-surface-variant tabular-nums">1 paket × Rp20.000</span>
+            </div>
+            <span class="font-label text-label-lg text-on-surface tabular-nums">Rp20.000</span>
+          </div>
+          <div class="px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-sm">
+            <div class="flex flex-col">
+              <span class="font-title text-title-md text-on-surface">Dimsum Mozarella</span>
+              <span class="font-body text-body-sm text-on-surface-variant tabular-nums">1 paket × Rp28.000</span>
+            </div>
+            <span class="font-label text-label-lg text-on-surface tabular-nums">Rp28.000</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Payment Breakdown -->
+      <div class="p-gutter-md rounded-md bg-surface-container-low border border-outline-variant flex flex-col gap-gutter-xs text-body-sm">
+        <div class="flex items-center justify-between">
+          <span class="text-on-surface-variant">Total Transaksi</span>
+          <span class="font-title text-title-md text-on-surface tabular-nums">Rp48.000</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-on-surface-variant">Tunai Diterima</span>
+          <span id="trx-d-cash" class="font-body text-on-surface tabular-nums">Rp50.000</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-on-surface-variant">Nominal QRIS</span>
+          <span id="trx-d-qris" class="font-body text-on-surface tabular-nums">Rp0</span>
+        </div>
+        <div class="flex items-center justify-between pt-gutter-xs border-t border-outline-variant">
+          <span class="text-on-surface-variant">Kembalian Tunai</span>
+          <span id="trx-d-change" class="font-label text-label-lg text-on-surface tabular-nums">Rp2.000</span>
+        </div>
+      </div>
+
+      <!-- Payment Evidence Status -->
+      <div class="p-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between text-body-sm">
+        <span class="text-on-surface-variant">Status Bukti Pembayaran</span>
+        <span id="trx-d-evidence" class="font-label text-label-md text-on-surface-variant">Tidak diperlukan (Tunai)</span>
+      </div>
+
+      <!-- Correction History (Shown for Corrected State) -->
+      <div id="trx-d-corr-box" class="hidden p-gutter-md rounded bg-warning-container/40 border border-warning/30 flex-col gap-gutter-xs">
+        <span class="font-label text-label-md text-on-warning-container">Riwayat Koreksi &amp; Retur</span>
+        <span class="font-body text-body-sm text-on-warning-container"><span class="font-mono">KOR-20261211-002</span> • Pembatalan transaksi oleh <strong>owner.cihuy</strong> (Salah input pesanan ganda).</span>
+      </div>
+    </div>
+
+    <div class="p-gutter-lg border-t border-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+      <div class="flex items-center gap-gutter-xs">
+        <a href="../scr-k-14-struk-transaksi/StrukTransaksi.html" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface hover:bg-surface-container-low font-label text-label-lg inline-flex items-center gap-gutter-xs">
+          <span class="material-symbols-outlined text-[18px]">receipt</span>
+          <span>Lihat Struk</span>
+        </a>
+        <a href="../scr-k-14-struk-transaksi/StrukTransaksi.html" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface hover:bg-surface-container-low font-label text-label-lg inline-flex items-center gap-gutter-xs">
+          <span class="material-symbols-outlined text-[18px]">print</span>
+          <span>Cetak Ulang Struk</span>
+        </a>
+      </div>
+      <a id="trx-d-owner-corr" href="../scr-o-10-koreksi-transaksi/KoreksiTransaksi.html" class="hidden min-h-[44px] px-gutter-md rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg items-center gap-gutter-xs">
+        <span class="material-symbols-outlined text-[18px]">tune</span>
+        <span>Koreksi</span>
+      </a>
+    </div>
+  </div>
+
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Sidebar (Adapts to Kasir / Owner) -->
+    <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-50 w-[260px] bg-surface-container-lowest border-r border-outline-variant flex flex-col justify-between transform -translate-x-full lg:translate-x-0 lg:static lg:min-h-[1024px] transition-transform duration-surface-enter" data-stitch-vh="lg:min-h-[1024px]===lg:min-h-screen">
+      <div class="flex flex-col gap-gutter-md p-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm px-gutter-xs py-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCDM31Q8CyMgjAjzdB6NIqdHvAabcvGpzuDfd3hGbPgrA33ySwn6UKCkvOsjVbD0moQya9HDG7GRP_VThM_JW9ZKjEvHgk6TQWqRnMRqpmxO_M8jmfy79QznZ6coYJb4i3jihf1UXePKwRf4cTSiKrG27srmyeP7dZMLXDcHPryUfGLZvxXBCnrTJfPAJSvJKwmtS7X0S_5iJVQ4Xmi3Os5-wJgeqtcQj8cILLftj6_ZTsuwo79SeYu23WZ" alt="Logo Dimsum Mentai Cihuy" class="w-10 h-10 object-contain rounded border border-outline-variant bg-surface-container-lowest p-0.5 shrink-0">
+            <div class="flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">Dimsum Cihuy</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Cabang Plaju</span>
+            </div>
+          </div>
+          <button type="button" onclick="toggleDrawer(false)" aria-label="Tutup menu" class="lg:hidden p-gutter-xs text-on-surface-variant hover:text-on-surface rounded min-w-[44px] min-h-[44px] inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <nav aria-label="Navigasi Utama" class="flex flex-col gap-gutter-xs">
+          <a href="../scr-k-02-dashboard-kasir-shift-aktif/DashboardKasirShiftAktif.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <a href="../scr-k-05-katalog-pos-keranjang-kosong/KatalogPosKeranjangKosong.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">point_of_sale</span>
+            <span data-design-text-token="label-lg">Catat Penjualan</span>
+          </a>
+          <a href="../scr-k-17-terima-kiriman-stok/TerimaKirimanStok.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory_2</span>
+            <span data-design-text-token="label-lg">Terima Kiriman Stok</span>
+          </a>
+          <a href="#riwayat" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded bg-primary-container text-on-primary-container font-label text-label-lg">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span>
+            <span data-design-text-token="label-lg">Riwayat Transaksi</span>
+          </a>
+          <a href="../scr-k-18-tutup-shift/TutupShift.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">lock_clock</span>
+            <span data-design-text-token="label-lg">Tutup Shift</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-outline-variant flex flex-col gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm px-gutter-xs">
+          <div class="w-9 h-9 rounded-full bg-surface-container-low border border-outline-variant flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">person</span>
+          </div>
+          <div class="flex flex-col min-w-0">
+            <span id="k21-user-name" class="font-label text-label-lg text-on-surface">Rina Sari</span>
+            <span id="k21-user-role" class="font-body text-body-sm text-on-surface-variant">Kasir Pagi • kasir.pagi</span>
+          </div>
+        </div>
+        <a href="../scr-k-22/LogoutKasir.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded border border-outline-variant text-on-surface hover:bg-error-container hover:text-on-error-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Keluar</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Sticky Top Contextual Header -->
+      <header class="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant px-gutter-md lg:px-gutter-xl min-h-[64px] flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <button type="button" onclick="toggleDrawer(true)" aria-label="Buka menu navigasi" class="lg:hidden inline-flex items-center justify-center w-[44px] h-[44px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+          </button>
+          <div class="flex flex-col min-w-0">
+            <h1 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Riwayat Transaksi</h1>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Jumat, 11 Des 2026 (WIB) • Cabang Plaju</p>
+          </div>
+        </div>
+        <span id="k21-count-badge" class="px-gutter-sm py-1 rounded-full bg-surface-container-low border border-outline-variant font-label text-label-md text-on-surface tabular-nums shrink-0">3 Transaksi</span>
+      </header>
+
+      <!-- Main Content -->
+      <main class="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto">
+
+        <!-- Demo State Switcher -->
+        <div class="bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs flex flex-wrap items-center gap-gutter-xs self-start">
+          <span class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Status:</span>
+          <button type="button" onclick="setHistoryState(&#39;kasir&#39;)" data-k21-btn="kasir" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">Versi Kasir</button>
+          <button type="button" onclick="setHistoryState(&#39;owner&#39;)" data-k21-btn="owner" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Versi Owner</button>
+          <button type="button" onclick="setHistoryState(&#39;loading&#39;)" data-k21-btn="loading" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Memuat</button>
+          <button type="button" onclick="setHistoryState(&#39;empty&#39;)" data-k21-btn="empty" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Kosong</button>
+          <button type="button" onclick="setHistoryState(&#39;no-result&#39;)" data-k21-btn="no-result" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Pencarian Nihil</button>
+          <button type="button" onclick="setHistoryState(&#39;error&#39;)" data-k21-btn="error" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Server Error</button>
+          <button type="button" onclick="setHistoryState(&#39;denied&#39;)" data-k21-btn="denied" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Akses Ditolak</button>
+        </div>
+
+        <!-- Server Unavailable / Permission Denied -->
+        <div id="k21-error" role="alert" class="hidden items-center justify-between gap-gutter-md p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-[20px] text-error shrink-0">cloud_off</span>
+            <span class="font-body text-body-md">Gagal memuat riwayat transaksi dari server. Periksa koneksi Anda.</span>
+          </div>
+          <button type="button" onclick="setHistoryState(&#39;kasir&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-lowest border border-outline-variant text-on-surface font-label text-label-md">Coba Lagi</button>
+        </div>
+
+        <div id="k21-denied" role="alert" class="hidden flex-col items-center text-center gap-gutter-sm p-gutter-xl rounded-md bg-surface-container-lowest border border-outline-variant">
+          <span class="material-symbols-outlined text-[36px] text-error">lock</span>
+          <h2 class="font-title text-title-md text-on-surface">Akses Riwayat Ditolak</h2>
+          <p class="font-body text-body-md text-on-surface-variant max-w-md">Kasir hanya dapat melihat riwayat transaksi yang dicatat oleh akunnya sendiri.</p>
+        </div>
+
+        <!-- Filters & History List -->
+        <section id="k21-card" class="bg-surface-container-lowest border border-outline-variant rounded-md overflow-hidden flex flex-col">
+          <div class="p-gutter-md lg:p-gutter-lg border-b border-outline-variant grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-gutter-sm">
+            <div class="relative lg:col-span-2">
+              <span class="material-symbols-outlined text-[20px] text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">search</span>
+              <input type="search" placeholder="Cari nomor transaksi (TRX-...)" aria-label="Cari nomor transaksi" class="w-full min-h-[44px] pl-10 pr-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+            </div>
+            <select aria-label="Filter metode pembayaran" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+              <option>Semua Metode</option>
+              <option>Tunai</option>
+              <option>QRIS</option>
+              <option>Kombinasi</option>
+            </select>
+            <select aria-label="Filter status transaksi" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+              <option>Semua Status</option>
+              <option>Tercatat</option>
+              <option>Dibatalkan</option>
+              <option>Diretur</option>
+            </select>
+            <select id="k21-op-filter" aria-label="Filter operator" class="hidden min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+              <option>Semua Operator</option>
+              <option>kasir.pagi</option>
+              <option>kasir.sore</option>
+              <option>owner.cihuy</option>
+            </select>
+          </div>
+
+          <div id="k21-skeleton" class="hidden p-gutter-lg flex-col gap-gutter-sm" aria-busy="true">
+            <div class="h-12 bg-surface-container rounded animate-pulse"></div>
+            <div class="h-12 bg-surface-container rounded animate-pulse"></div>
+            <div class="h-12 bg-surface-container rounded animate-pulse"></div>
+          </div>
+
+          <div id="k21-empty" class="hidden p-gutter-xl flex-col items-center text-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-[32px] text-on-surface-variant">receipt_long</span>
+            <span id="k21-empty-title" class="font-title text-title-md text-on-surface">Belum Ada Transaksi</span>
+            <span id="k21-empty-desc" class="font-body text-body-md text-on-surface-variant">Belum ada transaksi tercatat pada periode yang dipilih.</span>
+          </div>
+
+          <!-- Desktop Table -->
+          <div id="k21-table-wrap" class="hidden md:block overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-surface-container-low border-b border-outline-variant">
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Tanggal &amp; Waktu</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Nomor Transaksi</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Shift</th>
+                  <th class="k21-op-col hidden py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Operator</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Metode Pembayaran</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant text-right">Total</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Status</th>
+                  <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-outline-variant text-body-sm">
+                <tr>
+                  <td class="py-gutter-md px-gutter-md whitespace-nowrap tabular-nums">11 Des 2026, 11.20 WIB</td>
+                  <td class="py-gutter-md px-gutter-md font-mono text-on-surface">TRX-20261211-014</td>
+                  <td class="py-gutter-md px-gutter-md">Shift Pagi</td>
+                  <td class="k21-op-col hidden py-gutter-md px-gutter-md font-mono">kasir.pagi</td>
+                  <td class="py-gutter-md px-gutter-md">Tunai</td>
+                  <td class="py-gutter-md px-gutter-md text-right font-label text-label-lg tabular-nums">Rp48.000</td>
+                  <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Tercatat</span></td>
+                  <td class="py-gutter-md px-gutter-md text-right">
+                    <div class="inline-flex items-center gap-gutter-xs">
+                      <button type="button" onclick="openDetail(&#39;normal&#39;)" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md">Lihat Detail</button>
+                      <a href="../scr-k-14-struk-transaksi/StrukTransaksi.html" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md inline-flex items-center">Lihat Struk</a>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-gutter-md px-gutter-md whitespace-nowrap tabular-nums">11 Des 2026, 10.45 WIB</td>
+                  <td class="py-gutter-md px-gutter-md font-mono text-on-surface">TRX-20261211-013</td>
+                  <td class="py-gutter-md px-gutter-md">Shift Pagi</td>
+                  <td class="k21-op-col hidden py-gutter-md px-gutter-md font-mono">kasir.pagi</td>
+                  <td class="py-gutter-md px-gutter-md">QRIS</td>
+                  <td class="py-gutter-md px-gutter-md text-right font-label text-label-lg tabular-nums">Rp25.000</td>
+                  <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Tercatat</span></td>
+                  <td class="py-gutter-md px-gutter-md text-right">
+                    <div class="inline-flex items-center gap-gutter-xs">
+                      <button type="button" onclick="openDetail(&#39;qris&#39;)" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md">Lihat Detail</button>
+                      <a href="../scr-k-14-struk-transaksi/StrukTransaksi.html" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md inline-flex items-center">Lihat Struk</a>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-gutter-md px-gutter-md whitespace-nowrap tabular-nums">11 Des 2026, 09.15 WIB</td>
+                  <td class="py-gutter-md px-gutter-md font-mono text-on-surface">TRX-20261211-011</td>
+                  <td class="py-gutter-md px-gutter-md">Shift Pagi</td>
+                  <td class="k21-op-col hidden py-gutter-md px-gutter-md font-mono">kasir.pagi</td>
+                  <td class="py-gutter-md px-gutter-md">Tunai</td>
+                  <td class="py-gutter-md px-gutter-md text-right font-label text-label-lg tabular-nums">Rp20.000</td>
+                  <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-error-container text-on-error-container font-label text-label-sm">Dibatalkan</span></td>
+                  <td class="py-gutter-md px-gutter-md text-right">
+                    <button type="button" onclick="openDetail(&#39;corrected&#39;)" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md">Lihat Detail</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Mobile Card List (Same authorized records as desktop) -->
+          <div id="k21-mobile-wrap" class="md:hidden divide-y divide-outline-variant">
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-start justify-between gap-gutter-sm">
+                <div class="flex flex-col">
+                  <span class="font-mono text-title-md text-on-surface">TRX-20261211-014</span>
+                  <span class="font-body text-body-sm text-on-surface-variant">11 Des 2026, 11.20 WIB • Tunai</span>
+                </div>
+                <span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Tercatat</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="font-title text-title-md text-on-surface tabular-nums">Rp48.000</span>
+                <button type="button" onclick="openDetail(&#39;normal&#39;)" class="min-h-[44px] px-gutter-md rounded border border-outline-variant font-label text-label-md">Lihat Detail</button>
+              </div>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-start justify-between gap-gutter-sm">
+                <div class="flex flex-col">
+                  <span class="font-mono text-title-md text-on-surface">TRX-20261211-013</span>
+                  <span class="font-body text-body-sm text-on-surface-variant">11 Des 2026, 10.45 WIB • QRIS</span>
+                </div>
+                <span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Tercatat</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="font-title text-title-md text-on-surface tabular-nums">Rp25.000</span>
+                <button type="button" onclick="openDetail(&#39;qris&#39;)" class="min-h-[44px] px-gutter-md rounded border border-outline-variant font-label text-label-md">Lihat Detail</button>
+              </div>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-start justify-between gap-gutter-sm">
+                <div class="flex flex-col">
+                  <span class="font-mono text-title-md text-on-surface">TRX-20261211-011</span>
+                  <span class="font-body text-body-sm text-on-surface-variant">11 Des 2026, 09.15 WIB • Tunai</span>
+                </div>
+                <span class="px-gutter-sm py-0.5 rounded-full bg-error-container text-on-error-container font-label text-label-sm">Dibatalkan</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="font-title text-title-md text-on-surface tabular-nums">Rp20.000</span>
+                <button type="button" onclick="openDetail(&#39;corrected&#39;)" class="min-h-[44px] px-gutter-md rounded border border-outline-variant font-label text-label-md">Lihat Detail</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <script>
+    var currentRole = 'kasir';
+
+    function toggleDrawer(open) {
+      var sidebar = document.getElementById('app-sidebar');
+      var backdrop = document.getElementById('drawer-backdrop');
+      if (open) {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+    }
+
+    function toggleDetailDrawer(open) {
+      var d = document.getElementById('trx-detail-drawer');
+      if (open) {
+        d.classList.remove('hidden');
+        d.classList.add('flex');
+      } else {
+        d.classList.add('hidden');
+        d.classList.remove('flex');
+      }
+    }
+
+    function openDetail(kind) {
+      var corrBox = document.getElementById('trx-d-corr-box');
+      var ownerCorr = document.getElementById('trx-d-owner-corr');
+      corrBox.classList.add('hidden'); corrBox.classList.remove('flex');
+      if (currentRole === 'owner') {
+        ownerCorr.classList.remove('hidden'); ownerCorr.classList.add('inline-flex');
+      } else {
+        ownerCorr.classList.add('hidden'); ownerCorr.classList.remove('inline-flex');
+      }
+
+      if (kind === 'corrected') {
+        document.getElementById('trx-d-title').textContent = 'TRX-20261211-011';
+        document.getElementById('trx-d-status').textContent = 'Dibatalkan';
+        document.getElementById('trx-d-status').className = 'font-label text-label-md text-error';
+        corrBox.classList.remove('hidden'); corrBox.classList.add('flex');
+      } else if (kind === 'qris') {
+        document.getElementById('trx-d-title').textContent = 'TRX-20261211-013';
+        document.getElementById('trx-d-method').textContent = 'QRIS';
+        document.getElementById('trx-d-cash').textContent = 'Rp0';
+        document.getElementById('trx-d-qris').textContent = 'Rp25.000';
+        document.getElementById('trx-d-change').textContent = 'Rp0';
+        document.getElementById('trx-d-evidence').textContent = 'Terunggah (Menunggu Verifikasi)';
+        document.getElementById('trx-d-status').textContent = 'Tercatat';
+        document.getElementById('trx-d-status').className = 'font-label text-label-md text-success';
+      } else {
+        document.getElementById('trx-d-title').textContent = 'TRX-20261211-014';
+        document.getElementById('trx-d-method').textContent = 'Tunai';
+        document.getElementById('trx-d-cash').textContent = 'Rp50.000';
+        document.getElementById('trx-d-qris').textContent = 'Rp0';
+        document.getElementById('trx-d-change').textContent = 'Rp2.000';
+        document.getElementById('trx-d-evidence').textContent = 'Tidak diperlukan (Tunai)';
+        document.getElementById('trx-d-status').textContent = 'Tercatat';
+        document.getElementById('trx-d-status').className = 'font-label text-label-md text-success';
+      }
+      toggleDetailDrawer(true);
+    }
+
+    function setHistoryState(state) {
+      document.querySelectorAll('[data-k21-btn]').forEach(function(btn) {
+        var active = btn.getAttribute('data-k21-btn') === state;
+        btn.className = active
+          ? 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary'
+          : 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low';
+      });
+      if (state === 'owner') {
+        currentRole = 'owner';
+        document.getElementById('k21-user-name').textContent = 'Budi Santoso';
+        document.getElementById('k21-user-role').textContent = 'Owner • owner.cihuy';
+        document.getElementById('k21-op-filter').classList.remove('hidden');
+        document.querySelectorAll('.k21-op-col').forEach(function(c) { c.classList.remove('hidden'); });
+      } else if (state === 'kasir') {
+        currentRole = 'kasir';
+        document.getElementById('k21-user-name').textContent = 'Rina Sari';
+        document.getElementById('k21-user-role').textContent = 'Kasir Pagi • kasir.pagi';
+        document.getElementById('k21-op-filter').classList.add('hidden');
+        document.querySelectorAll('.k21-op-col').forEach(function(c) { c.classList.add('hidden'); });
+      }
+
+      var err = document.getElementById('k21-error');
+      var denied = document.getElementById('k21-denied');
+      var card = document.getElementById('k21-card');
+      var skel = document.getElementById('k21-skeleton');
+      var empty = document.getElementById('k21-empty');
+      var tw = document.getElementById('k21-table-wrap');
+      var mw = document.getElementById('k21-mobile-wrap');
+
+      err.classList.add('hidden'); err.classList.remove('flex');
+      denied.classList.add('hidden'); denied.classList.remove('flex');
+      card.classList.remove('hidden'); card.classList.add('flex');
+      skel.classList.add('hidden'); skel.classList.remove('flex');
+      empty.classList.add('hidden'); empty.classList.remove('flex');
+      tw.className = 'hidden md:block overflow-x-auto';
+      mw.className = 'md:hidden divide-y divide-outline-variant';
+
+      if (state === 'loading') {
+        skel.classList.remove('hidden'); skel.classList.add('flex');
+        tw.className = 'hidden'; mw.className = 'hidden';
+      } else if (state === 'empty' || state === 'no-result') {
+        empty.classList.remove('hidden'); empty.classList.add('flex');
+        tw.className = 'hidden'; mw.className = 'hidden';
+        document.getElementById('k21-empty-title').textContent = state === 'empty' ? 'Belum Ada Transaksi' : 'Transaksi Tidak Ditemukan';
+      } else if (state === 'error') {
+        err.classList.remove('hidden'); err.classList.add('flex');
+        card.classList.add('hidden');
+      } else if (state === 'denied') {
+        denied.classList.remove('hidden'); denied.classList.add('flex');
+        card.classList.add('hidden');
+      }
+    }
+  </script>
+
+
+</body></html>

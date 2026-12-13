@@ -1,0 +1,361 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-O-14 — Persetujuan atau Penolakan Selisih | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div id="drawer-backdrop" onclick="toggleDrawer(false)" class="hidden fixed inset-0 bg-on-surface/40 z-40 lg:hidden"></div>
+
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Owner Sidebar (10 items) -->
+    <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-50 w-[260px] bg-surface-container-lowest border-r border-outline-variant flex flex-col justify-between transform -translate-x-full lg:translate-x-0 lg:static lg:min-h-[1024px] transition-transform duration-surface-enter" data-stitch-vh="lg:min-h-[1024px]===lg:min-h-screen">
+      <div class="flex flex-col gap-gutter-md p-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm px-gutter-xs py-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCDM31Q8CyMgjAjzdB6NIqdHvAabcvGpzuDfd3hGbPgrA33ySwn6UKCkvOsjVbD0moQya9HDG7GRP_VThM_JW9ZKjEvHgk6TQWqRnMRqpmxO_M8jmfy79QznZ6coYJb4i3jihf1UXePKwRf4cTSiKrG27srmyeP7dZMLXDcHPryUfGLZvxXBCnrTJfPAJSvJKwmtS7X0S_5iJVQ4Xmi3Os5-wJgeqtcQj8cILLftj6_ZTsuwo79SeYu23WZ" alt="Logo Dimsum Mentai Cihuy" class="w-10 h-10 object-contain rounded border border-outline-variant bg-surface-container-lowest p-0.5 shrink-0">
+            <div class="flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">Dimsum Cihuy</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Cabang Plaju</span>
+            </div>
+          </div>
+          <button type="button" onclick="toggleDrawer(false)" aria-label="Tutup menu" class="lg:hidden p-gutter-xs text-on-surface-variant hover:text-on-surface rounded min-w-[44px] min-h-[44px] inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <nav aria-label="Navigasi Owner" class="flex flex-col gap-gutter-xs">
+          <a href="../scr-o-01-dashboard-owner-shift-tidak-aktif/DashboardOwnerShiftTidakAktif.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <a href="../scr-o-03-pos-owner/PosOwner.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">point_of_sale</span>
+            <span data-design-text-token="label-lg">Kasir / POS</span>
+          </a>
+          <a href="../scr-o-04-manajemen-katalog/ManajemenKatalog.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">restaurant_menu</span>
+            <span data-design-text-token="label-lg">Produk</span>
+          </a>
+          <a href="../scr-o-08-inventori-dan-mutasi-stok/InventoriDanMutasiStok.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory_2</span>
+            <span data-design-text-token="label-lg">Inventori</span>
+          </a>
+          <a href="../scr-o-09-manajemen-akun/ManajemenAkun.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">badge</span>
+            <span data-design-text-token="label-lg">Akun Kasir</span>
+          </a>
+          <a href="#riwayat" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span>
+            <span data-design-text-token="label-lg">Riwayat</span>
+          </a>
+          <a href="../scr-o-10-koreksi-transaksi/KoreksiTransaksi.html" class="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded bg-primary-container text-on-primary-container font-label text-label-lg">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">tune</span>
+              <span data-design-text-token="label-lg">Koreksi</span>
+            </span>
+            <span class="inline-flex items-center justify-center min-w-[20px] h-[20px] px-gutter-xs rounded-full bg-warning-container text-on-warning-container font-label text-label-md tabular-nums">1</span>
+          </a>
+          <a href="#rekonsiliasi-qris" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">qr_code_scanner</span>
+            <span data-design-text-token="label-lg">Rekonsiliasi QRIS</span>
+          </a>
+          <a href="#laporan" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">analytics</span>
+            <span data-design-text-token="label-lg">Laporan</span>
+          </a>
+          <a href="../scr-o-17/BackupRecovery.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg">Pengaturan</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-outline-variant flex flex-col gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm px-gutter-xs">
+          <div class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">verified_user</span>
+          </div>
+          <div class="flex flex-col min-w-0">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Budi Santoso</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Owner • owner.cihuy</span>
+          </div>
+        </div>
+        <a href="../scr-k-01-login/Login.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded border border-outline-variant text-on-surface hover:bg-error-container hover:text-on-error-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Keluar</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Sticky Top Contextual Header -->
+      <header class="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant px-gutter-md lg:px-gutter-xl min-h-[64px] flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <button type="button" onclick="toggleDrawer(true)" aria-label="Buka menu navigasi" class="lg:hidden inline-flex items-center justify-center w-[44px] h-[44px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+          </button>
+          <a href="../scr-o-13-pemeriksaan-selisih-stok/PemeriksaanSelisihStok.html" aria-label="Kembali ke Pemeriksaan Selisih Stok" class="inline-flex items-center justify-center w-[44px] h-[44px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_back</span>
+          </a>
+          <div class="flex flex-col min-w-0">
+            <h1 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Keputusan Selisih Stok</h1>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Setujui, tolak, atau minta pemeriksaan ulang atas selisih stok shift</p>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Content -->
+      <main class="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-4xl w-full mx-auto">
+
+        <!-- Demo State Switcher -->
+        <div class="bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs flex flex-wrap items-center gap-gutter-xs self-start">
+          <span class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Skenario:</span>
+          <button type="button" onclick="setO14State(&#39;normal&#39;)" data-o14-btn="normal" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">Normal (69 → 64)</button>
+          <button type="button" onclick="setO14State(&#39;stale&#39;)" data-o14-btn="stale" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Snapshot Berubah (82 → 77)</button>
+          <button type="button" onclick="setO14State(&#39;approved&#39;)" data-o14-btn="approved" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Disetujui</button>
+          <button type="button" onclick="setO14State(&#39;rejected&#39;)" data-o14-btn="rejected" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Ditolak</button>
+          <button type="button" onclick="setO14State(&#39;recheck&#39;)" data-o14-btn="recheck" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Perlu Pemeriksaan Ulang</button>
+          <button type="button" onclick="setO14State(&#39;error&#39;)" data-o14-btn="error" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Gagal Server</button>
+        </div>
+
+        <!-- Feedback Banners -->
+        <div id="o14-stale" role="alert" class="hidden items-start gap-gutter-sm p-gutter-md rounded-md bg-warning-container border border-warning/30 text-on-warning-container">
+          <span class="material-symbols-outlined text-[20px] text-warning shrink-0 mt-0.5">sync_problem</span>
+          <div class="flex flex-col gap-0.5">
+            <span class="font-label text-label-lg">Stok Saat Ini Sudah Berubah Sejak Tutup Shift</span>
+            <span class="font-body text-body-sm">Saat tutup shift tercatat <strong>85 buah</strong> → fisik <strong>80 buah</strong> (selisih <strong>-5 buah</strong>). Setelah itu ada penjualan <strong>-3 buah</strong> sehingga stok sistem saat ini <strong>82 buah</strong>. Jika disetujui, sistem menerapkan penyesuaian relatif <strong>-5 buah</strong> menjadi <strong>77 buah</strong> (bukan menimpa ke 80).</span>
+          </div>
+        </div>
+
+        <div id="o14-approved" role="status" class="hidden items-center gap-gutter-sm p-gutter-md rounded-md bg-success-container border border-success/30 text-on-success-container">
+          <span class="material-symbols-outlined text-[20px] text-success shrink-0">check_circle</span>
+          <span class="font-body text-body-md">Penyesuaian selisih stok disetujui. Mutasi penyesuaian <span class="font-mono">ADJ-20261211-001</span> telah dicatat ke inventori.</span>
+        </div>
+
+        <div id="o14-rejected" role="status" class="hidden items-center gap-gutter-sm p-gutter-md rounded-md bg-surface-container-low border border-outline-variant text-on-surface">
+          <span class="material-symbols-outlined text-[20px] text-error shrink-0">cancel</span>
+          <span class="font-body text-body-md">Laporan selisih stok ditolak. Stok sistem tetap dipertahankan tanpa perubahan.</span>
+        </div>
+
+        <div id="o14-recheck" role="status" class="hidden items-center gap-gutter-sm p-gutter-md rounded-md bg-info-container border border-info/30 text-on-info-container">
+          <span class="material-symbols-outlined text-[20px] text-info shrink-0">fact_check</span>
+          <span class="font-body text-body-md">Status diubah menjadi <strong>Perlu Pemeriksaan Ulang</strong>. Operator diminta menghitung ulang stok fisik.</span>
+        </div>
+
+        <div id="o14-error" role="alert" class="hidden items-center gap-gutter-sm p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container">
+          <span class="material-symbols-outlined text-[20px] text-error shrink-0">cloud_off</span>
+          <span class="font-body text-body-md">Server tidak merespons atau hasil keputusan belum terkonfirmasi. Muat ulang status sebelum mengirim ulang.</span>
+        </div>
+
+        <!-- Decision Card -->
+        <section class="bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-lg shadow-sm">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-md">
+            <div class="flex flex-col gap-0.5">
+              <span class="font-label text-label-md text-on-surface-variant">Referensi Laporan Selisih</span>
+              <span class="font-mono text-title-md text-on-surface">SLH-20261211-001 • Shift Pagi</span>
+            </div>
+            <span id="o14-badge" class="px-gutter-sm py-1 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm self-start sm:self-auto">Menunggu Pemeriksaan Owner</span>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-gutter-md">
+            <div class="p-gutter-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-0.5">
+              <span class="font-label text-label-sm text-on-surface-variant">Snapshot Sistem</span>
+              <span id="o14-snap-sys" class="font-headline text-headline-md text-on-surface tabular-nums">69 buah</span>
+            </div>
+            <div class="p-gutter-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-0.5">
+              <span class="font-label text-label-sm text-on-surface-variant">Hitungan Fisik</span>
+              <span id="o14-snap-phy" class="font-headline text-headline-md text-on-surface tabular-nums">64 buah</span>
+            </div>
+            <div class="p-gutter-md rounded bg-error-container/50 border border-error/30 flex flex-col gap-0.5">
+              <span class="font-label text-label-sm text-error">Selisih Dilaporkan</span>
+              <span class="font-headline text-headline-md text-error tabular-nums">-5 buah</span>
+            </div>
+            <div class="p-gutter-md rounded bg-primary-container/50 border border-primary/30 flex flex-col gap-0.5">
+              <span class="font-label text-label-sm text-on-primary-container">Proyeksi Stok Akhir</span>
+              <span id="o14-proj" class="font-headline text-headline-md text-primary tabular-nums">64 buah</span>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="o14-note" class="font-label text-label-md text-on-surface">Catatan Keputusan Owner <span class="text-error">*</span></label>
+            <textarea id="o14-note" rows="3" placeholder="Tuliskan alasan persetujuan, penolakan, atau permintaan hitung ulang..." class="p-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">Disetujui sesuai laporan kerusakan 5 buah dimsum saat kukus.</textarea>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-outline-variant">
+            <a href="../scr-o-13-pemeriksaan-selisih-stok/PemeriksaanSelisihStok.html" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface font-label text-label-lg inline-flex items-center">Batal</a>
+            <div class="flex flex-wrap items-center gap-gutter-sm">
+              <button type="button" onclick="setO14State(&#39;recheck&#39;)" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface hover:bg-surface-container-low font-label text-label-lg">Perlu Periksa Ulang</button>
+              <button type="button" onclick="setO14State(&#39;rejected&#39;)" class="min-h-[44px] px-gutter-md rounded border border-error text-error hover:bg-error-container/40 font-label text-label-lg">Tolak</button>
+              <button type="button" onclick="setO14State(&#39;approved&#39;)" class="min-h-[44px] px-gutter-lg rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg">Setujui Penyesuaian</button>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function toggleDrawer(open) {
+      var sidebar = document.getElementById('app-sidebar');
+      var backdrop = document.getElementById('drawer-backdrop');
+      if (open) {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+    }
+
+    function setO14State(state) {
+      document.querySelectorAll('[data-o14-btn]').forEach(function(btn) {
+        var active = btn.getAttribute('data-o14-btn') === state;
+        btn.className = active
+          ? 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary'
+          : 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low';
+      });
+      var stale = document.getElementById('o14-stale');
+      var app = document.getElementById('o14-approved');
+      var rej = document.getElementById('o14-rejected');
+      var rec = document.getElementById('o14-recheck');
+      var err = document.getElementById('o14-error');
+      [stale, app, rej, rec, err].forEach(function(el) { el.classList.add('hidden'); el.classList.remove('flex'); });
+
+      document.getElementById('o14-snap-sys').textContent = state === 'stale' ? '85 buah' : '69 buah';
+      document.getElementById('o14-snap-phy').textContent = state === 'stale' ? '80 buah' : '64 buah';
+      document.getElementById('o14-proj').textContent = state === 'stale' ? '77 buah' : '64 buah';
+
+      var badge = document.getElementById('o14-badge');
+      badge.textContent = 'Menunggu Pemeriksaan Owner';
+      badge.className = 'px-gutter-sm py-1 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm self-start sm:self-auto';
+
+      if (state === 'stale') {
+        stale.classList.remove('hidden'); stale.classList.add('flex');
+      } else if (state === 'approved') {
+        app.classList.remove('hidden'); app.classList.add('flex');
+        badge.textContent = 'Disetujui';
+        badge.className = 'px-gutter-sm py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm self-start sm:self-auto';
+      } else if (state === 'rejected') {
+        rej.classList.remove('hidden'); rej.classList.add('flex');
+        badge.textContent = 'Ditolak';
+        badge.className = 'px-gutter-sm py-1 rounded-full bg-error-container text-on-error-container font-label text-label-sm self-start sm:self-auto';
+      } else if (state === 'recheck') {
+        rec.classList.remove('hidden'); rec.classList.add('flex');
+        badge.textContent = 'Perlu Pemeriksaan Ulang';
+        badge.className = 'px-gutter-sm py-1 rounded-full bg-info-container text-on-info-container font-label text-label-sm self-start sm:self-auto';
+      } else if (state === 'error') {
+        err.classList.remove('hidden'); err.classList.add('flex');
+      }
+    }
+  </script>
+
+
+</body></html>

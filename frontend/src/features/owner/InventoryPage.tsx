@@ -1,0 +1,149 @@
+// F3-C: Inventori & mutasi stok + selisih (SCR-O-08) — Owner.
+import { useCallback, useEffect, useState } from 'react'
+import {
+  listStockMovements,
+  listStockDiscrepancies,
+  type StockMovementItem,
+  type StockDiscrepancyItem,
+} from '@/features/f3/api'
+import { getState, type StateResponse } from '@/api/client'
+import { Button, Alert, LoadingSkeleton, StatusBadge, EmptyState, SummaryCard } from '@/components/ui'
+
+const STATUS_LABEL: Record<string, string> = {
+  pending: 'Menunggu',
+  approved: 'Disetujui',
+  rejected: 'Ditolak',
+}
+
+export function InventoryPage() {
+  const [state, setState] = useState<StateResponse | null>(null)
+  const [movements, setMovements] = useState<StockMovementItem[]>([])
+  const [discrepancies, setDiscrepancies] = useState<StockDiscrepancyItem[]>([])
+  const [filter, setFilter] = useState<string>('')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const [dash, mov, disc] = await Promise.all([
+        getState(),
+        listStockMovements(50),
+        listStockDiscrepancies(filter || undefined),
+      ])
+      setState(dash)
+      setMovements(mov?.stock_movement ?? [])
+      setDiscrepancies(disc?.discrepancies ?? [])
+      setError(null)
+    } catch {
+      setError('Gagal memuat inventori.')
+    } finally {
+      setLoading(false)
+    }
+  }, [filter])
+
+  useEffect(() => { void load() }, [load])
+
+  if (loading) return <LoadingSkeleton rows={8} />
+
+  const pendingCount = discrepancies.filter((d) => d.check_status === 'pending').length
+
+  return (
+    <div className="p-gutter-lg flex flex-col gap-gutter-md max-w-4xl">
+      <div className="flex items-center gap-gutter-sm">
+        <h1 className="font-headline text-headline-lg">Inventori & Mutasi Stok</h1>
+        <StatusBadge variant="info">SCR-O-08</StatusBadge>
+      </div>
+
+      {error && <Alert title="Gagal memuat" variant="error" message={error} dismissible onDismiss={() => setError(null)} />}
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm">
+        <SummaryCard label="Stok sistem" value={state ? `${state.stock} pcs` : '—'} icon="inventory_2" variant="info" />
+        <SummaryCard label="Mutasi terbaru" value={`${movements.length}`} icon="receipt_long" />
+        <SummaryCard label="Selisih pending" value={`${pendingCount}`} icon="warning" variant={pendingCount > 0 ? 'warning' : 'default'} />
+      </div>
+
+      <section className="flex flex-col gap-gutter-sm">
+        <div className="flex items-center gap-gutter-sm">
+          <h2 className="font-title text-title-lg">Riwayat Mutasi Stok</h2>
+          <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>Perbarui</Button>
+        </div>
+        {movements.length === 0 ? (
+          <EmptyState icon="inventory_2" title="Belum ada mutasi" description="Mutasi akan muncul di sini." />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-body-sm">
+              <thead>
+                <tr className="text-left font-label text-label-md text-on-surface-variant">
+                  <th className="py-gutter-xs">ID</th><th className="py-gutter-xs">Tipe</th><th className="py-gutter-xs">Qty</th>
+                  <th className="py-gutter-xs">Produk</th><th className="py-gutter-xs">Aktor</th><th className="py-gutter-xs">Referensi</th><th className="py-gutter-xs">Alasan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {movements.map((m) => (
+                  <tr key={m.id} className="border-t border-border-outline-variant">
+                    <td className="py-gutter-sm tabular-nums">{m.id}</td>
+                    <td className="py-gutter-sm"><StatusBadge variant={m.type === 'masuk' ? 'success' : 'neutral'}>{m.type}</StatusBadge></td>
+                    <td className="py-gutter-sm tabular-nums">{m.quantity}</td>
+                    <td className="py-gutter-sm">#{m.catalog_id}</td>
+                    <td className="py-gutter-sm">{m.actor}</td>
+                    <td className="py-gutter-sm">{m.reference_id ?? '—'}</td>
+                    <td className="py-gutter-sm">{m.reason ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-gutter-sm">
+        <div className="flex items-center gap-gutter-sm">
+          <h2 className="font-title text-title-lg">Temuan Selisih Stok</h2>
+          <select value={filter} onChange={(e) => setFilter(e.target.value)} className="input-field min-h-[40px] w-auto" aria-label="Filter status selisih">
+            <option value="">Semua</option>
+            <option value="pending">Menunggu</option>
+            <option value="approved">Disetujui</option>
+            <option value="rejected">Ditolak</option>
+          </select>
+        </div>
+        {discrepancies.length === 0 ? (
+          <EmptyState icon="check_circle" title="Belum ada temuan" description="Temuan selisih akan muncul setelah penutupan shift dengan selisih." />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-body-sm">
+              <thead>
+                <tr className="text-left font-label text-label-md text-on-surface-variant">
+                  <th className="py-gutter-xs">ID</th><th className="py-gutter-xs">Shift</th>
+                  <th className="py-gutter-xs">Stok Sistem</th><th className="py-gutter-xs">Stok Fisik</th>
+                  <th className="py-gutter-xs">Selisih</th><th className="py-gutter-xs">Pelapor</th>
+                  <th className="py-gutter-xs">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {discrepancies.map((d) => (
+                  <tr key={d.id} className="border-t border-border-outline-variant">
+                    <td className="py-gutter-sm tabular-nums">{d.id}</td>
+                    <td className="py-gutter-sm tabular-nums">{d.duty_id}</td>
+                    <td className="py-gutter-sm tabular-nums">{d.sys_stock_at_audit}</td>
+                    <td className="py-gutter-sm tabular-nums">{d.phys_stock_at_audit}</td>
+                    <td className="py-gutter-sm tabular-nums">{d.diff}</td>
+                    <td className="py-gutter-sm">{d.reporter}</td>
+                    <td className="py-gutter-sm">
+                      <StatusBadge variant={d.check_status === 'pending' ? 'warning' : d.check_status === 'approved' ? 'success' : 'error'}>
+                        {STATUS_LABEL[d.check_status] ?? d.check_status}
+                      </StatusBadge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="font-body text-body-sm text-on-surface-variant">
+          Selisih dicatat sebagai pending. Persetujuan dan penyesuaian stok tetap di fase F5.
+        </p>
+      </section>
+    </div>
+  )
+}

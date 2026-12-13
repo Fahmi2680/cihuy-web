@@ -1,0 +1,219 @@
+/**
+ * AppShell — Stitch design system.
+ * Shared application layout: sidebar + main content area.
+ * Role-aware: renders OwnerSidebar or CashierSidebar based on auth role.
+ */
+
+import { useState } from 'react'
+import { Outlet } from 'react-router-dom'
+import { ResponsiveDrawer } from '@/components/ui/ResponsiveDrawer'
+import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog'
+
+interface AppShellProps {
+  role: 'owner' | 'kasir'
+  userName: string
+  branch: string
+  onLogout: () => void
+}
+
+const NAV_ITEMS = {
+  kasir: [
+    { href: '/dashboard', label: 'Dashboard', icon: 'dashboard', active: true },
+    { href: '/inventory/open', label: 'Buka Shift', icon: 'login' },
+    { href: '/inventory/delivery', label: 'Terima Kiriman Stok', icon: 'inventory_2' },
+    { href: '/inventory/close', label: 'Tutup Shift', icon: 'lock_clock' },
+    { href: '#catat-penjualan', label: 'Catat Penjualan', icon: 'point_of_sale', active: false },
+    { href: '#riwayat', label: 'Riwayat Transaksi', icon: 'receipt_long', active: false },
+  ],
+  owner: [
+    { href: '/owner/dashboard', label: 'Dashboard', icon: 'dashboard', active: true },
+    { href: '/inventory/open', label: 'Buka Shift', icon: 'login' },
+    { href: '/owner/catalog', label: 'Produk', icon: 'restaurant_menu' },
+    { href: '/owner/inventory', label: 'Inventori', icon: 'inventory_2' },
+    { href: '#kasir-pos', label: 'Kasir / POS', icon: 'point_of_sale', active: false },
+    { href: '#akun-kasir', label: 'Akun Kasir', icon: 'badge', active: false },
+    { href: '#riwayat', label: 'Riwayat', icon: 'receipt_long', active: false },
+    { href: '#koreksi', label: 'Koreksi', icon: 'tune', active: false, badge: '1' },
+    { href: '#rekonsiliasi-qris', label: 'Rekonsiliasi QRIS', icon: 'qr_code_scanner', active: false },
+    { href: '#laporan', label: 'Laporan', icon: 'analytics', active: false },
+    { href: '#pengaturan', label: 'Pengaturan', icon: 'settings', active: false },
+  ],
+};
+
+export function AppShell({
+  role,
+  userName,
+  branch = 'Cabang Plaju',
+  onLogout,
+}: AppShellProps) {
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [confirmLogout, setConfirmLogout] = useState(false)
+  const items = NAV_ITEMS[role]
+
+  return (
+    <div className="h-[100dvh] w-full max-w-full flex flex-col lg:flex-row overflow-x-hidden">
+      {/* Sidebar */}
+      <aside
+        id="app-sidebar"
+        className={`fixed inset-y-0 left-0 z-50 w-[260px] bg-surface-lowest border-r border-border-outline-variant flex flex-col h-full transform -translate-x-full lg:translate-x-0 lg:static transition-transform duration-surface-enter`}
+      >
+        <div className="flex flex-col gap-gutter-lg p-gutter-md shrink-0">
+          <div className="flex items-center justify-between gap-gutter-sm px-gutter-xs py-gutter-xs">
+            <div className="flex items-center gap-gutter-sm">
+              <img
+                src="/src/assets/logo.jpg"
+                alt="Logo Dimsum Mentai Cihuy"
+                className="w-10 h-10 object-contain rounded border border-border-outline-variant bg-surface-lowest p-0.5 shrink-0"
+              />
+              <div className="flex flex-col">
+                <span className="font-title text-title-md text-on-surface leading-tight">Dimsum Cihuy</span>
+                <span className="font-label text-label-md text-on-surface-variant">{branch}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(false)}
+              aria-label="Tutup menu"
+              className="lg:hidden p-gutter-xs text-on-surface-variant hover:text-on-surface rounded"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                close
+              </span>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            aria-label="Buka menu"
+            className="lg:hidden p-gutter-xs text-on-surface-variant hover:text-on-surface rounded"
+          >
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+            <span className="font-label text-label-lg">Buka menu</span>
+          </button>
+        </div>
+        <nav
+          aria-label="Navigasi"
+          className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-gutter-xs p-gutter-md"
+        >
+          {items.map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              className={`flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded font-label text-label-lg transition-colors duration-state-change ${
+                item.active
+                  ? 'bg-primary-container text-on-primary-container'
+                  : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                {item.icon}
+              </span>
+              <span data-design-text-token="label-lg">{item.label}</span>
+              {item.badge && (
+                <span className="inline-flex items-center justify-center min-w-[20px] h-[20px] px-gutter-xs rounded-full bg-warning-container text-on-warning-container font-label text-label-md tabular-nums">
+                  {item.badge}
+                </span>
+              )}
+            </a>
+          ))}
+        </nav>
+        <div className="p-gutter-md border-t border-border-outline-variant flex flex-col gap-gutter-sm shrink-0">
+          <div className="flex items-center gap-gutter-sm px-gutter-xs">
+            <div className="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                {role === 'owner' ? 'verified_user' : 'person'}
+              </span>
+            </div>
+            <div className="flex flex-col min-w-0">
+              <span className="font-label text-label-lg text-on-surface">{userName}</span>
+              <span className="font-body text-body-sm text-on-surface-variant">
+                {role === 'owner' ? 'Owner • owner.cihuy' : 'Kasir • kasir.pagi'}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setConfirmLogout(true)}
+            className="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded border border-border-outline-variant text-on-surface hover:bg-error-container hover:text-on-error-container transition-colors duration-state-change"
+          >
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+              logout
+            </span>
+            <span data-design-text-token="label-lg" className="font-label text-label-lg">
+              Keluar
+            </span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile drawer backdrop */}
+      <ResponsiveDrawer
+        isOpen={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+      >
+        <div className="p-gutter-md">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(false)}
+            aria-label="Tutup menu"
+            className="p-gutter-xs text-on-surface-variant hover:text-on-surface rounded"
+          >
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+              close
+            </span>
+          </button>
+          <nav aria-label="Navigasi" className="flex flex-col gap-gutter-xs mt-gutter-md">
+            {items.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                onClick={() => setDrawerOpen(false)}
+                className={`flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded font-label text-label-lg transition-colors duration-state-change ${
+                  item.active
+                    ? 'bg-primary-container text-on-primary-container'
+                    : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  {item.icon}
+                </span>
+                <span data-design-text-token="label-lg">{item.label}</span>
+              </a>
+            ))}
+          </nav>
+          <div className="p-gutter-md border-t border-border-outline-variant flex flex-col gap-gutter-sm mt-gutter-md">
+            <button
+              type="button"
+              onClick={() => { setConfirmLogout(true) }}
+              className="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded border border-border-outline-variant text-on-surface hover:bg-error-container hover:text-on-error-container transition-colors duration-state-change"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                logout
+              </span>
+              <span data-design-text-token="label-lg" className="font-label text-label-lg">
+                Keluar
+              </span>
+            </button>
+          </div>
+        </div>
+      </ResponsiveDrawer>
+
+      <ConfirmationDialog
+        data-testid="confirm-logout-dialog"
+        isOpen={confirmLogout}
+        onConfirm={() => { setConfirmLogout(false); onLogout() }}
+        onCancel={() => setConfirmLogout(false)}
+        title="Konfirmasi Keluar"
+        message="Anda akan keluar dari sesi ini. Sesi di server akan dicabut."
+        confirmLabel="Keluar"
+        cancelLabel="Batal"
+        confirmVariant="danger"
+      />
+
+      {/* Main content */}
+      <div className="flex-1 basis-0 flex flex-col min-h-0 min-w-0 max-w-full overflow-x-hidden overflow-y-auto">
+        <Outlet context={{ role, toggleDrawer: () => setDrawerOpen((o) => !o) }} />
+      </div>
+    </div>
+  );
+}

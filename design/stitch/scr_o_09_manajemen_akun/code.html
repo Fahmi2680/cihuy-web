@@ -1,0 +1,525 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-O-09 — Manajemen Akun | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div id="drawer-backdrop" onclick="toggleDrawer(false)" class="hidden fixed inset-0 bg-on-surface/40 z-40 lg:hidden"></div>
+
+  <!-- Add / Edit Account Dialog -->
+  <div id="acc-modal" role="dialog" aria-modal="true" aria-labelledby="acc-modal-title" class="hidden fixed inset-0 z-50 bg-on-surface/40 items-center justify-center p-gutter-md">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg max-w-md w-full flex flex-col gap-gutter-md shadow-lg">
+      <div class="flex items-start justify-between gap-gutter-sm">
+        <h3 id="acc-modal-title" class="font-title text-title-lg text-on-surface">Tambah Akun</h3>
+        <button type="button" onclick="closeAccModal()" aria-label="Tutup dialog" class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded text-on-surface-variant hover:bg-surface-container-low">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+      <div class="flex flex-col gap-gutter-sm">
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="acc-username" class="font-label text-label-md text-on-surface">Username</label>
+          <input id="acc-username" type="text" placeholder="Contoh: kasir.malam" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-mono text-body-md">
+        </div>
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="acc-name" class="font-label text-label-md text-on-surface">Nama Lengkap</label>
+          <input id="acc-name" type="text" placeholder="Nama petugas" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+        </div>
+        <div class="grid grid-cols-2 gap-gutter-sm">
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="acc-role" class="font-label text-label-md text-on-surface">Peran</label>
+            <select id="acc-role" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+              <option value="Kasir">Kasir</option>
+              <option value="Owner">Owner</option>
+            </select>
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="acc-status" class="font-label text-label-md text-on-surface">Status</label>
+            <select id="acc-status" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+              <option value="Aktif">Aktif</option>
+              <option value="Nonaktif">Nonaktif</option>
+            </select>
+          </div>
+        </div>
+        <div id="acc-pw-wrap" class="flex flex-col gap-gutter-xs">
+          <label for="acc-password" class="font-label text-label-md text-on-surface">Kata Sandi Awal</label>
+          <input id="acc-password" type="password" autocomplete="new-password" placeholder="Minimal 8 karakter" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+          <span class="font-body text-body-sm text-on-surface-variant">Kata sandi disimpan terenkripsi dan tidak pernah ditampilkan kembali.</span>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-gutter-sm">
+        <button type="button" onclick="closeAccModal()" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface font-label text-label-lg">Batal</button>
+        <button type="button" onclick="closeAccModal()" class="min-h-[44px] px-gutter-md rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg">Simpan Akun</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reset Password Dialog -->
+  <div id="pw-modal" role="dialog" aria-modal="true" aria-labelledby="pw-modal-title" class="hidden fixed inset-0 z-50 bg-on-surface/40 items-center justify-center p-gutter-md">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg max-w-md w-full flex flex-col gap-gutter-md shadow-lg">
+      <div class="flex items-start justify-between gap-gutter-sm">
+        <div class="flex flex-col gap-gutter-xs">
+          <h3 id="pw-modal-title" class="font-title text-title-lg text-on-surface">Atur Ulang Kata Sandi</h3>
+          <p id="pw-modal-user" class="font-body text-body-sm text-on-surface-variant">kasir.pagi (Rina Amelia)</p>
+        </div>
+        <button type="button" onclick="closePwModal()" aria-label="Tutup dialog" class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded text-on-surface-variant hover:bg-surface-container-low">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+      <div class="flex flex-col gap-gutter-sm">
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="pw-new" class="font-label text-label-md text-on-surface">Kata Sandi Baru</label>
+          <input id="pw-new" type="password" autocomplete="new-password" placeholder="Masukkan kata sandi baru" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+        </div>
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="pw-confirm" class="font-label text-label-md text-on-surface">Konfirmasi Kata Sandi Baru</label>
+          <input id="pw-confirm" type="password" autocomplete="new-password" placeholder="Ulangi kata sandi baru" class="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-gutter-sm">
+        <button type="button" onclick="closePwModal()" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface font-label text-label-lg">Batal</button>
+        <button type="button" onclick="closePwModal()" class="min-h-[44px] px-gutter-md rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg">Simpan Kata Sandi</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Owner Sidebar (10 items) -->
+    <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-50 w-[260px] bg-surface-container-lowest border-r border-outline-variant flex flex-col justify-between transform -translate-x-full lg:translate-x-0 lg:static lg:min-h-[1024px] transition-transform duration-surface-enter" data-stitch-vh="lg:min-h-[1024px]===lg:min-h-screen">
+      <div class="flex flex-col gap-gutter-md p-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm px-gutter-xs py-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCDM31Q8CyMgjAjzdB6NIqdHvAabcvGpzuDfd3hGbPgrA33ySwn6UKCkvOsjVbD0moQya9HDG7GRP_VThM_JW9ZKjEvHgk6TQWqRnMRqpmxO_M8jmfy79QznZ6coYJb4i3jihf1UXePKwRf4cTSiKrG27srmyeP7dZMLXDcHPryUfGLZvxXBCnrTJfPAJSvJKwmtS7X0S_5iJVQ4Xmi3Os5-wJgeqtcQj8cILLftj6_ZTsuwo79SeYu23WZ" alt="Logo Dimsum Mentai Cihuy" class="w-10 h-10 object-contain rounded border border-outline-variant bg-surface-container-lowest p-0.5 shrink-0">
+            <div class="flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">Dimsum Cihuy</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Cabang Plaju</span>
+            </div>
+          </div>
+          <button type="button" onclick="toggleDrawer(false)" aria-label="Tutup menu" class="lg:hidden p-gutter-xs text-on-surface-variant hover:text-on-surface rounded min-w-[44px] min-h-[44px] inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <nav aria-label="Navigasi Owner" class="flex flex-col gap-gutter-xs">
+          <a href="../scr-o-01-dashboard-owner-shift-tidak-aktif/DashboardOwnerShiftTidakAktif.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <a href="../scr-o-03-pos-owner/PosOwner.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">point_of_sale</span>
+            <span data-design-text-token="label-lg">Kasir / POS</span>
+          </a>
+          <a href="../scr-o-04-manajemen-katalog/ManajemenKatalog.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">restaurant_menu</span>
+            <span data-design-text-token="label-lg">Produk</span>
+          </a>
+          <a href="../scr-o-08-inventori-dan-mutasi-stok/InventoriDanMutasiStok.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory_2</span>
+            <span data-design-text-token="label-lg">Inventori</span>
+          </a>
+          <a href="#akun" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded bg-primary-container text-on-primary-container font-label text-label-lg">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">badge</span>
+            <span data-design-text-token="label-lg">Akun Kasir</span>
+          </a>
+          <a href="#riwayat" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span>
+            <span data-design-text-token="label-lg">Riwayat</span>
+          </a>
+          <a href="../scr-o-10-koreksi-transaksi/KoreksiTransaksi.html" class="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">tune</span>
+              <span data-design-text-token="label-lg">Koreksi</span>
+            </span>
+            <span class="inline-flex items-center justify-center min-w-[20px] h-[20px] px-gutter-xs rounded-full bg-warning-container text-on-warning-container font-label text-label-md tabular-nums">1</span>
+          </a>
+          <a href="#rekonsiliasi-qris" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">qr_code_scanner</span>
+            <span data-design-text-token="label-lg">Rekonsiliasi QRIS</span>
+          </a>
+          <a href="#laporan" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">analytics</span>
+            <span data-design-text-token="label-lg">Laporan</span>
+          </a>
+          <a href="../scr-o-17/BackupRecovery.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg">Pengaturan</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-outline-variant flex flex-col gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm px-gutter-xs">
+          <div class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">verified_user</span>
+          </div>
+          <div class="flex flex-col min-w-0">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Budi Santoso</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Owner • owner.cihuy</span>
+          </div>
+        </div>
+        <a href="../scr-k-01-login/Login.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded border border-outline-variant text-on-surface hover:bg-error-container hover:text-on-error-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Keluar</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Sticky Top Contextual Header -->
+      <header class="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant px-gutter-md lg:px-gutter-xl min-h-[64px] flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <button type="button" onclick="toggleDrawer(true)" aria-label="Buka menu navigasi" class="lg:hidden inline-flex items-center justify-center w-[44px] h-[44px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+          </button>
+          <div class="flex flex-col min-w-0">
+            <h1 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Manajemen Akun</h1>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Kelola akun Owner dan Kasir Cabang Plaju</p>
+          </div>
+        </div>
+        <button type="button" onclick="openAccModal(&#39;add&#39;)" class="min-h-[44px] px-gutter-md rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center gap-gutter-xs shrink-0">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">person_add</span>
+          <span>Tambah Akun</span>
+        </button>
+      </header>
+
+      <!-- Main Content -->
+      <main class="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-6xl w-full mx-auto">
+
+        <!-- Demo State Switcher -->
+        <div class="bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs flex flex-wrap items-center gap-gutter-xs self-start">
+          <span class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Status:</span>
+          <button type="button" onclick="setAccState(&#39;normal&#39;)" data-o9-btn="normal" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">Normal</button>
+          <button type="button" onclick="setAccState(&#39;shift-conflict&#39;)" data-o9-btn="shift-conflict" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Konflik Shift Aktif</button>
+          <button type="button" onclick="setAccState(&#39;last-owner&#39;)" data-o9-btn="last-owner" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Owner Terakhir</button>
+          <button type="button" onclick="setAccState(&#39;denied&#39;)" data-o9-btn="denied" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Akses Ditolak</button>
+        </div>
+
+        <!-- Contextual Alerts -->
+        <div id="o9-shift-conflict" role="alert" class="hidden items-start gap-gutter-sm p-gutter-md rounded-md bg-warning-container border border-warning/30 text-on-warning-container">
+          <span class="material-symbols-outlined text-[20px] text-warning shrink-0 mt-0.5">warning</span>
+          <div class="flex flex-col gap-0.5">
+            <span class="font-label text-label-lg">Akun Sedang Memimpin Shift Aktif</span>
+            <span class="font-body text-body-sm">Akun <strong>kasir.pagi</strong> sedang mengoperasikan Shift Pagi. Tutup shift terlebih dahulu sebelum menonaktifkan akun ini.</span>
+          </div>
+        </div>
+
+        <div id="o9-last-owner" role="alert" class="hidden items-start gap-gutter-sm p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container">
+          <span class="material-symbols-outlined text-[20px] text-error shrink-0 mt-0.5">shield_lock</span>
+          <div class="flex flex-col gap-0.5">
+            <span class="font-label text-label-lg">Tidak Dapat Menonaktifkan Owner Terakhir</span>
+            <span class="font-body text-body-sm">Minimal harus ada satu akun dengan peran Owner yang tetap aktif di cabang Plaju.</span>
+          </div>
+        </div>
+
+        <div id="o9-denied" role="alert" class="hidden flex-col items-center text-center gap-gutter-sm p-gutter-xl rounded-md bg-surface-container-lowest border border-outline-variant">
+          <span class="material-symbols-outlined text-[36px] text-error">lock</span>
+          <h2 class="font-title text-title-md text-on-surface">Akses Manajemen Akun Ditolak</h2>
+          <p class="font-body text-body-md text-on-surface-variant max-w-md">Halaman ini hanya dapat diakses oleh Owner. Akun Kasir tidak memiliki izin untuk membuat atau mengubah akun pengguna.</p>
+        </div>
+
+        <!-- Account Summary & Table -->
+        <section id="o9-content" class="flex flex-col gap-gutter-lg">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+            <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-on-surface-variant">Total Akun Terdaftar</span>
+              <span class="font-headline text-headline-lg text-on-surface tabular-nums">3</span>
+            </article>
+            <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-on-surface-variant">Akun Owner Aktif</span>
+              <span class="font-headline text-headline-lg text-on-surface tabular-nums">1</span>
+            </article>
+            <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-on-surface-variant">Akun Kasir Aktif</span>
+              <span class="font-headline text-headline-lg text-success tabular-nums">2</span>
+            </article>
+          </div>
+
+          <div class="bg-surface-container-lowest border border-outline-variant rounded-md overflow-hidden flex flex-col">
+            <div class="p-gutter-md lg:p-gutter-lg border-b border-outline-variant flex items-center justify-between gap-gutter-sm">
+              <h2 class="font-title text-title-md text-on-surface">Daftar Akun Pengguna</h2>
+              <span class="font-body text-body-sm text-on-surface-variant">Hanya peran Owner dan Kasir</span>
+            </div>
+
+            <!-- Desktop Table -->
+            <div class="hidden md:block overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="bg-surface-container-low border-b border-outline-variant">
+                    <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Username</th>
+                    <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Nama</th>
+                    <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Peran</th>
+                    <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant">Status</th>
+                    <th class="py-gutter-sm px-gutter-md font-label text-label-md text-on-surface-variant text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-outline-variant text-body-sm">
+                  <tr>
+                    <td class="py-gutter-md px-gutter-md font-mono text-body-md text-on-surface">owner.cihuy</td>
+                    <td class="py-gutter-md px-gutter-md font-title text-title-md">Budi Santoso</td>
+                    <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-primary-container text-on-primary-container font-label text-label-sm">Owner</span></td>
+                    <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Aktif</span></td>
+                    <td class="py-gutter-md px-gutter-md text-right">
+                      <div class="inline-flex items-center gap-gutter-xs">
+                        <button type="button" onclick="openAccModal(&#39;edit&#39;, &#39;owner.cihuy&#39;, &#39;Budi Santoso&#39;, &#39;Owner&#39;, &#39;Aktif&#39;)" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md">Edit</button>
+                        <button type="button" onclick="openPwModal(&#39;owner.cihuy (Budi Santoso)&#39;)" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md">Kata Sandi</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td class="py-gutter-md px-gutter-md font-mono text-body-md text-on-surface">kasir.pagi</td>
+                    <td class="py-gutter-md px-gutter-md font-title text-title-md">Rina Amelia</td>
+                    <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-sm">Kasir</span></td>
+                    <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Aktif</span></td>
+                    <td class="py-gutter-md px-gutter-md text-right">
+                      <div class="inline-flex items-center gap-gutter-xs">
+                        <button type="button" onclick="openAccModal(&#39;edit&#39;, &#39;kasir.pagi&#39;, &#39;Rina Amelia&#39;, &#39;Kasir&#39;, &#39;Aktif&#39;)" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md">Edit</button>
+                        <button type="button" onclick="openPwModal(&#39;kasir.pagi (Rina Amelia)&#39;)" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md">Kata Sandi</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td class="py-gutter-md px-gutter-md font-mono text-body-md text-on-surface">kasir.sore</td>
+                    <td class="py-gutter-md px-gutter-md font-title text-title-md">Dedi Pratama</td>
+                    <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-sm">Kasir</span></td>
+                    <td class="py-gutter-md px-gutter-md"><span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Aktif</span></td>
+                    <td class="py-gutter-md px-gutter-md text-right">
+                      <div class="inline-flex items-center gap-gutter-xs">
+                        <button type="button" onclick="openAccModal(&#39;edit&#39;, &#39;kasir.sore&#39;, &#39;Dedi Pratama&#39;, &#39;Kasir&#39;, &#39;Aktif&#39;)" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md">Edit</button>
+                        <button type="button" onclick="openPwModal(&#39;kasir.sore (Dedi Pratama)&#39;)" class="min-h-[36px] px-gutter-sm rounded border border-outline-variant hover:bg-surface-container-low font-label text-label-md">Kata Sandi</button>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Mobile Cards -->
+            <div class="md:hidden divide-y divide-outline-variant">
+              <div class="p-gutter-md flex flex-col gap-gutter-sm">
+                <div class="flex items-start justify-between gap-gutter-sm">
+                  <div class="flex flex-col">
+                    <span class="font-title text-title-md text-on-surface">Budi Santoso</span>
+                    <span class="font-mono text-body-sm text-on-surface-variant">owner.cihuy</span>
+                  </div>
+                  <span class="px-gutter-sm py-0.5 rounded-full bg-primary-container text-on-primary-container font-label text-label-sm">Owner • Aktif</span>
+                </div>
+                <div class="flex items-center gap-gutter-xs">
+                  <button type="button" onclick="openAccModal(&#39;edit&#39;, &#39;owner.cihuy&#39;, &#39;Budi Santoso&#39;, &#39;Owner&#39;, &#39;Aktif&#39;)" class="flex-1 min-h-[44px] rounded border border-outline-variant font-label text-label-md">Edit</button>
+                  <button type="button" onclick="openPwModal(&#39;owner.cihuy (Budi Santoso)&#39;)" class="flex-1 min-h-[44px] rounded border border-outline-variant font-label text-label-md">Kata Sandi</button>
+                </div>
+              </div>
+              <div class="p-gutter-md flex flex-col gap-gutter-sm">
+                <div class="flex items-start justify-between gap-gutter-sm">
+                  <div class="flex flex-col">
+                    <span class="font-title text-title-md text-on-surface">Rina Amelia</span>
+                    <span class="font-mono text-body-sm text-on-surface-variant">kasir.pagi</span>
+                  </div>
+                  <span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Kasir • Aktif</span>
+                </div>
+                <div class="flex items-center gap-gutter-xs">
+                  <button type="button" onclick="openAccModal(&#39;edit&#39;, &#39;kasir.pagi&#39;, &#39;Rina Amelia&#39;, &#39;Kasir&#39;, &#39;Aktif&#39;)" class="flex-1 min-h-[44px] rounded border border-outline-variant font-label text-label-md">Edit</button>
+                  <button type="button" onclick="openPwModal(&#39;kasir.pagi (Rina Amelia)&#39;)" class="flex-1 min-h-[44px] rounded border border-outline-variant font-label text-label-md">Kata Sandi</button>
+                </div>
+              </div>
+              <div class="p-gutter-md flex flex-col gap-gutter-sm">
+                <div class="flex items-start justify-between gap-gutter-sm">
+                  <div class="flex flex-col">
+                    <span class="font-title text-title-md text-on-surface">Dedi Pratama</span>
+                    <span class="font-mono text-body-sm text-on-surface-variant">kasir.sore</span>
+                  </div>
+                  <span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Kasir • Aktif</span>
+                </div>
+                <div class="flex items-center gap-gutter-xs">
+                  <button type="button" onclick="openAccModal(&#39;edit&#39;, &#39;kasir.sore&#39;, &#39;Dedi Pratama&#39;, &#39;Kasir&#39;, &#39;Aktif&#39;)" class="flex-1 min-h-[44px] rounded border border-outline-variant font-label text-label-md">Edit</button>
+                  <button type="button" onclick="openPwModal(&#39;kasir.sore (Dedi Pratama)&#39;)" class="flex-1 min-h-[44px] rounded border border-outline-variant font-label text-label-md">Kata Sandi</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function toggleDrawer(open) {
+      var sidebar = document.getElementById('app-sidebar');
+      var backdrop = document.getElementById('drawer-backdrop');
+      if (open) {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+    }
+
+    function openAccModal(mode, username, name, role, status) {
+      document.getElementById('acc-modal-title').textContent = mode === 'edit' ? 'Edit Akun' : 'Tambah Akun';
+      document.getElementById('acc-username').value = username || '';
+      document.getElementById('acc-name').value = name || '';
+      document.getElementById('acc-role').value = role || 'Kasir';
+      document.getElementById('acc-status').value = status || 'Aktif';
+      document.getElementById('acc-pw-wrap').style.display = mode === 'edit' ? 'none' : 'flex';
+      document.getElementById('acc-password').value = '';
+      var modal = document.getElementById('acc-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeAccModal() {
+      var modal = document.getElementById('acc-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function openPwModal(label) {
+      document.getElementById('pw-modal-user').textContent = label;
+      document.getElementById('pw-new').value = '';
+      document.getElementById('pw-confirm').value = '';
+      var modal = document.getElementById('pw-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closePwModal() {
+      var modal = document.getElementById('pw-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function setAccState(state) {
+      document.querySelectorAll('[data-o9-btn]').forEach(function(btn) {
+        var active = btn.getAttribute('data-o9-btn') === state;
+        btn.className = active
+          ? 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary'
+          : 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low';
+      });
+      var conflict = document.getElementById('o9-shift-conflict');
+      var lastOwner = document.getElementById('o9-last-owner');
+      var denied = document.getElementById('o9-denied');
+      var content = document.getElementById('o9-content');
+
+      [conflict, lastOwner, denied].forEach(function(el) { el.classList.add('hidden'); el.classList.remove('flex'); });
+      content.classList.remove('hidden'); content.classList.add('flex');
+
+      if (state === 'shift-conflict') {
+        conflict.classList.remove('hidden'); conflict.classList.add('flex');
+      } else if (state === 'last-owner') {
+        lastOwner.classList.remove('hidden'); lastOwner.classList.add('flex');
+      } else if (state === 'denied') {
+        denied.classList.remove('hidden'); denied.classList.add('flex');
+        content.classList.add('hidden'); content.classList.remove('flex');
+      }
+    }
+  </script>
+
+
+</body></html>

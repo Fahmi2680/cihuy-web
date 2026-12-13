@@ -1,0 +1,86 @@
+import { test, expect, digest, login, openLogout, routeFor, submit } from './support'
+
+for (const role of ['owner', 'kasir'] as const) {
+  test.describe(role, () => {
+    test.use({ shift: role })
+    for (const width of [1440, 768, 390, 320]) {
+      test(`real login, reload and server revocation at ${width}px`, async ({ page, control }) => {
+        await page.setViewportSize({ width, height: 900 })
+        await login(page, role)
+        const key = await digest(page)
+        expect(await control('session', key)).toMatchObject({ user: `e2e.${role}` })
+        const before = await control('business')
+        const session = page.waitForResponse('**/api/session')
+        await page.reload()
+        expect(await (await session).json()).toMatchObject({ ok: true, user: `e2e.${role}`, role })
+        await expect(page).toHaveURL(new RegExp(routeFor(role) + '$'))
+        await expect(page.locator('body')).toContainText(`e2e.${role}`, { useInnerText: true })
+        const confirm = await openLogout(page)
+        const result = page.waitForResponse('**/api/logout')
+        await confirm.click()
+        expect((await result).status()).toBe(200)
+        await expect(page).toHaveURL(/\/login$/)
+        await expect(page.getByRole('button', { name: /^masuk$/i })).toBeVisible()
+        expect(await control('session', key)).toBeNull()
+        expect((await page.context().cookies(page.url())).some(c => c.name === 'session_token')).toBe(false)
+        expect(await control('business')).toEqual(before)
+        expect(await page.evaluate(async () => (await fetch('/api/session')).status)).toBe(401)
+      })
+    }
+  })
+}
+test('invalid credentials leave a usable form; retry succeeds', async ({ page }) => {
+  await page.goto('/login')
+  expect((await submit(page, 'e2e.kasir', 'incorrect')).status()).toBe(401)
+  await expect(page.getByText(/kata sandi.*(salah|tidak sesuai)/i)).toBeVisible()
+  expect((await submit(page, 'e2e.kasir', 'kasir_pass_test_fixture_2026')).status()).toBe(200)
+  await expect(page).toHaveURL(/(?<!owner)\/dashboard$/)
+})
+test('actual rate limiting rejects repeated invalid logins', async ({ page }) => {
+  await page.goto('/login')
+  for (let i = 0; i < 5; i++) expect((await submit(page, 'not-a-user', 'incorrect')).status()).toBe(401)
+  expect((await submit(page, 'not-a-user', 'incorrect')).status()).toBe(429)
+  await expect(page.getByText(/terlalu banyak percobaan/i)).toBeVisible()
+  expect((await page.context().cookies()).some(c => c.name === 'session_token')).toBe(false)
+})
+for (const reason of ['expire', 'revoke']) {
+  test(`server-side ${reason} removes dashboard access on reload`, async ({ page, control }) => {
+    await login(page, 'kasir')
+    const key = await digest(page)
+    expect(await control('session', key)).toMatchObject({ user: 'e2e.kasir' })
+    await control(reason, key)
+    const response = page.waitForResponse('**/api/session')
+    await page.reload()
+    expect((await response).status()).toBe(401)
+    await expect(page).toHaveURL(/\/login$/)
+    await expect(page.getByRole('button', { name: /^masuk$/i })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /dashboard/i })).toHaveCount(0)
+  })
+}
+test('cashier cannot enter Owner route', async ({ page }) => {
+  await login(page, 'kasir')
+  await page.goto('/owner/dashboard')
+  await expect(page).toHaveURL(/(?<!owner)\/dashboard$/)
+  await expect(page.getByRole('heading', { name: /dashboard.*owner/i })).toHaveCount(0)
+  await expect(page.locator('body')).toContainText('e2e.kasir', { useInnerText: true })
+})
+test('real outage during logout: deny protected UI; restore original session without login', async ({ page, control }) => {
+  await login(page, 'owner')
+  const key = await digest(page)
+  const confirm = await openLogout(page)
+  let newLogins = 0
+  page.on('request', r => { if (new URL(r.url()).pathname === '/api/login') newLogins++ })
+  await control('down')
+  await confirm.click()
+  const retry = page.getByRole('button', { name: /coba lagi|periksa.*sesi|coba kembali/i })
+  await expect(retry).toBeVisible()
+  await expect(page.getByRole('button', { name: /^masuk$/i })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /dashboard/i })).toHaveCount(0)
+  expect(await control('session', key)).toMatchObject({ user: 'e2e.owner' })
+  await control('up')
+  await retry.click()
+  await expect(page).toHaveURL(/\/owner\/dashboard$/)
+  await expect(page.locator('body')).toContainText('e2e.owner', { useInnerText: true })
+  expect(await digest(page)).toBe(key)
+  expect(newLogins).toBe(0)
+})

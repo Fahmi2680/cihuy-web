@@ -1,0 +1,296 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-O-06 — Edit Produk | Dimsum Mentai Cihuy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C0000A',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#A90007',
+        'primary-container': '#FFEDEA',
+        'on-primary-container': '#930005',
+        'secondary': '#3F3F46',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F4F4F5',
+        'on-secondary-container': '#18181B',
+        'surface': '#F8F9FA',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F3F5',
+        'surface-container': '#E9ECEF',
+        'surface-container-high': '#DEE2E6',
+        'on-surface': '#18181B',
+        'on-surface-variant': '#52525B',
+        'outline': '#71717A',
+        'outline-variant': '#E4E4E7',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div id="drawer-backdrop" onclick="toggleDrawer(false)" class="hidden fixed inset-0 bg-on-surface/40 z-40 lg:hidden"></div>
+
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Owner Sidebar (10 items) -->
+    <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-50 w-[260px] bg-surface-container-lowest border-r border-outline-variant flex flex-col justify-between transform -translate-x-full lg:translate-x-0 lg:static lg:min-h-[1024px] transition-transform duration-surface-enter" data-stitch-vh="lg:min-h-[1024px]===lg:min-h-screen">
+      <div class="flex flex-col gap-gutter-md p-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm px-gutter-xs py-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCDM31Q8CyMgjAjzdB6NIqdHvAabcvGpzuDfd3hGbPgrA33ySwn6UKCkvOsjVbD0moQya9HDG7GRP_VThM_JW9ZKjEvHgk6TQWqRnMRqpmxO_M8jmfy79QznZ6coYJb4i3jihf1UXePKwRf4cTSiKrG27srmyeP7dZMLXDcHPryUfGLZvxXBCnrTJfPAJSvJKwmtS7X0S_5iJVQ4Xmi3Os5-wJgeqtcQj8cILLftj6_ZTsuwo79SeYu23WZ" alt="Logo Dimsum Mentai Cihuy" class="w-10 h-10 object-contain rounded border border-outline-variant bg-surface-container-lowest p-0.5 shrink-0">
+            <div class="flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface leading-tight">Dimsum Cihuy</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Cabang Plaju</span>
+            </div>
+          </div>
+          <button type="button" onclick="toggleDrawer(false)" aria-label="Tutup menu" class="lg:hidden p-gutter-xs text-on-surface-variant hover:text-on-surface rounded min-w-[44px] min-h-[44px] inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]">close</span>
+          </button>
+        </div>
+
+        <nav aria-label="Navigasi Owner" class="flex flex-col gap-gutter-xs">
+          <a href="../scr-o-01-dashboard-owner-shift-tidak-aktif/DashboardOwnerShiftTidakAktif.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">dashboard</span><span>Dashboard</span></a>
+          <a href="../scr-o-03-pos-owner/PosOwner.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">point_of_sale</span><span>Kasir / POS</span></a>
+          <a href="../scr-o-04-manajemen-katalog/ManajemenKatalog.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded bg-primary-container text-on-primary-container font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">restaurant_menu</span><span>Produk</span></a>
+          <a href="../scr-o-08-inventori-dan-mutasi-stok/InventoriDanMutasiStok.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">inventory_2</span><span>Inventori</span></a>
+          <a href="../scr-o-09-manajemen-akun/ManajemenAkun.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">badge</span><span>Akun Kasir</span></a>
+          <a href="#riwayat" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">receipt_long</span><span>Riwayat</span></a>
+          <a href="../scr-o-10-koreksi-transaksi/KoreksiTransaksi.html" class="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg"><span class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-[20px]">tune</span><span>Koreksi</span></span><span class="inline-flex items-center justify-center min-w-[20px] h-[20px] px-gutter-xs rounded-full bg-warning-container text-on-warning-container font-label text-label-md tabular-nums">1</span></a>
+          <a href="#rekonsiliasi-qris" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">qr_code_scanner</span><span>Rekonsiliasi QRIS</span></a>
+          <a href="#laporan" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">analytics</span><span>Laporan</span></a>
+          <a href="../scr-o-17/BackupRecovery.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">settings</span><span>Pengaturan</span></a>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-outline-variant flex flex-col gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm px-gutter-xs">
+          <div class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[20px]">verified_user</span></div>
+          <div class="flex flex-col min-w-0"><span class="font-label text-label-lg text-on-surface">Budi Santoso</span><span class="font-body text-body-sm text-on-surface-variant">Owner • owner.cihuy</span></div>
+        </div>
+        <a href="../scr-k-01-login/Login.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded border border-outline-variant text-on-surface hover:bg-error-container hover:text-on-error-container"><span class="material-symbols-outlined text-[20px]">logout</span><span class="font-label text-label-lg">Keluar</span></a>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Sticky Header -->
+      <header class="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant px-gutter-md lg:px-gutter-xl min-h-[64px] flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <button type="button" onclick="toggleDrawer(true)" aria-label="Buka menu navigasi" class="lg:hidden inline-flex items-center justify-center w-[44px] h-[44px] rounded border border-outline-variant text-on-surface-variant hover:bg-surface-container-low"><span class="material-symbols-outlined text-[20px]">menu</span></button>
+          <div class="flex flex-col min-w-0">
+            <h1 class="font-title text-title-lg text-on-surface">Edit Produk: Dimsum Mentai</h1>
+            <p class="font-body text-body-sm text-on-surface-variant">Perubahan belum disimpan • Cabang Plaju</p>
+          </div>
+        </div>
+        <span class="px-gutter-sm py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">Belum Disimpan</span>
+      </header>
+
+      <main class="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl pb-24 lg:pb-gutter-xl flex flex-col gap-gutter-lg max-w-3xl w-full mx-auto">
+
+        <!-- Demo State Switcher -->
+        <div class="bg-surface-container-lowest border border-dashed border-outline-variant rounded-md p-gutter-xs flex flex-wrap items-center gap-gutter-xs">
+          <span class="font-label text-label-md text-on-surface-variant px-gutter-xs">Demo Status:</span>
+          <button type="button" onclick="setEditProdState(&#39;unsaved&#39;)" data-o6-btn="unsaved" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary">Perubahan Harga</button>
+          <button type="button" onclick="setEditProdState(&#39;invalid&#39;)" data-o6-btn="invalid" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Input Tidak Valid</button>
+          <button type="button" onclick="setEditProdState(&#39;submitting&#39;)" data-o6-btn="submitting" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Mengirim</button>
+          <button type="button" onclick="setEditProdState(&#39;success&#39;)" data-o6-btn="success" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Berhasil</button>
+          <button type="button" onclick="setEditProdState(&#39;server-error&#39;)" data-o6-btn="server-error" class="min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low">Server Error</button>
+        </div>
+
+        <!-- Historical Transaction Warning -->
+        <div role="status" class="p-gutter-md rounded-md bg-info-container border border-info/20 text-on-info-container flex items-start gap-gutter-sm">
+          <span class="material-symbols-outlined text-[20px] text-info shrink-0 mt-0.5">history</span>
+          <p class="font-body text-body-sm">
+            <strong>Perubahan harga hanya berlaku untuk transaksi berikutnya. Harga pada transaksi sebelumnya tetap tersimpan.</strong>
+          </p>
+        </div>
+
+        <div id="o6-alert" role="alert" class="hidden items-start gap-gutter-sm p-gutter-md rounded-md"></div>
+
+        <form class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-lg">
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="o6-name" class="font-label text-label-lg text-on-surface">Nama Produk</label>
+            <input id="o6-name" type="text" value="Dimsum Mentai" class="w-full min-h-[48px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="o6-price" class="font-label text-label-lg text-on-surface">Harga Jual Baru (Rupiah)</label>
+              <div class="relative flex items-center">
+                <span class="absolute left-4 font-title text-title-md text-on-surface-variant">Rp</span>
+                <input id="o6-price" type="text" value="22.000" class="w-full min-h-[48px] pl-12 pr-gutter-md rounded border border-primary bg-surface text-on-surface font-title text-title-md tabular-nums">
+              </div>
+              <span class="font-body text-body-sm text-on-surface-variant tabular-nums">Harga sebelumnya: Rp20.000</span>
+            </div>
+
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="o6-type" class="font-label text-label-lg text-on-surface">Tipe Produk</label>
+              <select id="o6-type" class="w-full min-h-[48px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+                <option selected>Paket</option>
+                <option>Eceran</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="o6-unit" class="font-label text-label-lg text-on-surface">Satuan</label>
+              <input id="o6-unit" type="text" value="Paket" class="w-full min-h-[48px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-body text-body-md">
+            </div>
+
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="o6-comp" class="font-label text-label-lg text-on-surface">Komposisi Stok (buah per paket)</label>
+              <input id="o6-comp" type="number" min="1" value="8" class="w-full min-h-[48px] px-gutter-md rounded border border-outline-variant bg-surface text-on-surface font-title text-title-md tabular-nums">
+            </div>
+          </div>
+
+          <div class="hidden lg:flex items-center justify-between gap-gutter-md pt-gutter-sm border-t border-outline-variant">
+            <div class="flex items-center gap-gutter-sm">
+              <a href="../scr-o-04-manajemen-katalog/ManajemenKatalog.html" class="min-h-[44px] px-gutter-lg rounded border border-outline-variant text-on-surface hover:bg-surface-container-low font-label text-label-lg inline-flex items-center justify-center">Batal</a>
+              <button type="button" class="min-h-[44px] px-gutter-md rounded border border-error/40 text-error hover:bg-error-container/40 font-label text-label-md">Nonaktifkan Produk</button>
+            </div>
+            <button id="o6-submit-desk" type="button" onclick="setEditProdState(&#39;success&#39;)" class="min-h-[48px] px-gutter-xl rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg inline-flex items-center gap-gutter-xs">
+              <span class="material-symbols-outlined text-[20px]">save</span>
+              <span>Simpan Perubahan</span>
+            </button>
+          </div>
+          <span class="font-label text-label-sm text-outline text-center">SCR-O-06 • Cabang Plaju</span>
+        </form>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Sticky Bottom Bar -->
+  <div class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-container-lowest border-t border-outline-variant p-gutter-sm px-gutter-md flex items-center justify-between gap-gutter-sm">
+    <a href="../scr-o-04-manajemen-katalog/ManajemenKatalog.html" class="min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface font-label text-label-lg inline-flex items-center justify-center shrink-0">Batal</a>
+    <button id="o6-submit-mob" type="button" onclick="setEditProdState(&#39;success&#39;)" class="min-h-[44px] flex-1 px-gutter-md rounded bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs">
+      <span class="material-symbols-outlined text-[20px]">save</span>
+      <span>Simpan Perubahan</span>
+    </button>
+  </div>
+
+  <script>
+    function setEditProdState(state) {
+      document.querySelectorAll('[data-o6-btn]').forEach(function(b) {
+        b.className = b.getAttribute('data-o6-btn') === state
+          ? 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md bg-primary text-on-primary'
+          : 'min-h-[36px] px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md text-on-surface-variant hover:bg-surface-container-low';
+      });
+      var a = document.getElementById('o6-alert');
+      var p = document.getElementById('o6-price');
+      var bd = document.getElementById('o6-submit-desk');
+      var bm = document.getElementById('o6-submit-mob');
+
+      a.className = 'hidden items-start gap-gutter-sm p-gutter-md rounded-md';
+      p.value = '22.000';
+      bd.disabled = false; bm.disabled = false;
+      bd.innerHTML = '<span class="material-symbols-outlined text-[20px]">save</span><span>Simpan Perubahan</span>';
+      bm.innerHTML = '<span class="material-symbols-outlined text-[20px]">save</span><span>Simpan Perubahan</span>';
+
+      if (state === 'invalid') {
+        p.value = '0';
+        a.className = 'flex items-start gap-gutter-sm p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container';
+        a.innerHTML = '<span class="material-symbols-outlined text-[20px] text-error shrink-0 mt-0.5">error</span><div class="flex flex-col"><span class="font-label text-label-lg">Harga Jual Tidak Valid</span><span class="font-body text-body-sm">Harga jual harus berupa bilangan bulat Rupiah lebih dari Rp0.</span></div>';
+      } else if (state === 'submitting') {
+        bd.disabled = true; bm.disabled = true;
+        bd.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin">progress_activity</span><span>Menyimpan...</span>';
+        bm.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin">progress_activity</span><span>Menyimpan...</span>';
+      } else if (state === 'success') {
+        a.className = 'flex items-start gap-gutter-sm p-gutter-md rounded-md bg-success-container border border-success/30 text-on-success-container';
+        a.innerHTML = '<span class="material-symbols-outlined text-[20px] text-success shrink-0 mt-0.5">check_circle</span><div class="flex flex-col"><span class="font-label text-label-lg">Perubahan Produk Tersimpan</span><span class="font-body text-body-sm">Harga baru Rp22.000 berlaku untuk transaksi berikutnya. Struk lama tetap Rp20.000.</span></div>';
+      } else if (state === 'server-error') {
+        a.className = 'flex items-start gap-gutter-sm p-gutter-md rounded-md bg-error-container border border-error/30 text-on-error-container';
+        a.innerHTML = '<span class="material-symbols-outlined text-[20px] text-error shrink-0 mt-0.5">cloud_off</span><div class="flex flex-col"><span class="font-label text-label-lg">Gagal Menyimpan Perubahan</span><span class="font-body text-body-sm">Koneksi server terputus. Perubahan belum tersimpan.</span></div>';
+      }
+    }
+    function toggleDrawer(open) {
+      var sidebar = document.getElementById('app-sidebar');
+      var backdrop = document.getElementById('drawer-backdrop');
+      if (open) { sidebar.classList.remove('-translate-x-full'); backdrop.classList.remove('hidden'); }
+      else { sidebar.classList.add('-translate-x-full'); backdrop.classList.add('hidden'); }
+    }
+  </script>
+
+
+</body></html>
