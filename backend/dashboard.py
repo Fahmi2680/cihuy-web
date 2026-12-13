@@ -40,7 +40,7 @@ def sales_report(d, filters, *, seller=None):
             params.append(seller)
         if 'shift_id' in filters:
             sid = filters['shift_id']
-            if type(sid) != int or not 1 <= sid <= 2**63 - 1:
+            if type(sid) != int or isinstance(sid, bool) or not 1 <= sid <= 2**53 - 1:
                 raise ValueError('shift_id tidak valid')
             where.append('s.duty_id=?')
             params.append(sid)
@@ -95,13 +95,13 @@ def dashboard_state(d, ctx):
             branch=BRANCH,
             stock=stock(d),
             role=ctx['role'],
-            supports_delivery=False,
+            supports_delivery=True,
             active=dict(active) if active and (owner or state == 'own') else None,
             busy=state == 'other',
             shift_state=state,
             business_date=today,
             history=[dict(x) for x in history],
-            discrepancy_count=None,
+            discrepancy_count=(d.execute("select count(*) from stock_discrepancy where check_status='pending'").fetchone()[0] if owner else None),
             report=sales_report(d, {'date': today}, seller=None if owner else ctx['user']),
         )
     finally:

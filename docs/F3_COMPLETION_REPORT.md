@@ -191,7 +191,7 @@ Keadaan yang tidak didukung/tidak diimplementasikan (jujur):
 - **Branch**: `feature/f3`
 - **Remote**: `https://github.com/Fahmi2680/cihuy-web.git` (private, verified)
 - **Commit**: lokal sudah ada checkpoint `ca82325029f728d2172e1823fe13607712811182` dan docs status; commit terakhir adalah `git log -1` (`docs: reference final checkpoint commit sha`).
-- **Push status**: lokal sudah ter-commit; push ke `origin feature/f3` **belum dikonfirmasi**. `git push` diulang berulang dan menggantung pada autentikasi/network (prompt credential maupun `ls-remote`), sementara `curl` ke GitHub 200. Tidak ada force push, recovery destruktif, atau perubahan remote visibility. Parent perlu menyelesaikan push setelah koneksi/autentikasi stabil dan membaca `git ls-remote origin feature/f3`.
+- **Push status**: pada baseline `c6f0785` branch sudah tracking `origin/feature/f3`. Commit koreksi F3-R dibuat lokal setelah baseline; push dilakukan sekali ke `origin feature/f3` tanpa force-push (hasil akhir dicatat pada checkpoint ini).
 - **Working tree**: bersih (hanya file ter-track; `.gitignore` mengabaikan env/DB/log/build/evidence.rar/cihuy-web duplicate)
 - **Status checkpoint**: F3 IMPLEMENTATION COMPLETE — PENDING INDEPENDENT REVIEW AND MANUAL UAT.
 - **Kredensial**: literal `..._pass_test_fixture_2026` hanya pada fixture/dev/test dan README dokumentasi; tidak ada kredensial produksi. `frontend/.env`, database lokal, log, arsip, dan artefak build/dependensi diabaikan oleh `.gitignore`.
@@ -233,3 +233,8 @@ Backend (`cd ..`):
 
 Tidak ada tes yang di-skip atau di-weakens. Semua server/DB uji adalah fixture sintetis di port 0/`.local/test/`; server dev 5173/8780 dan DB operasional tidak disentuh.
 
+## 13. Koreksi Audit Residual F3-R (setelah review independen)
+
+Baseline `c6f0785` gagal review independen pada 13 temuan (F3-AUD-01..13) + 4 residual keamanan (SEC-01..04). Seluruh koreksi kritis diterapkan tanpa memulai ulang F0-F3 dan tanpa F4. Matriks ketertelusuran lengkap (masalah asli, akar masalah, berkas, perilaku kini, nama tes, bukti, verdict) ada di `docs/F3_RESIDUAL_AUDIT_REPORT.md`.
+
+Regresi akhir F3-R: E2E **81/81**, backend **73/73**, F1 **59/59**, Vitest **70/70**, typecheck/lint/build **0** (retries=0, DB sintetis terisolasi). Status tetap **F3 IMPLEMENTATION COMPLETE — PENDING INDEPENDENT RE-REVIEW AND MANUAL UAT**; F3 tidak dinyatakan diterima dan F4 tidak dimulai.

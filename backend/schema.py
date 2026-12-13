@@ -117,7 +117,8 @@ def upgrade(d, assets):
         d.execute("BEGIN IMMEDIATE")
         version = scalar(d, "pragma user_version")
         if version == 5:
-            return  # Sudah di v4.1 (stok selisih); tidak ada yang perlu dilakukan.
+            _validate_v5(d)
+            return  # Sudah di v4.1; validasi objek wajib tetap dijalankan (AUD-13).
         if version not in range(5):
             raise MigrationError(f"Unsupported central schema version {version}")
         if version == 4 and scalar(
@@ -134,6 +135,7 @@ def upgrade(d, assets):
             # v4.1 — stok selisih (discrepancy), disiapkan sebelum F3.
             # Tidak merusak data historis; hanya menambahkan tabel pencatatan.
             _apply_v41(d)
+            _validate_v5(d)
             d.execute("pragma user_version=5")
             return
         expected = legacy_layers(d, assets, version) if version <= 2 else None
@@ -174,7 +176,56 @@ def upgrade(d, assets):
         d.execute("insert into central_migration_v4 values(1,?)", (version,))
         # v4.1 — stok selisih (discrepancy), disiapkan sebelum F3.
         _apply_v41(d)
+        _validate_v5(d)
         d.execute("pragma user_version=5")
+
+
+def _validate_v5(d):
+    """Validate required v5 objects and discrepancy invariants (AUD-13).
+
+    Runs even when user_version is already 5 so a malformed/incomplete
+    schema is detected instead of silently accepted. Read-only; preserves data.
+    """
+    tables = {r[0] for r in d.execute("select name from sqlite_master where type='table'")}
+    required_tables = {
+        "branch", "catalog", "cashier", "session", "duty", "sale", "sale_item",
+        "stock_movement", "delivery", "package_composition", "stock_discrepancy",
+        "central_migration_v4",
+    }
+    missing = sorted(required_tables - tables)
+    if missing:
+        raise MigrationError(f"Required tables missing: {missing}")
+    disc_cols = {r[1] for r in d.execute("pragma table_info(stock_discrepancy)")}
+    required_disc = {
+        "id", "duty_id", "sys_stock_at_audit", "phys_stock_at_audit", "diff",
+        "reason", "reporter", "reported_at", "check_status", "checker",
+        "checked_at", "decision_reason", "correction_ref_id", "idempotency_key",
+    }
+    if disc_cols != required_disc:
+        raise MigrationError("stock_discrepancy columns do not match v5 contract")
+    catalog_cols = {r[1] for r in d.execute("pragma table_info(catalog)")}
+    if not {"branch_id", "type", "unit", "is_active", "photo_ref"} <= catalog_cols:
+        raise MigrationError("catalog columns incomplete")
+    views = {r[0] for r in d.execute("select name from sqlite_master where type='view'")}
+    if not {"stock", "receipt", "summary"} <= views:
+        raise MigrationError("Required views missing")
+    triggers = {r[0] for r in d.execute("select name from sqlite_master where type='trigger'")}
+    if not {"check_stock_non_negative", "check_sale_item_active"} <= triggers:
+        raise MigrationError("Required triggers missing")
+    if d.execute("pragma foreign_key_check").fetchone():
+        raise MigrationError("Foreign key violations detected")
+    if scalar(d, "pragma integrity_check") != "ok":
+        raise MigrationError("Database integrity verification failed")
+    bad_diff = d.execute(
+        "select count(*) from stock_discrepancy where diff != phys_stock_at_audit - sys_stock_at_audit"
+    ).fetchone()[0]
+    if bad_diff:
+        raise MigrationError("stock_discrepancy diff invariant violated")
+    bad_status = d.execute(
+        "select count(*) from stock_discrepancy where check_status not in ('pending','approved','rejected')"
+    ).fetchone()[0]
+    if bad_status:
+        raise MigrationError("stock_discrepancy check_status invariant violated")
 
 
 def _apply_v41(d):

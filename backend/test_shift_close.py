@@ -266,3 +266,114 @@ class ShiftCloseTests(unittest.TestCase):
     def _last_duty_id(self):
         with closing(connect_validated(self.db)) as d:
             return d.execute("select max(id) from duty").fetchone()[0]
+
+    def test_preview_close_uses_supplied_expenses_and_rejects_invalid(self):
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            auth = self.login(httpd, "kasir")
+            self.open_shift(auth, float_cash=50000)
+            duty_id = self._last_duty_id()
+            self.add_sale(duty_id, "kasir", "Tunai", 48000, 0, "PX1")
+            self.add_sale(duty_id, "kasir", "QRIS", 0, 40000, "PX2")
+            status, body, _ = self.call(auth, "preview-close", {"shift": duty_id, "expenses": 5000})
+            self.assertEqual(status, 200, body)
+            self.assertEqual(body["expected"], 93000)  # 50000+48000-5000, QRIS excluded
+            self.assertEqual(body["expenses"], 5000)
+            for bad in (-1, 1.5, True, "5000", 2**53):
+                st, bd, _ = self.call(auth, "preview-close", {"shift": duty_id, "expenses": bad})
+                self.assertEqual(st, 400, (bad, bd))
+
+    def test_close_requires_reason_for_stock_and_cash_discrepancy_and_rolls_back(self):
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            auth = self.login(httpd, "kasir")
+            self.open_shift(auth, float_cash=50000)
+            duty_id = self._last_duty_id()
+            self.add_sale(duty_id, "kasir", "Tunai", 48000, 0, "CX1")
+            before = self.stock()
+            # stock discrepancy without reason -> 400, still active
+            st, bd, _ = self.call(auth, "close", {"shift": duty_id, "physical": before - 1, "expenses": 5000, "deposit": 93000, "idempotency_key": "rc1"})
+            self.assertEqual(st, 400, bd)
+            with closing(connect_validated(self.db)) as d:
+                self.assertIsNone(d.execute("select closed from duty where id=?", (duty_id,)).fetchone()[0])
+            # cash discrepancy (deposit 90000 vs expected 93000) without reason -> 400
+            st2, bd2, _ = self.call(auth, "close", {"shift": duty_id, "physical": before, "expenses": 5000, "deposit": 90000, "idempotency_key": "rc2"})
+            self.assertEqual(st2, 400, bd2)
+            with closing(connect_validated(self.db)) as d:
+                self.assertIsNone(d.execute("select closed from duty where id=?", (duty_id,)).fetchone()[0])
+            # with trimmed reason succeeds; cash_diff -3000
+            st3, bd3, _ = self.call(auth, "close", {"shift": duty_id, "physical": before, "expenses": 5000, "deposit": 90000, "idempotency_key": "rc3", "reason": "  Selisih kas uji  "})
+            self.assertEqual(st3, 200, bd3)
+            self.assertEqual(bd3["expected"], 93000)
+            self.assertEqual(bd3["cash_diff"], -3000)
+
+    def test_close_discrepancy_timestamp_is_parseable_and_reason_preserved(self):
+        from datetime import datetime
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            auth = self.login(httpd, "kasir")
+            self.open_shift(auth, float_cash=0)
+            duty_id = self._last_duty_id()
+            before = self.stock()
+            st, bd, _ = self.call(auth, "close", {"shift": duty_id, "physical": before - 2, "expenses": 0, "deposit": 0, "idempotency_key": "ts1", "reason": "Rusak uji"})
+            self.assertEqual(st, 200, bd)
+            with closing(connect_validated(self.db)) as d:
+                reason, reported_at = d.execute("select reason, reported_at from stock_discrepancy where duty_id=?", (duty_id,)).fetchone()
+                self.assertEqual(reason, "Rusak uji")
+                self.assertNotEqual(reported_at, "CURRENT_TIMESTAMP")
+                parsed = datetime.strptime(reported_at, "%Y-%m-%dT%H:%M:%SZ")
+                self.assertIsNotNone(parsed)
+
+    def test_close_idempotency_conflict_rolls_back_second_shift(self):
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            auth = self.login(httpd, "kasir")
+            self.open_shift(auth, float_cash=0)
+            duty_a = self._last_duty_id()
+            before_a = self.stock()
+            st, bd, _ = self.call(auth, "close", {"shift": duty_a, "physical": before_a - 1, "expenses": 0, "deposit": 0, "idempotency_key": "KEY-A", "reason": "Selisih A"})
+            self.assertEqual(st, 200, bd)
+            self.open_shift(auth, slot="Sore", float_cash=0)
+            duty_b = self._last_duty_id()
+            self.assertNotEqual(duty_a, duty_b)
+            before_b = self.stock()
+            st2, bd2, _ = self.call(auth, "close", {"shift": duty_b, "physical": before_b - 1, "expenses": 0, "deposit": 0, "idempotency_key": "KEY-A", "reason": "Selisih B"})
+            self.assertEqual(st2, 409, bd2)
+            with closing(connect_validated(self.db)) as d:
+                self.assertIsNone(d.execute("select closed from duty where id=?", (duty_b,)).fetchone()[0], "shift B must remain active")
+                n = d.execute("select count(*) from stock_discrepancy where idempotency_key='KEY-A'").fetchone()[0]
+                self.assertEqual(n, 1)
+                self.assertEqual(d.execute("select remaining from stock").fetchone()[0], before_b)
+
+    def test_close_rejects_stale_preview_snapshot_and_oversized_ints(self):
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            auth = self.login(httpd, "kasir")
+            self.open_shift(auth, float_cash=10000)
+            duty_id = self._last_duty_id()
+            before = self.stock()
+            st, bd, _ = self.call(auth, "close", {"shift": duty_id, "physical": before, "expenses": 0, "deposit": 10000, "idempotency_key": "sp1", "preview_expected": 999, "preview_stock": before})
+            self.assertEqual(st, 409, bd)
+            st2, bd2, _ = self.call(auth, "close", {"shift": duty_id, "physical": before, "expenses": 0, "deposit": 10000, "idempotency_key": "sp2", "preview_expected": 10000, "preview_stock": before + 5})
+            self.assertEqual(st2, 409, bd2)
+            for bad in (2**53, 2**64):
+                st3, bd3, _ = self.call(auth, "close", {"shift": duty_id, "physical": bad, "expenses": 0, "deposit": 0, "idempotency_key": "sp3"})
+                self.assertEqual(st3, 400, (bad, bd3))
+            with closing(connect_validated(self.db)) as d:
+                self.assertIsNone(d.execute("select closed from duty where id=?", (duty_id,)).fetchone()[0])
+
+    def test_concurrent_same_ref_delivery_increments_once(self):
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            auth = self.login(httpd, "kasir")
+            self.open_shift(auth, float_cash=0)
+            duty_id = self._last_duty_id()
+            before = self.stock()
+            results = []
+            def work():
+                results.append(self.call(auth, "delivery", {"shift": duty_id, "qty": 10, "ref": "CONC-1"})[0])
+            threads = [threading.Thread(target=work) for _ in range(8)]
+            for t in threads: t.start()
+            for t in threads: t.join()
+            self.assertTrue(all(s == 200 for s in results), results)
+            self.assertEqual(self.stock(), before + 10)

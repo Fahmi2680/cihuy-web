@@ -107,6 +107,39 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual(d.execute("pragma integrity_check").fetchone()[0], "ok")
         self.assertEqual(before, after)
 
+    def test_v5_malformed_schema_is_detected(self):
+        schema.initialize_database(self.db)
+        with closing(connect_validated(self.db)) as d, d:
+            d.execute("drop table stock_discrepancy")
+        with closing(connect_validated(self.db)) as d:
+            with self.assertRaises(schema.MigrationError):
+                schema.upgrade(d, schema.ASSETS_DIR)
+
+    def test_v5_bad_discrepancy_invariant_is_detected(self):
+        schema.initialize_database(self.db)
+        with closing(connect_validated(self.db)) as d, d:
+            d.execute("insert into duty(user,slot,sys_open,phys_open,float_cash) values('owner','Pagi',100,100,0)")
+            duty_id = d.execute("select id from duty order by id desc limit 1").fetchone()[0]
+            d.execute("insert into stock_discrepancy(duty_id,sys_stock_at_audit,phys_stock_at_audit,diff,reporter,reported_at,idempotency_key) values(?,100,90,999,'tester','2026-01-01T00:00:00Z','bad-1')", (duty_id,))
+        with closing(connect_validated(self.db)) as d:
+            with self.assertRaises(schema.MigrationError):
+                schema.upgrade(d, schema.ASSETS_DIR)
+
+    def test_v4_upgrade_rolls_back_on_failure(self):
+        self._create_v4_fixture()
+        original = schema._apply_v41
+        def boom(d):
+            raise RuntimeError("injected migration failure")
+        schema._apply_v41 = boom
+        try:
+            with closing(connect_validated(self.db)) as d:
+                with self.assertRaises(RuntimeError):
+                    schema.upgrade(d, schema.ASSETS_DIR)
+        finally:
+            schema._apply_v41 = original
+        self.assertEqual(self._version(), 4)
+        self.assertNotIn("stock_discrepancy", self._columns())
+
 
 if __name__ == "__main__":
     unittest.main()

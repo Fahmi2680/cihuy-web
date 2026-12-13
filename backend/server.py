@@ -63,6 +63,10 @@ DEFAULT_BACKEND_PORT = 8780
 SESSION_TTL_SECONDS = 12 * 3600  # 12 hours
 PREAUTH_TTL_SECONDS = 5 * 60  # Pre-auth CSRF context: 5 minutes
 MAX_REQUEST_BODY = 8192  # bytes — reject oversized JSON bodies
+MAX_SAFE_INT = 2**53 - 1  # JavaScript safe-integer bound (SEC-01)
+SHARED_STOCK_ID = 5  # catalog internal shared dimsum stock (mvp.sql)
+APPROVED_BRANCH = "PLAJU"
+SHARED_STOCK_QTY = 8  # approved baseline: 8 shared units per package
 
 DEV_MODE = os.environ.get("CIHUY_DEV_MODE", "false").lower() == "true"
 BACKEND_PORT = int(os.environ.get("CIHUY_BACKEND_PORT", str(DEFAULT_BACKEND_PORT)))
@@ -125,6 +129,15 @@ def _validate_origin(origin: Optional[str]) -> bool:
     if not origin:
         return False
     return origin in ALLOWED_ORIGINS
+def _is_safe_int(value, low=None, high=MAX_SAFE_INT):
+    """Strict integer check (no bool/fractional/oversized)."""
+    if type(value) is not int or isinstance(value, bool):
+        return False
+    if low is not None and value < low:
+        return False
+    return value <= high
+
+
 def _json_response(
     handler: BaseHTTPRequestHandler,
     status: int,
@@ -507,12 +520,12 @@ def _handle_open(handler: BaseHTTPRequestHandler) -> None:
         return
 
     physical = body.get("physical")
-    if type(physical) is not int or isinstance(physical, bool) or physical < 0:
+    if not _is_safe_int(physical, 0):
         _json_response(handler, 400, {"ok": False, "error": "Stok fisik pembuka harus bilangan bulat non-negatif"})
         return
 
     float_cash = body.get("float_cash")
-    if type(float_cash) is not int or isinstance(float_cash, bool) or float_cash < 0:
+    if not _is_safe_int(float_cash, 0):
         _json_response(handler, 400, {"ok": False, "error": "Kas pembuka harus bilangan bulat non-negatif"})
         return
 
@@ -638,6 +651,22 @@ def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
         if "delivery_guard" in msg or "Shift kasir tidak aktif" in msg:
             _json_response(handler, 409, {"ok": False, "error": "Shift kasir tidak aktif"})
             return
+        # Concurrent same-ref delivery: the winning transaction committed the
+        # delivery; resolve as an idempotent duplicate without double stock.
+        if "delivery" in msg.lower() or "unique" in msg.lower():
+            try:
+                with closing(connect_validated(db_path)) as d2:
+                    prev = d2.execute(
+                        "select receiver, qty from delivery where duty_id=? and ref=?",
+                        (shift, ref),
+                    ).fetchone()
+                    if prev and prev[0] == ctx["user"] and prev[1] == qty:
+                        _json_response(handler, 200, {"ok": True, "stock": stock(d2), "duplicate": True})
+                        return
+            except sqlite3.Error:
+                pass
+            _json_response(handler, 409, {"ok": False, "error": "Nomor kiriman sudah digunakan; periksa data."})
+            return
         _json_response(handler, 400, {"ok": False, "error": msg})
         return
     except sqlite3.Error:
@@ -664,10 +693,13 @@ def _handle_preview_close(handler: BaseHTTPRequestHandler) -> None:
         _json_response(handler, 400, {"ok": False, "error": str(exc)})
         return
     shift = body.get("shift")
-    if type(shift) is not int or isinstance(shift, bool):
+    if not _is_safe_int(shift, 0):
         _json_response(handler, 400, {"ok": False, "error": "shift harus bilangan bulat"})
         return
     body_expenses = body.get("expenses")
+    if "expenses" in body and not _is_safe_int(body_expenses, 0):
+        _json_response(handler, 400, {"ok": False, "error": "expenses harus bilangan bulat >= 0"})
+        return
     try:
         with closing(connect_validated(db_path)) as d:
             duty = d.execute(
@@ -690,10 +722,7 @@ def _handle_preview_close(handler: BaseHTTPRequestHandler) -> None:
                 'and payment_method in ("QRIS","Kombinasi")',
                 (shift,),
             ).fetchone()[0]
-            if type(body_expenses) is int and not isinstance(body_expenses, bool) and body_expenses >= 0:
-                exp_val = body_expenses
-            else:
-                exp_val = duty[1] if duty[1] is not None else 0
+            exp_val = body_expenses if "expenses" in body else (duty[1] if duty[1] is not None else 0)
             expected = duty[0] + cash_sales - exp_val
             _json_response(
                 handler, 200,
@@ -704,6 +733,7 @@ def _handle_preview_close(handler: BaseHTTPRequestHandler) -> None:
                     "qr_sales": qr_sales,
                     "float_cash": duty[0],
                     "expenses": exp_val,
+                    "shift": shift,
                     "stock": stock(d),
                 },
             )
@@ -714,12 +744,17 @@ def _handle_preview_close(handler: BaseHTTPRequestHandler) -> None:
 def _handle_close(handler: BaseHTTPRequestHandler) -> None:
     """POST /api/close — tutup shift (EP-007).
 
-    Request: { shift: int, physical: int>=0, expenses: int>=0, deposit: int>=0,
-              idempotency_key?: string, reason?: string }
+    Request: { shift, physical>=0, expenses>=0, deposit>=0,
+              idempotency_key?: string, reason?: string,
+              preview_expected?: int, preview_stock?: int }
     Response: { ok, expected, cash_diff, phys_diff }
-    Revalidasi snapshot di server; tolak duplikat/sudah ditutup (closed IS NULL).
-    Jika selisih stok (phys != sys), rekam ke stock_discrepancy dengan
-    check_status='pending' — TIDAK menimpa stok sistem. Approval/Adjustment tetap F5.
+    Snapshot (expected/stock) direvalidasi ulang di dalam transaksi; respons
+    sukses hanya dikirim setelah commit berhasil (AUD-01/AUD-06).
+    Jika phys_diff atau cash_diff non-nol, reason ter-trim wajib diisi
+    (BR-SHIFT-003/BUG-10); tidak ada alasan generik bawaan (AUD-02).
+    Kunci idempotensi terikat duty+operator+payload; konflik -> 409 dan
+    seluruh operasi rollback (AUD-03). Timestamp audit memakai ekspresi
+    waktu database yang sesungguhnya (AUD-04). Approval/penyesuaian tetap F5.
     """
     parsed, err = _auth_ctx(handler)
     if err:
@@ -736,70 +771,103 @@ def _handle_close(handler: BaseHTTPRequestHandler) -> None:
     expenses = body.get("expenses")
     deposit = body.get("deposit")
     for name, val in (("shift", shift), ("physical", physical), ("expenses", expenses), ("deposit", deposit)):
-        if type(val) is not int or isinstance(val, bool) or val < 0:
+        if not _is_safe_int(val, 0):
             _json_response(handler, 400, {"ok": False, "error": f"{name} harus bilangan bulat >= 0"})
             return
+    preview_expected = body.get("preview_expected")
+    preview_stock = body.get("preview_stock")
+    if "preview_expected" in body and not _is_safe_int(preview_expected, 0):
+        _json_response(handler, 400, {"ok": False, "error": "preview_expected harus bilangan bulat >= 0"})
+        return
+    if "preview_stock" in body and not _is_safe_int(preview_stock, 0):
+        _json_response(handler, 400, {"ok": False, "error": "preview_stock harus bilangan bulat >= 0"})
+        return
+    reason_raw = body.get("reason")
+    if reason_raw is not None and not isinstance(reason_raw, str):
+        _json_response(handler, 400, {"ok": False, "error": "reason harus teks"})
+        return
+    reason = reason_raw.strip() if isinstance(reason_raw, str) else ""
 
     idem = body.get("idempotency_key")
     if idem is None:
         idem = f"close-{shift}-{physical}-{deposit}-{ctx['user']}"
-    elif not isinstance(idem, str) or not idem:
+    elif not isinstance(idem, str) or not idem.strip() or len(idem) > 128:
         _json_response(handler, 400, {"ok": False, "error": "idempotency_key harus string non-kosong"})
         return
+    idem = idem.strip()
 
+    pending = None  # (status, payload) — dikirim SETELAH commit (AUD-06)
     try:
         with closing(connect_validated(db_path)) as d, d:
             system = stock(d)
-            cur = d.execute(
-                "UPDATE duty SET closed=CURRENT_TIMESTAMP, sys_close=?, phys_close=?, "
-                "expenses=?, deposit=? WHERE id=? AND user=? AND closed IS NULL",
-                (system, physical, expenses, deposit, shift, ctx["user"]),
-            )
-            if cur.rowcount != 1:
-                _json_response(
-                    handler, 409,
-                    {"ok": False, "error": "Shift bukan milik kasir atau sudah ditutup"},
-                )
-                return
-            cash_sales = d.execute(
-                'select coalesce(sum(cash_amount),0) from sale where duty_id=? and status="aktif" '
-                'and payment_method in ("Tunai","Kombinasi")',
-                (shift,),
-            ).fetchone()[0]
-            duty = d.execute("select float_cash, expenses from duty where id=?", (shift,)).fetchone()
-            expected = duty[0] + cash_sales - duty[1]
-            cash_diff = deposit - expected
-            phys_diff = physical - system
-            # Rekam selisih stok sebagai pending (bukan approval/penyesuaian).
-            if phys_diff != 0:
-                existing = d.execute(
-                    "select id from stock_discrepancy where idempotency_key=?",
-                    (idem,),
-                ).fetchone()
-                if not existing:
-                    d.execute(
-                        "INSERT INTO stock_discrepancy"
-                        "(duty_id,sys_stock_at_audit,phys_stock_at_audit,diff,reason,reporter,reported_at,check_status,idempotency_key) "
-                        "VALUES(?,?,?,?,?,?,?,'pending',?)",
-                        (
-                            shift, system, physical, phys_diff,
-                            body.get("reason") or "Selisih stok saat tutup shift",
-                            ctx["user"], "CURRENT_TIMESTAMP", idem,
-                        ),
+            duty = d.execute(
+                "select float_cash from duty where id=? and user=? and closed is null",
+                (shift, ctx["user"]),
+            ).fetchone()
+            if not duty:
+                pending = (409, {"ok": False, "error": "Shift bukan milik kasir atau sudah ditutup"})
+            else:
+                cash_sales = d.execute(
+                    'select coalesce(sum(cash_amount),0) from sale where duty_id=? and status="aktif" '
+                    'and payment_method in ("Tunai","Kombinasi")',
+                    (shift,),
+                ).fetchone()[0]
+                expected = duty[0] + cash_sales - expenses
+                cash_diff = deposit - expected
+                phys_diff = physical - system
+                if "preview_expected" in body and preview_expected != expected:
+                    pending = (409, {"ok": False, "error": "Pratinjau kedaluwarsa; perbarui pratinjau sebelum menutup"})
+                elif "preview_stock" in body and preview_stock != system:
+                    pending = (409, {"ok": False, "error": "Stok sistem berubah sejak pratinjau; perbarui pratinjau sebelum menutup"})
+                elif (phys_diff != 0 or cash_diff != 0) and not reason:
+                    pending = (400, {"ok": False, "error": "Alasan wajib diisi bila ada selisih stok atau kas"})
+                else:
+                    existing = d.execute(
+                        "select duty_id,sys_stock_at_audit,phys_stock_at_audit,diff,reason,reporter "
+                        "from stock_discrepancy where idempotency_key=?",
+                        (idem,),
+                    ).fetchone()
+                    conflict = bool(existing) and (
+                        existing[0] != shift
+                        or existing[5] != ctx["user"]
+                        or existing[1] != system
+                        or existing[2] != physical
+                        or existing[3] != phys_diff
+                        or (existing[4] or "") != reason
                     )
+                    if conflict:
+                        pending = (409, {"ok": False, "error": "Kunci idempotensi sudah digunakan untuk operasi lain"})
+                    elif existing:
+                        pending = (409, {"ok": False, "error": "Penutupan duplikat untuk kunci idempotensi ini"})
+                    else:
+                        cur = d.execute(
+                            "UPDATE duty SET closed=CURRENT_TIMESTAMP, sys_close=?, phys_close=?, "
+                            "expenses=?, deposit=? WHERE id=? AND user=? AND closed IS NULL",
+                            (system, physical, expenses, deposit, shift, ctx["user"]),
+                        )
+                        if cur.rowcount != 1:
+                            pending = (409, {"ok": False, "error": "Shift bukan milik kasir atau sudah ditutup"})
+                        elif phys_diff != 0:
+                            d.execute(
+                                "INSERT INTO stock_discrepancy"
+                                "(duty_id,sys_stock_at_audit,phys_stock_at_audit,diff,reason,reporter,reported_at,check_status,idempotency_key) "
+                                "VALUES(?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now'),'pending',?)",
+                                (shift, system, physical, phys_diff, reason, ctx["user"], idem),
+                            )
+                            pending = (200, {"ok": True, "expected": expected, "cash_diff": cash_diff, "phys_diff": phys_diff})
+                        else:
+                            pending = (200, {"ok": True, "expected": expected, "cash_diff": cash_diff, "phys_diff": phys_diff})
     except sqlite3.IntegrityError as exc:
-        _json_response(handler, 409, {"ok": False, "error": str(exc)})
+        _json_response(handler, 409, {"ok": False, "error": "Konflik data penutupan"})
         return
     except sqlite3.Error:
         _json_response(handler, 503, {"ok": False, "error": "Gagal menutup shift"})
         return
-    _json_response(
-        handler, 200,
-        {"ok": True, "expected": expected, "cash_diff": cash_diff, "phys_diff": phys_diff},
-    )
+    if pending is not None:
+        _json_response(handler, pending[0], pending[1])
 
 
-# ---------------------------------------------------------------------------
+
 # F3-C: Katalog (owner add/update, both list), komposisi paket, inventori
 # (stock-movement), daftar selisih stok (owner).
 # ---------------------------------------------------------------------------
@@ -807,8 +875,10 @@ def _handle_close(handler: BaseHTTPRequestHandler) -> None:
 def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
     """POST /api/catalog — manajemen katalog (EP-009).
 
-    action=list: kasir lihat aktif & harga>0; owner lihat semua harga>0.
-    action=add/update: HANYA owner (divalidasi di server, bukan hanya RBAC).
+    action=list: kasir lihat aktif & harga>0; owner lihat semua harga>0
+    ditambah stok internal id 5 untuk pemilihan komponen (AUD-05).
+    action=add/update: HANYA owner. Stok internal id 5 dilindungi dari
+    mutasi katalog penjual. Sukses hanya dikirim setelah commit (AUD-06).
     """
     parsed, err = _auth_ctx(handler)
     if err:
@@ -820,87 +890,94 @@ def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
         _json_response(handler, 400, {"ok": False, "error": str(exc)})
         return
     action = body.get("action")
+    pending = None
     try:
         with closing(connect_validated(db_path)) as d, d:
             if action == "list":
                 if ctx["role"] == ROLE_OWNER:
                     rows = d.execute(
                         "select id,name,price,type,unit,branch_id,is_active,photo_ref "
-                        "from catalog where price>0 order by id"
+                        "from catalog where price>0 or id=? order by id",
+                        (SHARED_STOCK_ID,),
                     ).fetchall()
                 else:
                     rows = d.execute(
                         "select id,name,price,type,unit,branch_id,is_active,photo_ref "
                         "from catalog where is_active=1 and price>0 order by id"
                     ).fetchall()
-                _json_response(handler, 200, {"ok": True, "catalog": [dict(r) for r in rows]})
-                return
-            if action == "add":
+                pending = (200, {"ok": True, "catalog": [dict(r) for r in rows]})
+            elif action == "add":
                 if ctx["role"] != ROLE_OWNER:
-                    _json_response(handler, 403, {"ok": False, "error": "Akses ditolak; hanya owner"})
-                    return
-                name = body.get("name")
-                price = body.get("price")
-                cat_type = body.get("type", "paket")
-                unit = body.get("unit", "pcs")
-                branch = body.get("branch_id", "PLAJU")
-                if not isinstance(name, str) or not name.strip():
-                    _json_response(handler, 400, {"ok": False, "error": "Nama produk wajib diisi"})
-                    return
-                if type(price) is not int or isinstance(price, bool) or price <= 0:
-                    _json_response(handler, 400, {"ok": False, "error": "Harga harus bilangan bulat > 0"})
-                    return
-                if cat_type not in ("eceran", "paket"):
-                    _json_response(handler, 400, {"ok": False, "error": "Tipe produk tidak dikenal"})
-                    return
-                if not isinstance(unit, str) or not unit.strip():
-                    _json_response(handler, 400, {"ok": False, "error": "Unit wajib diisi"})
-                    return
-                cur = d.execute(
-                    "INSERT INTO catalog(name,price,type,unit,branch_id,is_active) VALUES(?,?,?,?,?,1)",
-                    (name.strip(), price, cat_type, unit.strip(), branch),
-                )
-                _json_response(handler, 200, {"ok": True, "id": cur.lastrowid})
-                return
-            if action == "update":
+                    pending = (403, {"ok": False, "error": "Akses ditolak; hanya owner"})
+                else:
+                    name = body.get("name")
+                    price = body.get("price")
+                    cat_type = body.get("type", "paket")
+                    unit = body.get("unit", "pcs")
+                    branch = body.get("branch_id", APPROVED_BRANCH)
+                    if branch != APPROVED_BRANCH:
+                        pending = (400, {"ok": False, "error": "branch_id harus PLAJU"})
+                    elif not isinstance(name, str) or not name.strip():
+                        pending = (400, {"ok": False, "error": "Nama produk wajib diisi"})
+                    elif name.strip() == "Stok Gabungan Dimsum":
+                        pending = (400, {"ok": False, "error": "Nama stok internal tidak dapat digunakan"})
+                    elif not _is_safe_int(price, 1):
+                        pending = (400, {"ok": False, "error": "Harga harus bilangan bulat > 0"})
+                    elif cat_type not in ("eceran", "paket"):
+                        pending = (400, {"ok": False, "error": "Tipe produk tidak dikenal"})
+                    elif not isinstance(unit, str) or not unit.strip():
+                        pending = (400, {"ok": False, "error": "Unit wajib diisi"})
+                    else:
+                        cur = d.execute(
+                            "INSERT INTO catalog(name,price,type,unit,branch_id,is_active) VALUES(?,?,?,?,?,1)",
+                            (name.strip(), price, cat_type, unit.strip(), branch),
+                        )
+                        pending = (200, {"ok": True, "id": cur.lastrowid})
+            elif action == "update":
                 if ctx["role"] != ROLE_OWNER:
-                    _json_response(handler, 403, {"ok": False, "error": "Akses ditolak; hanya owner"})
-                    return
-                cid = body.get("id")
-                name = body.get("name")
-                price = body.get("price")
-                is_active = body.get("is_active")
-                if type(cid) is not int or isinstance(cid, bool):
-                    _json_response(handler, 400, {"ok": False, "error": "id harus bilangan bulat"})
-                    return
-                if not isinstance(name, str) or not name.strip():
-                    _json_response(handler, 400, {"ok": False, "error": "Nama produk wajib diisi"})
-                    return
-                if type(price) is not int or isinstance(price, bool) or price <= 0:
-                    _json_response(handler, 400, {"ok": False, "error": "Harga harus bilangan bulat > 0"})
-                    return
-                if type(is_active) is not int or isinstance(is_active, bool) or is_active not in (0, 1):
-                    _json_response(handler, 400, {"ok": False, "error": "is_active harus 0 atau 1"})
-                    return
-                cur = d.execute(
-                    "UPDATE catalog SET name=?, price=?, is_active=? WHERE id=?",
-                    (name.strip(), price, is_active, cid),
-                )
-                if cur.rowcount != 1:
-                    _json_response(handler, 404, {"ok": False, "error": "Produk tidak ditemukan"})
-                    return
-                _json_response(handler, 200, {"ok": True})
-                return
-            _json_response(handler, 400, {"ok": False, "error": "action tidak dikenal"})
-            return
+                    pending = (403, {"ok": False, "error": "Akses ditolak; hanya owner"})
+                else:
+                    cid = body.get("id")
+                    name = body.get("name")
+                    price = body.get("price")
+                    is_active = body.get("is_active")
+                    if not _is_safe_int(cid, 0):
+                        pending = (400, {"ok": False, "error": "id harus bilangan bulat"})
+                    elif cid == SHARED_STOCK_ID:
+                        pending = (400, {"ok": False, "error": "Stok internal gabungan tidak dapat diubah sebagai produk"})
+                    elif not isinstance(name, str) or not name.strip():
+                        pending = (400, {"ok": False, "error": "Nama produk wajib diisi"})
+                    elif not _is_safe_int(price, 1):
+                        pending = (400, {"ok": False, "error": "Harga harus bilangan bulat > 0"})
+                    elif type(is_active) is not int or isinstance(is_active, bool) or is_active not in (0, 1):
+                        pending = (400, {"ok": False, "error": "is_active harus 0 atau 1"})
+                    else:
+                        cur = d.execute(
+                            "UPDATE catalog SET name=?, price=?, is_active=? WHERE id=?",
+                            (name.strip(), price, is_active, cid),
+                        )
+                        if cur.rowcount != 1:
+                            pending = (404, {"ok": False, "error": "Produk tidak ditemukan"})
+                        else:
+                            pending = (200, {"ok": True})
+            else:
+                pending = (400, {"ok": False, "error": "action tidak dikenal"})
     except sqlite3.Error:
         _json_response(handler, 503, {"ok": False, "error": "Katalog tidak tersedia"})
+        return
+    if pending is not None:
+        _json_response(handler, pending[0], pending[1])
+
+
 
 
 def _handle_package_composition(handler: BaseHTTPRequestHandler) -> None:
     """POST /api/package-composition — komposisi paket (EP-010).
 
-    action=add: HANYA owner. action=list: semua (baca).
+    Model bisnis yang disetujui: setiap paket mengonsumsi stok internal
+    gabungan (catalog id 5) sebanyak 8 unit. Komposisi paket->paket,
+    referensi diri, komponen tak dikenal, dan kuantitas selain 8 ditolak
+    (AUD-05). ID 0 diterima bila produknya ada. Sukses setelah commit.
     """
     parsed, err = _auth_ctx(handler)
     if err:
@@ -912,6 +989,7 @@ def _handle_package_composition(handler: BaseHTTPRequestHandler) -> None:
         _json_response(handler, 400, {"ok": False, "error": str(exc)})
         return
     action = body.get("action")
+    pending = None
     try:
         with closing(connect_validated(db_path)) as d, d:
             if action == "list":
@@ -920,38 +998,49 @@ def _handle_package_composition(handler: BaseHTTPRequestHandler) -> None:
                     "from package_composition pc join catalog c on c.id=pc.component_id "
                     "order by pc.package_id, pc.component_id"
                 ).fetchall()
-                _json_response(handler, 200, {"ok": True, "package_composition": [dict(r) for r in rows]})
-                return
-            if action == "add":
+                pending = (200, {"ok": True, "package_composition": [dict(r) for r in rows]})
+            elif action == "add":
                 if ctx["role"] != ROLE_OWNER:
-                    _json_response(handler, 403, {"ok": False, "error": "Akses ditolak; hanya owner"})
-                    return
-                pkg = body.get("package_id")
-                comp = body.get("component_id")
-                qty = body.get("quantity", 1)
-                if type(pkg) is not int or isinstance(pkg, bool) or pkg <= 0:
-                    _json_response(handler, 400, {"ok": False, "error": "package_id harus bilangan bulat > 0"})
-                    return
-                if type(comp) is not int or isinstance(comp, bool) or comp <= 0:
-                    _json_response(handler, 400, {"ok": False, "error": "component_id harus bilangan bulat > 0"})
-                    return
-                if type(qty) is not int or isinstance(qty, bool) or qty <= 0:
-                    _json_response(handler, 400, {"ok": False, "error": "quantity harus bilangan bulat > 0"})
-                    return
-                try:
-                    d.execute(
-                        "INSERT INTO package_composition(package_id, component_id, quantity) VALUES(?,?,?)",
-                        (pkg, comp, qty),
-                    )
-                except sqlite3.IntegrityError:
-                    _json_response(handler, 409, {"ok": False, "error": "Komposisi sudah ada"})
-                    return
-                _json_response(handler, 200, {"ok": True})
-                return
-            _json_response(handler, 400, {"ok": False, "error": "action tidak dikenal"})
-            return
+                    pending = (403, {"ok": False, "error": "Akses ditolak; hanya owner"})
+                else:
+                    pkg = body.get("package_id")
+                    comp = body.get("component_id")
+                    qty = body.get("quantity", 1)
+                    if not _is_safe_int(pkg, 0) or not _is_safe_int(comp, 0) or not _is_safe_int(qty, 0):
+                        pending = (400, {"ok": False, "error": "package_id, component_id, quantity harus bilangan bulat"})
+                    elif pkg == comp:
+                        pending = (400, {"ok": False, "error": "Paket tidak dapat menjadi komponen dirinya sendiri"})
+                    elif comp != SHARED_STOCK_ID:
+                        pending = (400, {"ok": False, "error": "Komponen paket hanya stok internal gabungan"})
+                    elif qty != SHARED_STOCK_QTY:
+                        pending = (400, {"ok": False, "error": "Jumlah komponen stok gabungan harus 8"})
+                    else:
+                        pkg_row = d.execute("select type,branch_id,is_active from catalog where id=?", (pkg,)).fetchone()
+                        comp_row = d.execute("select type,branch_id,is_active from catalog where id=?", (comp,)).fetchone()
+                        if not pkg_row or not comp_row:
+                            pending = (400, {"ok": False, "error": "Paket atau komponen tidak ditemukan"})
+                        elif pkg_row[0] != "paket" or pkg_row[1] != APPROVED_BRANCH or pkg_row[2] != 1:
+                            pending = (400, {"ok": False, "error": "Paket harus produk paket PLAJU yang aktif"})
+                        elif comp_row[1] != APPROVED_BRANCH:
+                            pending = (400, {"ok": False, "error": "Komponen harus cabang PLAJU"})
+                        else:
+                            try:
+                                d.execute(
+                                    "INSERT INTO package_composition(package_id, component_id, quantity) VALUES(?,?,?)",
+                                    (pkg, comp, qty),
+                                )
+                                pending = (200, {"ok": True})
+                            except sqlite3.IntegrityError:
+                                pending = (409, {"ok": False, "error": "Komposisi sudah ada"})
+            else:
+                pending = (400, {"ok": False, "error": "action tidak dikenal"})
     except sqlite3.Error:
         _json_response(handler, 503, {"ok": False, "error": "Komposisi tidak tersedia"})
+        return
+    if pending is not None:
+        _json_response(handler, pending[0], pending[1])
+
+
 
 
 def _handle_stock_movement(handler: BaseHTTPRequestHandler) -> None:
@@ -1026,7 +1115,20 @@ def _handle_stock_discrepancy(handler: BaseHTTPRequestHandler) -> None:
                     "reporter, reported_at, check_status, idempotency_key from stock_discrepancy "
                     "order by id desc limit 100"
                 ).fetchall()
-            _json_response(handler, 200, {"ok": True, "discrepancies": [dict(r) for r in rows]})
+            pending_count = d.execute(
+                "select count(*) from stock_discrepancy where check_status='pending'"
+            ).fetchone()[0]
+            total_count = d.execute("select count(*) from stock_discrepancy").fetchone()[0]
+            _json_response(
+                handler, 200,
+                {
+                    "ok": True,
+                    "discrepancies": [dict(r) for r in rows],
+                    "pending_count": int(pending_count),
+                    "total_count": int(total_count),
+                    "limit": 100,
+                },
+            )
     except sqlite3.Error:
         _json_response(handler, 503, {"ok": False, "error": "Data selisih tidak tersedia"})
 

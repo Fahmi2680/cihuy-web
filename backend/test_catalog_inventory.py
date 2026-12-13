@@ -117,7 +117,10 @@ class CatalogInventoryTests(unittest.TestCase):
             self.assertTrue(kasir_ids, "kasir harus melihat katalog aktif")
             self.assertNotIn(hidden, kasir_ids, "item nonaktif tidak boleh terlihat kasir")
             self.assertIn(hidden, owner_ids, "owner harus melihat seluruh harga>0")
-            self.assertTrue(all(r["price"] > 0 for r in body2["catalog"]))
+            # Owner list intentionally includes internal shared stock id 5 (price 0)
+            # for composition selection; all saleable rows still require price>0.
+            self.assertTrue(all(r["price"] > 0 or r["id"] == 5 for r in body2["catalog"]))
+            self.assertIn(5, owner_ids)
 
     def test_catalog_add_owner_only_and_validation(self):
         with site(self.db) as httpd:
@@ -161,26 +164,29 @@ class CatalogInventoryTests(unittest.TestCase):
             self.assertEqual(status, 404)
 
     def test_package_composition_add_owner_only_and_duplicate(self):
+        # Revised per AUD-05: package->package composition is unsupported; only
+        # the internal shared-stock component (id 5, qty 8) is valid. The old
+        # assertion expecting pkg1->comp2 to succeed contradicted BR-STOCK-001.
         with site(self.db) as httpd:
             self._httpd = httpd
             kasir = self.login(httpd, "kasir")
             owner = self.login(httpd, "owner")
             # kasir cannot add composition -> 403
-            status, body, _ = self.call(kasir, "package-composition", {"action": "add", "package_id": 1, "component_id": 2, "quantity": 8})
+            status, body, _ = self.call(kasir, "package-composition", {"action": "add", "package_id": 1, "component_id": 5, "quantity": 8})
             self.assertEqual(status, 403, body)
-            # owner adds
+            # owner: nested package component rejected
             status, body, _ = self.call(owner, "package-composition", {"action": "add", "package_id": 1, "component_id": 2, "quantity": 8})
-            self.assertEqual(status, 200, body)
-            # duplicate -> 409
-            status2, body2, _ = self.call(owner, "package-composition", {"action": "add", "package_id": 1, "component_id": 2, "quantity": 8})
+            self.assertEqual(status, 400, body)
+            # seed duplicate (1 -> 5 x8) -> 409
+            status2, body2, _ = self.call(owner, "package-composition", {"action": "add", "package_id": 1, "component_id": 5, "quantity": 8})
             self.assertEqual(status2, 409, body2)
             # invalid qty -> 400
-            status3, _b, _ = self.call(owner, "package-composition", {"action": "add", "package_id": 1, "component_id": 3, "quantity": 0})
+            status3, _b, _ = self.call(owner, "package-composition", {"action": "add", "package_id": 1, "component_id": 5, "quantity": 0})
             self.assertEqual(status3, 400)
-            # list includes it (all roles read)
+            # list includes seed composition (all roles read)
             s, body3, _ = self.call(kasir, "package-composition", {"action": "list"})
             self.assertEqual(s, 200)
-            self.assertTrue(any(r["package_id"] == 1 and r["component_id"] == 2 for r in body3["package_composition"]))
+            self.assertTrue(any(r["package_id"] == 1 and r["component_id"] == 5 and r["quantity"] == 8 for r in body3["package_composition"]))
 
     def test_stock_movement_list_authenticated(self):
         with site(self.db) as httpd:
@@ -207,3 +213,65 @@ class CatalogInventoryTests(unittest.TestCase):
             status2, body2, _ = self.call(owner, "stock-discrepancy", {"action": "list"})
             self.assertEqual(status2, 200, body2)
             self.assertIsInstance(body2["discrepancies"], list)
+
+    def test_catalog_protects_shared_stock_and_branch(self):
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            owner = self.login(httpd, "owner")
+            kasir = self.login(httpd, "kasir")
+            s, body, _ = self.call(owner, "catalog", {"action": "list"})
+            owner_ids = {r["id"] for r in body["catalog"]}
+            self.assertIn(5, owner_ids, "owner list must include shared stock id 5 for composition selection")
+            s2, body2, _ = self.call(kasir, "catalog", {"action": "list"})
+            self.assertNotIn(5, {r["id"] for r in body2["catalog"]})
+            # update shared stock -> rejected
+            st, bd, _ = self.call(owner, "catalog", {"action": "update", "id": 5, "name": "Stok Gabungan Dimsum", "price": 1000, "is_active": 1})
+            self.assertEqual(st, 400, bd)
+            # add with non-PLAJU branch -> 400
+            st2, bd2, _ = self.call(owner, "catalog", {"action": "add", "name": "Produk Cabang Lain", "price": 1000, "type": "eceran", "unit": "pcs", "branch_id": "LAIN"})
+            self.assertEqual(st2, 400, bd2)
+            # oversized price -> clean 400
+            st3, bd3, _ = self.call(owner, "catalog", {"action": "add", "name": "Produk Besar", "price": 2**53, "type": "eceran", "unit": "pcs"})
+            self.assertEqual(st3, 400, bd3)
+
+    def test_package_composition_shared_stock_rules(self):
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            owner = self.login(httpd, "owner")
+            kasir = self.login(httpd, "kasir")
+            # package->package nested composition rejected (domain: only shared stock id 5)
+            st, bd, _ = self.call(owner, "package-composition", {"action": "add", "package_id": 1, "component_id": 2, "quantity": 8})
+            self.assertEqual(st, 400, bd)
+            # self-reference rejected
+            st2, bd2, _ = self.call(owner, "package-composition", {"action": "add", "package_id": 1, "component_id": 1, "quantity": 8})
+            self.assertEqual(st2, 400, bd2)
+            # nonexistent package rejected (id 0 accepted as existing -> duplicate seed 409, not 400)
+            st3, bd3, _ = self.call(owner, "package-composition", {"action": "add", "package_id": 0, "component_id": 5, "quantity": 8})
+            self.assertEqual(st3, 409, bd3)
+            st4, bd4, _ = self.call(owner, "package-composition", {"action": "add", "package_id": 999999, "component_id": 5, "quantity": 8})
+            self.assertEqual(st4, 400, bd4)
+            # wrong quantity for shared stock -> 400 (baseline is 8)
+            st5, bd5, _ = self.call(owner, "catalog", {"action": "add", "name": "Paket Uji Baru", "price": 30000, "type": "paket", "unit": "pcs"})
+            self.assertEqual(st5, 200, bd5)
+            new_pkg = bd5["id"]
+            st6, bd6, _ = self.call(owner, "package-composition", {"action": "add", "package_id": new_pkg, "component_id": 5, "quantity": 7})
+            self.assertEqual(st6, 400, bd6)
+            st7, bd7, _ = self.call(owner, "package-composition", {"action": "add", "package_id": new_pkg, "component_id": 5, "quantity": 8})
+            self.assertEqual(st7, 200, bd7)
+            st8, bd8, _ = self.call(owner, "package-composition", {"action": "add", "package_id": new_pkg, "component_id": 5, "quantity": 8})
+            self.assertEqual(st8, 409, bd8)
+            # kasir still forbidden
+            st9, bd9, _ = self.call(kasir, "package-composition", {"action": "add", "package_id": new_pkg, "component_id": 5, "quantity": 8})
+            self.assertEqual(st9, 403, bd9)
+
+    def test_catalog_mutation_failure_rolls_back_without_success(self):
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            owner = self.login(httpd, "owner")
+            with closing(connect_validated(self.db)) as d, d:
+                d.execute("CREATE TRIGGER fail_catalog_add BEFORE INSERT ON catalog WHEN NEW.name='Gagal Uji' BEGIN SELECT RAISE(ABORT,'injected failure'); END")
+            st, bd, _ = self.call(owner, "catalog", {"action": "add", "name": "Gagal Uji", "price": 1000, "type": "eceran", "unit": "pcs"})
+            self.assertNotEqual(st, 200, bd)
+            with closing(connect_validated(self.db)) as d:
+                n = d.execute("select count(*) from catalog where name='Gagal Uji'").fetchone()[0]
+                self.assertEqual(n, 0)
