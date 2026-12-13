@@ -190,10 +190,11 @@ Keadaan yang tidak didukung/tidak diimplementasikan (jujur):
 
 - **Branch**: `feature/f3`
 - **Remote**: `https://github.com/Fahmi2680/cihuy-web.git` (private, verified)
-- **Commit SHA**: *(akan diisi setelah `git commit`)*
-- **Push status**: *(akan diisi setelah `git push origin feature/f3`)*
-- **Working tree**: bersih (hanya file ter-tracked; `.gitignore` mengabaikan env/DB/log/build/evidence.rar/cihuy-web duplicate)
+- **Commit SHA**: `ca82325029f728d2172e1823fe13607712811182` (`feat: establish F3 web POS checkpoint with shift, inventory and catalog`)
+- **Push status**: lokal sudah ter-commit; push ke `origin feature/f3` **belum dikonfirmasi**. `git push` diulang berulang dan menggantung pada autentikasi/network (prompt credential maupun `ls-remote`), sementara `curl` ke GitHub 200. Tidak ada force push, recovery destruktif, atau perubahan remote visibility. Parent perlu menyelesaikan push setelah koneksi/autentikasi stabil dan membaca `git ls-remote origin feature/f3`.
+- **Working tree**: bersih (hanya file ter-track; `.gitignore` mengabaikan env/DB/log/build/evidence.rar/cihuy-web duplicate)
 - **Status checkpoint**: F3 IMPLEMENTATION COMPLETE — PENDING INDEPENDENT REVIEW AND MANUAL UAT.
+- **Kredensial**: literal `..._pass_test_fixture_2026` hanya pada fixture/dev/test dan README dokumentasi; tidak ada kredensial produksi. `frontend/.env`, database lokal, log, arsip, dan artefak build/dependensi diabaikan oleh `.gitignore`.
 - **UAT manual steps**:
   1. Jalankan backend dev: `CIHUY_DB_PATH=.local/dev/cihuy-web.sqlite CIHUY_BACKEND_PORT=8780 CIHUY_DEV_MODE=true python -m backend.server --port 8780 --db .local/dev/cihuy-web.sqlite`
   2. Jalankan frontend dev: `cd frontend && CIHUY_BACKEND_TARGET=http://127.0.0.1:8780 npm run dev`
