@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
+import { useNavigate, useOutletContext } from 'react-router-dom'
 import Button from '@/components/ui/Button'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { SummaryCard } from '@/components/ui/SummaryCard'
@@ -33,6 +33,7 @@ interface CashierDashboardProps {
 export function CashierDashboard({ operatorName, greetingName, role }: CashierDashboardProps) {
   const context = useOutletContext<{ toggleDrawer: () => void }>()
   const toggleDrawer = context?.toggleDrawer ?? (() => {})
+  const navigate = useNavigate()
   const greeting = `Selamat datang, ${greetingName?.trim() ? greetingName : operatorName}!`
   const [status, setStatus] = useState<'loading' | 'error' | ShiftStatus>('loading')
   const [error, setError] = useState<string | null>(null)
@@ -137,11 +138,11 @@ export function CashierDashboard({ operatorName, greetingName, role }: CashierDa
                 <span className="material-symbols-outlined text-[22px]" aria-hidden="true">point_of_sale</span>
                 <span>Catat Penjualan</span>
               </Button>
-              <Button type="button" variant="secondary" disabled>
+              <Button type="button" variant="secondary" onClick={() => navigate('/inventory/delivery')}>
                 <span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">inventory_2</span>
                 <span>Terima Kiriman Stok</span>
               </Button>
-              <Button type="button" variant="outline" disabled>
+              <Button type="button" variant="outline" onClick={() => navigate('/inventory/close')}>
                 <span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">lock_clock</span>
                 <span>Tutup Shift</span>
               </Button>
@@ -185,7 +186,7 @@ export function CashierDashboard({ operatorName, greetingName, role }: CashierDa
               </div>
             </div>
             <SummaryCard label="Stok Sistem Tersedia" value={systemStock === null ? 'Tidak tersedia' : `${systemStock} buah`} icon="inventory_2" subtext="Cabang Plaju • Siap jual" />
-            <Button type="button" variant="primary" disabled onClick={() => {}}>
+            <Button type="button" variant="primary" onClick={() => navigate('/inventory/open')}>
               <span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">play_arrow</span>
               <span>Buka Shift</span>
             </Button>

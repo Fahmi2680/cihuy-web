@@ -27,7 +27,7 @@ describe('OwnerDashboard server-derived states', () => {
     mockedGetState.mockResolvedValue({ ok: true, supports_delivery: true, busy: false, branch: 'Cabang Plaju', stock: 85, role: 'owner', active: null, history: [] })
     renderDashboard()
     await waitFor(() => expect(screen.getByText('Status Shift: Belum Ada Shift Aktif')).toBeInTheDocument())
-    expect(screen.getByRole('button', { name: /Buka Shift/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Buka Shift/ })).not.toBeDisabled()
     expect(screen.getByText('85 buah')).toBeInTheDocument()
   })
 

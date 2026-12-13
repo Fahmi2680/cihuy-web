@@ -38,7 +38,7 @@ describe('CashierDashboard server-derived states', () => {
     mockedGetState.mockResolvedValue({ ok: true, supports_delivery: true, busy: false, branch: 'Cabang Plaju', stock: 85, role: 'kasir', active: null, history: [] })
     renderDashboard()
     await waitFor(() => expect(screen.getByText('Belum Ada Shift Aktif')).toBeInTheDocument())
-    expect(screen.getByRole('button', { name: /Buka Shift/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Buka Shift/ })).not.toBeDisabled()
     expect(screen.getByText('85 buah')).toBeInTheDocument()
     expect(screen.getByText('Belum ada transaksi pada shift ini')).toBeInTheDocument()
     expect(screen.queryByText('Rp640.000')).not.toBeInTheDocument()

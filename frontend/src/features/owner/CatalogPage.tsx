@@ -1,5 +1,6 @@
 // F3-C: Manajemen katalog & komposisi paket (SCR-O-04/05/06/07) — Owner.
 import { useCallback, useEffect, useState } from 'react'
+import { useOutletContext } from 'react-router-dom'
 import {
   listCatalog,
   addCatalog,
@@ -10,9 +11,13 @@ import {
   type PackageCompositionItem,
 } from '@/features/f3/api'
 import { Button, FormField, IntegerInput, CurrencyInput, TextInput, Alert, LoadingSkeleton, StatusBadge, EmptyState } from '@/components/ui'
+import { Header } from '@/components/layout/Header'
+import { isApiError } from '@/api/client'
 import { formatCurrency } from '@/types/index'
 
 export function CatalogPage() {
+  const context = useOutletContext<{ toggleDrawer: () => void }>()
+  const toggleDrawer = context?.toggleDrawer ?? (() => {})
   const [products, setProducts] = useState<CatalogItem[]>([])
   const [compositions, setCompositions] = useState<PackageCompositionItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -35,7 +40,8 @@ export function CatalogPage() {
   // composition add form
   const [pkgId, setPkgId] = useState<number | null>(null)
   const [compId, setCompId] = useState<number | null>(null)
-  const [compQty, setCompQty] = useState<number | null>(1)
+  const [compQty, setCompQty] = useState<number | null>(8)
+  const [uncertain, setUncertain] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -70,6 +76,7 @@ export function CatalogPage() {
       setPrice(0)
       await load()
     } catch (e) {
+      if (isApiError(e) && e.type === 'BACKEND_UNAVAILABLE') setUncertain(true)
       setError(e instanceof Error ? e.message : 'Gagal menambah produk.')
     } finally {
       setSubmitting(false)
@@ -99,6 +106,7 @@ export function CatalogPage() {
       setEditingId(null)
       await load()
     } catch (e) {
+      if (isApiError(e) && e.type === 'BACKEND_UNAVAILABLE') setUncertain(true)
       setError(e instanceof Error ? e.message : 'Gagal memperbarui produk.')
     } finally {
       setSubmitting(false)
@@ -111,6 +119,10 @@ export function CatalogPage() {
       setError('Pilih paket, komponen, dan jumlah.')
       return
     }
+    if (compId !== 5 || compQty !== 8) {
+      setError('Komponen paket hanya stok internal gabungan dengan jumlah 8 pcs per paket.')
+      return
+    }
     setSubmitting(true)
     setError(null)
     setNotice(null)
@@ -120,6 +132,7 @@ export function CatalogPage() {
       setNotice('Komposisi paket ditambahkan.')
       await load()
     } catch (e) {
+      if (isApiError(e) && e.type === 'BACKEND_UNAVAILABLE') setUncertain(true)
       setError(e instanceof Error ? e.message : 'Gagal menambahkan komposisi.')
     } finally {
       setSubmitting(false)
@@ -129,16 +142,16 @@ export function CatalogPage() {
   if (loading) return <LoadingSkeleton rows={8} />
 
   const packages = products.filter((p) => p.type === 'paket')
+  const components = products.filter((p) => p.id === 5)
 
   return (
-    <div className="p-gutter-lg flex flex-col gap-gutter-lg max-w-4xl">
-      <div className="flex items-center gap-gutter-sm">
-        <h1 className="font-headline text-headline-lg">Manajemen Katalog</h1>
-        <StatusBadge variant="info">SCR-O-04/05/06/07</StatusBadge>
-      </div>
+    <div>
+      <Header title="Manajemen Katalog" onMenuToggle={toggleDrawer} />
+      <main className="p-gutter-lg flex flex-col gap-gutter-lg max-w-4xl">
 
       {error && <Alert title="Tidak dapat memproses" variant="error" message={error} dismissible onDismiss={() => setError(null)} />}
       {notice && <Alert title="Selesai" variant="success" message={notice} dismissible onDismiss={() => setNotice(null)} />}
+      {uncertain && <Alert title="Hasil belum pasti" variant="warning" message="Periksa daftar katalog/komposisi sebelum mengirim ulang; data isian dipertahankan." />}
 
       <section className="flex flex-col gap-gutter-md rounded border border-border-outline-variant p-gutter-md">
         <h2 className="font-title text-title-lg">Tambah Produk</h2>
@@ -186,7 +199,11 @@ export function CatalogPage() {
                     <td className="py-gutter-sm">{p.type === 'paket' ? 'Paket' : 'Eceran'}</td>
                     <td className="py-gutter-sm"><StatusBadge variant={p.is_active ? 'success' : 'neutral'}>{p.is_active ? 'Aktif' : 'Nonaktif'}</StatusBadge></td>
                     <td className="py-gutter-sm">
-                      <Button variant="outline" size="sm" onClick={() => startEdit(p)}>Edit</Button>
+                      {p.id === 5 ? (
+                        <StatusBadge variant="neutral">Internal</StatusBadge>
+                      ) : (
+                        <Button variant="outline" size="sm" onClick={() => startEdit(p)}>Edit</Button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -232,7 +249,7 @@ export function CatalogPage() {
           <FormField label="Komponen" required>
             <select value={compId ?? ''} onChange={(e) => setCompId(Number(e.target.value))} className="input-field min-h-[44px]" aria-label="Komponen">
               <option value="">Pilih komponen</option>
-              {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              {components.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </FormField>
           <FormField label="Jumlah (pcs)" required>
@@ -252,6 +269,7 @@ export function CatalogPage() {
           </ul>
         )}
       </section>
+    </main>
     </div>
   )
 }

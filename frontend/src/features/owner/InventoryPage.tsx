@@ -1,5 +1,6 @@
 // F3-C: Inventori & mutasi stok + selisih (SCR-O-08) — Owner.
 import { useCallback, useEffect, useState } from 'react'
+import { useOutletContext } from 'react-router-dom'
 import {
   listStockMovements,
   listStockDiscrepancies,
@@ -8,6 +9,7 @@ import {
 } from '@/features/f3/api'
 import { getState, type StateResponse } from '@/api/client'
 import { Button, Alert, LoadingSkeleton, StatusBadge, EmptyState, SummaryCard } from '@/components/ui'
+import { Header } from '@/components/layout/Header'
 
 const STATUS_LABEL: Record<string, string> = {
   pending: 'Menunggu',
@@ -16,10 +18,14 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 export function InventoryPage() {
+  const context = useOutletContext<{ toggleDrawer: () => void }>()
+  const toggleDrawer = context?.toggleDrawer ?? (() => {})
   const [state, setState] = useState<StateResponse | null>(null)
   const [movements, setMovements] = useState<StockMovementItem[]>([])
   const [discrepancies, setDiscrepancies] = useState<StockDiscrepancyItem[]>([])
   const [filter, setFilter] = useState<string>('')
+  const [pendingTotal, setPendingTotal] = useState<number | null>(null)
+  const [discLimit, setDiscLimit] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -34,6 +40,8 @@ export function InventoryPage() {
       setState(dash)
       setMovements(mov?.stock_movement ?? [])
       setDiscrepancies(disc?.discrepancies ?? [])
+      setPendingTotal(typeof disc?.pending_count === 'number' ? disc.pending_count : null)
+      setDiscLimit(typeof disc?.limit === 'number' ? disc.limit : null)
       setError(null)
     } catch {
       setError('Gagal memuat inventori.')
@@ -46,21 +54,25 @@ export function InventoryPage() {
 
   if (loading) return <LoadingSkeleton rows={8} />
 
-  const pendingCount = discrepancies.filter((d) => d.check_status === 'pending').length
+
+  const formatWib = (value?: string) => {
+    if (!value) return '—'
+    const date = new Date(value.includes('T') ? value : value.replace(' ', 'T') + 'Z')
+    if (Number.isNaN(date.getTime())) return value
+    return new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(date)
+  }
 
   return (
-    <div className="p-gutter-lg flex flex-col gap-gutter-md max-w-4xl">
-      <div className="flex items-center gap-gutter-sm">
-        <h1 className="font-headline text-headline-lg">Inventori & Mutasi Stok</h1>
-        <StatusBadge variant="info">SCR-O-08</StatusBadge>
-      </div>
+    <div>
+      <Header title="Inventori & Mutasi Stok" onMenuToggle={toggleDrawer} />
+      <main className="p-gutter-lg flex flex-col gap-gutter-md max-w-4xl">
 
       {error && <Alert title="Gagal memuat" variant="error" message={error} dismissible onDismiss={() => setError(null)} />}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm">
         <SummaryCard label="Stok sistem" value={state ? `${state.stock} pcs` : '—'} icon="inventory_2" variant="info" />
         <SummaryCard label="Mutasi terbaru" value={`${movements.length}`} icon="receipt_long" />
-        <SummaryCard label="Selisih pending" value={`${pendingCount}`} icon="warning" variant={pendingCount > 0 ? 'warning' : 'default'} />
+        <SummaryCard label="Selisih pending" value={pendingTotal === null ? 'Tidak tersedia' : `${pendingTotal}`} icon="warning" variant={pendingTotal !== null && pendingTotal > 0 ? 'warning' : 'default'} />
       </div>
 
       <section className="flex flex-col gap-gutter-sm">
@@ -116,7 +128,7 @@ export function InventoryPage() {
                 <tr className="text-left font-label text-label-md text-on-surface-variant">
                   <th className="py-gutter-xs">ID</th><th className="py-gutter-xs">Shift</th>
                   <th className="py-gutter-xs">Stok Sistem</th><th className="py-gutter-xs">Stok Fisik</th>
-                  <th className="py-gutter-xs">Selisih</th><th className="py-gutter-xs">Pelapor</th>
+                  <th className="py-gutter-xs">Selisih</th><th className="py-gutter-xs">Pelapor</th><th className="py-gutter-xs">Alasan</th><th className="py-gutter-xs">Waktu (WIB)</th>
                   <th className="py-gutter-xs">Status</th>
                 </tr>
               </thead>
@@ -129,6 +141,8 @@ export function InventoryPage() {
                     <td className="py-gutter-sm tabular-nums">{d.phys_stock_at_audit}</td>
                     <td className="py-gutter-sm tabular-nums">{d.diff}</td>
                     <td className="py-gutter-sm">{d.reporter}</td>
+                    <td className="py-gutter-sm">{d.reason ?? '—'}</td>
+                    <td className="py-gutter-sm tabular-nums">{formatWib(d.reported_at)}</td>
                     <td className="py-gutter-sm">
                       <StatusBadge variant={d.check_status === 'pending' ? 'warning' : d.check_status === 'approved' ? 'success' : 'error'}>
                         {STATUS_LABEL[d.check_status] ?? d.check_status}
@@ -141,9 +155,10 @@ export function InventoryPage() {
           </div>
         )}
         <p className="font-body text-body-sm text-on-surface-variant">
-          Selisih dicatat sebagai pending. Persetujuan dan penyesuaian stok tetap di fase F5.
+          Menampilkan hingga {discLimit ?? 100} temuan terbaru. Selisih dicatat sebagai pending. Persetujuan dan penyesuaian stok tetap di fase F5.
         </p>
       </section>
+    </main>
     </div>
   )
 }

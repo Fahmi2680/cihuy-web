@@ -5,7 +5,8 @@
  */
 
 import { useState } from 'react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, NavLink } from 'react-router-dom'
+import logo from '@/assets/logo.jpg'
 import { ResponsiveDrawer } from '@/components/ui/ResponsiveDrawer'
 import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog'
 
@@ -16,27 +17,34 @@ interface AppShellProps {
   onLogout: () => void
 }
 
-const NAV_ITEMS = {
+interface NavItem {
+  href: string
+  label: string
+  icon: string
+  unavailable?: boolean
+}
+
+const NAV_ITEMS: Record<'kasir' | 'owner', NavItem[]> = {
   kasir: [
-    { href: '/dashboard', label: 'Dashboard', icon: 'dashboard', active: true },
+    { href: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
     { href: '/inventory/open', label: 'Buka Shift', icon: 'login' },
     { href: '/inventory/delivery', label: 'Terima Kiriman Stok', icon: 'inventory_2' },
     { href: '/inventory/close', label: 'Tutup Shift', icon: 'lock_clock' },
-    { href: '#catat-penjualan', label: 'Catat Penjualan', icon: 'point_of_sale', active: false },
-    { href: '#riwayat', label: 'Riwayat Transaksi', icon: 'receipt_long', active: false },
+    { href: '', label: 'Catat Penjualan', icon: 'point_of_sale', unavailable: true },
+    { href: '', label: 'Riwayat Transaksi', icon: 'receipt_long', unavailable: true },
   ],
   owner: [
-    { href: '/owner/dashboard', label: 'Dashboard', icon: 'dashboard', active: true },
+    { href: '/owner/dashboard', label: 'Dashboard', icon: 'dashboard' },
     { href: '/inventory/open', label: 'Buka Shift', icon: 'login' },
     { href: '/owner/catalog', label: 'Produk', icon: 'restaurant_menu' },
     { href: '/owner/inventory', label: 'Inventori', icon: 'inventory_2' },
-    { href: '#kasir-pos', label: 'Kasir / POS', icon: 'point_of_sale', active: false },
-    { href: '#akun-kasir', label: 'Akun Kasir', icon: 'badge', active: false },
-    { href: '#riwayat', label: 'Riwayat', icon: 'receipt_long', active: false },
-    { href: '#koreksi', label: 'Koreksi', icon: 'tune', active: false, badge: '1' },
-    { href: '#rekonsiliasi-qris', label: 'Rekonsiliasi QRIS', icon: 'qr_code_scanner', active: false },
-    { href: '#laporan', label: 'Laporan', icon: 'analytics', active: false },
-    { href: '#pengaturan', label: 'Pengaturan', icon: 'settings', active: false },
+    { href: '', label: 'Kasir / POS', icon: 'point_of_sale', unavailable: true },
+    { href: '', label: 'Akun Kasir', icon: 'badge', unavailable: true },
+    { href: '', label: 'Riwayat', icon: 'receipt_long', unavailable: true },
+    { href: '', label: 'Koreksi', icon: 'tune', unavailable: true },
+    { href: '', label: 'Rekonsiliasi QRIS', icon: 'qr_code_scanner', unavailable: true },
+    { href: '', label: 'Laporan', icon: 'analytics', unavailable: true },
+    { href: '', label: 'Pengaturan', icon: 'settings', unavailable: true },
   ],
 };
 
@@ -61,7 +69,7 @@ export function AppShell({
           <div className="flex items-center justify-between gap-gutter-sm px-gutter-xs py-gutter-xs">
             <div className="flex items-center gap-gutter-sm">
               <img
-                src="/src/assets/logo.jpg"
+                src={logo}
                 alt="Logo Dimsum Mentai Cihuy"
                 className="w-10 h-10 object-contain rounded border border-border-outline-variant bg-surface-lowest p-0.5 shrink-0"
               />
@@ -95,26 +103,30 @@ export function AppShell({
           aria-label="Navigasi"
           className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-gutter-xs p-gutter-md"
         >
-          {items.map((item) => (
-            <a
+          {items.map((item) => item.unavailable ? (
+            <span
+              key={item.label}
+              aria-disabled="true"
+              title="Belum tersedia"
+              className="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded font-label text-label-lg text-outline cursor-not-allowed"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">{item.icon}</span>
+              <span data-design-text-token="label-lg">{item.label}</span>
+              <span className="font-label text-label-md">(Segera)</span>
+            </span>
+          ) : (
+            <NavLink
               key={item.href}
-              href={item.href}
-              className={`flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded font-label text-label-lg transition-colors duration-state-change ${
-                item.active
+              to={item.href}
+              className={({ isActive }) => `flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[40px] rounded font-label text-label-lg transition-colors duration-state-change ${
+                isActive
                   ? 'bg-primary-container text-on-primary-container'
                   : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'
               }`}
             >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                {item.icon}
-              </span>
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">{item.icon}</span>
               <span data-design-text-token="label-lg">{item.label}</span>
-              {item.badge && (
-                <span className="inline-flex items-center justify-center min-w-[20px] h-[20px] px-gutter-xs rounded-full bg-warning-container text-on-warning-container font-label text-label-md tabular-nums">
-                  {item.badge}
-                </span>
-              )}
-            </a>
+            </NavLink>
           ))}
         </nav>
         <div className="p-gutter-md border-t border-border-outline-variant flex flex-col gap-gutter-sm shrink-0">
@@ -127,7 +139,7 @@ export function AppShell({
             <div className="flex flex-col min-w-0">
               <span className="font-label text-label-lg text-on-surface">{userName}</span>
               <span className="font-body text-body-sm text-on-surface-variant">
-                {role === 'owner' ? 'Owner • owner.cihuy' : 'Kasir • kasir.pagi'}
+                {role === 'owner' ? 'Owner' : 'Kasir'} • {branch}
               </span>
             </div>
           </div>
@@ -163,22 +175,31 @@ export function AppShell({
             </span>
           </button>
           <nav aria-label="Navigasi" className="flex flex-col gap-gutter-xs mt-gutter-md">
-            {items.map((item) => (
-              <a
+            {items.map((item) => item.unavailable ? (
+              <span
+                key={item.label}
+                aria-disabled="true"
+                title="Belum tersedia"
+                className="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded font-label text-label-lg text-outline cursor-not-allowed"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">{item.icon}</span>
+                <span data-design-text-token="label-lg">{item.label}</span>
+                <span className="font-label text-label-md">(Segera)</span>
+              </span>
+            ) : (
+              <NavLink
                 key={item.href}
-                href={item.href}
+                to={item.href}
                 onClick={() => setDrawerOpen(false)}
-                className={`flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded font-label text-label-lg transition-colors duration-state-change ${
-                  item.active
+                className={({ isActive }) => `flex items-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded font-label text-label-lg transition-colors duration-state-change ${
+                  isActive
                     ? 'bg-primary-container text-on-primary-container'
                     : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'
                 }`}
               >
-                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                  {item.icon}
-                </span>
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">{item.icon}</span>
                 <span data-design-text-token="label-lg">{item.label}</span>
-              </a>
+              </NavLink>
             ))}
           </nav>
           <div className="p-gutter-md border-t border-border-outline-variant flex flex-col gap-gutter-sm mt-gutter-md">

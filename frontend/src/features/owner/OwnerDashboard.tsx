@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
+import { useNavigate, useOutletContext } from 'react-router-dom'
 import Button from '@/components/ui/Button'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { SummaryCard } from '@/components/ui/SummaryCard'
@@ -40,6 +40,7 @@ const PERIOD_LABELS: Record<PeriodOption, string> = {
 export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashboardProps) {
   const context = useOutletContext<{ toggleDrawer: () => void }>()
   const toggleDrawer = context?.toggleDrawer ?? (() => {})
+  const navigate = useNavigate()
   const greeting = `Selamat datang, ${greetingName?.trim() ? greetingName : operatorName}!`
   const [status, setStatus] = useState<'loading' | 'error' | ShiftStatus>('loading')
   const [error, setError] = useState<string | null>(null)
@@ -51,6 +52,7 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
   const [transactionCount, setTransactionCount] = useState<number | null>(null)
   const [recentTransactions, setRecentTransactions] = useState<Tx[]>([])
   const [active, setActive] = useState<{ id: number; slot: string; user: string } | null>(null)
+  const [discrepancyCount, setDiscrepancyCount] = useState<number | null>(null)
   const [reportValue, setReportValue] = useState<PeriodOption>('today')
   const [reportStatus, setReportStatus] = useState<ReportStatus>('idle')
   const [reportError, setReportError] = useState<string | null>(null)
@@ -63,8 +65,10 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
       setBranch(data.branch || 'Cabang Plaju')
       setSystemStock(data.stock ?? null)
       setActive(data.active ?? null)
-      if (!data.active) { setStatus('none'); return }
-      setStatus(data.active.user === operatorName ? 'own' : 'other')
+      setDiscrepancyCount(typeof data.discrepancy_count === 'number' ? data.discrepancy_count : null)
+      if (data.shift_state) { setStatus(data.shift_state); if (data.shift_state === 'none') return }
+      else if (!data.active) { setStatus('none'); return }
+      else { setStatus(data.active.user === operatorName ? 'own' : 'other') }
       const txs: Tx[] = []
       let total = 0, cash = 0, qr = 0, count = 0
       data.history.forEach((h) => {
@@ -163,7 +167,7 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
               <p className="font-body text-body-md text-on-surface-variant">Belum ada shift yang dibuka di Cabang {branch}. Shift harus dibuka terlebih dahulu sebelum transaksi dapat dicatat.</p>
             </div>
           </div>
-          <Button type="button" variant="primary" disabled>
+          <Button type="button" variant="primary" onClick={() => navigate('/inventory/open')}>
             <span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">play_arrow</span>
             <span>Buka Shift</span>
           </Button>
@@ -201,8 +205,8 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
           </div>
           <div className="flex flex-wrap items-center gap-gutter-sm">
             <Button type="button" variant="primary" disabled><span className="material-symbols-outlined text-[22px]" aria-hidden="true">point_of_sale</span><span>Catat Penjualan</span></Button>
-            <Button type="button" variant="secondary" disabled><span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">inventory_2</span><span>Terima Kiriman Stok</span></Button>
-            <Button type="button" variant="outline" disabled><span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">lock_clock</span><span>Tutup Shift</span></Button>
+            <Button type="button" variant="secondary" onClick={() => navigate('/inventory/delivery')}><span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">inventory_2</span><span>Terima Kiriman Stok</span></Button>
+            <Button type="button" variant="outline" onClick={() => navigate('/inventory/close')}><span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">lock_clock</span><span>Tutup Shift</span></Button>
           </div>
         </section>
       )}
@@ -213,6 +217,7 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
         <SummaryCard label="Pendapatan QRIS" value={qrisRevenue === null ? 'Tidak tersedia' : formatCurrency(qrisRevenue)} icon="qr_code_2" subtext="QRIS dari transaksi" />
         <SummaryCard label="Jumlah Transaksi" value={transactionCount === null ? 'Tidak tersedia' : `${transactionCount} transaksi`} icon="receipt_long" subtext={!hasShift || !active ? 'Belum ada shift hari ini' : `Shift ${active.slot} berjalan`} />
         <SummaryCard label="Stok Tersedia" value={systemStock === null ? 'Tidak tersedia' : `${systemStock} buah`} icon="inventory_2" subtext="Cabang Plaju • Siap jual" />
+        <SummaryCard label="Selisih Pending" value={discrepancyCount === null ? 'Tidak tersedia' : `${discrepancyCount}`} icon="warning" subtext="Temuan menunggu review owner" />
       </section>
       {role === 'owner' && (
         <>

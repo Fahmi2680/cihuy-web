@@ -62,8 +62,12 @@ test.describe('F3 close with discrepancy', () => {
     // expected = 150000 float + 15000 cash - 0 = 165000; physical 133 vs stock 136 -> -3
     await page.getByTestId('close-physical').fill('133')
     await page.getByTestId('close-expenses').fill('0')
+    await page.getByRole('button', { name: 'Perbarui Pratinjau' }).click()
     await page.getByTestId('close-deposit').fill('165000')
+    await page.getByTestId('close-reason').fill('Selisih stok uji E2E')
     await page.getByRole('button', { name: 'Tutup Shift' }).click()
+    await expect(page.getByTestId('confirm-close-dialog')).toBeVisible()
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click()
     await expect(page.getByText(/Shift ditutup/)).toBeVisible()
     await expect(page.getByText(/selisih stok -3/)).toBeVisible()
     await expect(page.getByText(/dicatat sebagai pending/)).toBeVisible()

@@ -1,6 +1,6 @@
 // F3 shared API surface (re-exports) + safe active-shift lookup.
+import { fetchShiftState } from '@/features/f3/activeShift'
 import {
-  getState,
   receiveDelivery,
   listStockMovements,
   listCatalog,
@@ -50,13 +50,11 @@ export interface ActiveShiftLike {
   user: string
 }
 
-/** Ambil shift aktif; null bila tidak ada / gagal jaringan (tanpa throw ke UI). */
+export { fetchShiftState }
+export type { ShiftState, ShiftStateKind } from '@/features/f3/activeShift'
+
+/** @deprecated Gunakan fetchShiftState agar none/own/other/unavailable terbedakan (AUD-10). */
 export async function fetchActiveShiftSafe(): Promise<ActiveShiftLike | null> {
-  try {
-    const state = await getState()
-    if (!state || !state.active) return null
-    return { id: state.active.id, slot: state.active.slot, user: state.active.user }
-  } catch {
-    return null
-  }
+  const state = await fetchShiftState()
+  return state.kind === 'own' ? state.active : null
 }

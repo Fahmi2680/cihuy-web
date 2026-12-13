@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { AppShell } from '@/components/layout/AppShell'
+import { MemoryRouter } from 'react-router-dom'
 import { vi } from 'vitest'
 
 describe('AppShell — F2-UI-07 viewport-aware desktop shell', () => {
   it('shell root follows the visible viewport (100dvh), not a fixed 1024px', () => {
-    render(<AppShell role="kasir" userName="Kasir Pagi" branch="Cabang Plaju" onLogout={vi.fn()} />)
+    render(<MemoryRouter initialEntries={['/dashboard']}><AppShell role="kasir" userName="Kasir Pagi" branch="Cabang Plaju" onLogout={vi.fn()} /></MemoryRouter>)
     const aside = document.getElementById('app-sidebar')
     expect(aside).not.toBeNull()
     const root = aside!.parentElement as HTMLElement
@@ -14,7 +15,7 @@ describe('AppShell — F2-UI-07 viewport-aware desktop shell', () => {
   })
 
   it('sidebar is a vertical flex column whose height follows the viewport', () => {
-    render(<AppShell role="kasir" userName="Kasir Pagi" branch="Cabang Plaju" onLogout={vi.fn()} />)
+    render(<MemoryRouter initialEntries={['/dashboard']}><AppShell role="kasir" userName="Kasir Pagi" branch="Cabang Plaju" onLogout={vi.fn()} /></MemoryRouter>)
     const aside = document.getElementById('app-sidebar')!
     expect(aside.className).toContain('flex')
     expect(aside.className).toContain('flex-col')
@@ -23,7 +24,7 @@ describe('AppShell — F2-UI-07 viewport-aware desktop shell', () => {
   })
 
   it('navigation area scrolls independently and never shrinks below zero', () => {
-    render(<AppShell role="kasir" userName="Kasir Pagi" branch="Cabang Plaju" onLogout={vi.fn()} />)
+    render(<MemoryRouter initialEntries={['/dashboard']}><AppShell role="kasir" userName="Kasir Pagi" branch="Cabang Plaju" onLogout={vi.fn()} /></MemoryRouter>)
     const nav = screen.getByLabelText('Navigasi')
     expect(nav.className).toContain('overflow-y-auto')
     expect(nav.className).toContain('min-h-0')
@@ -31,7 +32,7 @@ describe('AppShell — F2-UI-07 viewport-aware desktop shell', () => {
   })
 
   it('Keluar footer stays outside the scrolling nav and does not shrink', () => {
-    render(<AppShell role="owner" userName="Oni" branch="Cabang Plaju" onLogout={vi.fn()} />)
+    render(<MemoryRouter initialEntries={['/owner/dashboard']}><AppShell role="owner" userName="Oni" branch="Cabang Plaju" onLogout={vi.fn()} /></MemoryRouter>)
     const keluar = screen.getByRole('button', { name: /^keluar$/i })
     expect(keluar).not.toBeNull()
     // Keluar is not inside the scrolling navigation area.
@@ -43,7 +44,7 @@ describe('AppShell — F2-UI-07 viewport-aware desktop shell', () => {
   })
 
   it('does not expose internal SCR identifier in the shell', () => {
-    render(<AppShell role="kasir" userName="Kasir Pagi" branch="Cabang Plaju" onLogout={vi.fn()} />)
+    render(<MemoryRouter initialEntries={['/dashboard']}><AppShell role="kasir" userName="Kasir Pagi" branch="Cabang Plaju" onLogout={vi.fn()} /></MemoryRouter>)
     expect(screen.queryByText(/SCR-/)).not.toBeInTheDocument()
   })
 })

@@ -180,7 +180,7 @@ export function LoginPage({ onAuthenticated, showNetworkError = false }: LoginPa
 
       <footer className="w-full max-w-md mx-auto text-center">
         <p data-design-text-token="body-sm" className="font-body text-body-sm text-outline">
-          Dimsum Mentai Cihuy — Cabang Plaju • Shift Pagi 08.00–14.00 • Shift Sore 14.00–22.00
+          Dimsum Mentai Cihuy — Cabang Plaju
         </p>
       </footer>
     </div>

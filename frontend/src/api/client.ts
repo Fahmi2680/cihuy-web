@@ -78,13 +78,26 @@ async function post(path: string, payload: unknown, options: { freshCsrf?: boole
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': t },
     body: JSON.stringify(payload),
   })
-  let response = await attempt(token)
-  if (response.status === 403 && sessionCsrfToken) {
+  // SEC-02: request() throws on non-OK, so a status check after await is
+  // unreachable. Refresh/retry exactly once ONLY for a server-confirmed
+  // pre-mutation CSRF rejection (403 FORBIDDEN, http types) — never for
+  // network failures, backend outages, origin rejections, or ambiguous
+  // mutation outcomes.
+  try {
+    return await attempt(token)
+  } catch (error) {
+    const confirmedCsrf = isApiError(error)
+      && error.status === 403
+      && error.type === 'FORBIDDEN'
+      && !options.freshCsrf
+      && Boolean(sessionCsrfToken)
+      && token === sessionCsrfToken
+    if (!confirmedCsrf) throw error
     await refreshSessionCsrfToken()
     const next = sessionCsrfToken
-    if (next && next !== token) response = await attempt(next)
+    if (!next || next === token) throw error
+    return attempt(next)
   }
-  return response
 }
 
 export async function login(username: string, password: string): Promise<LoginResponse> {
@@ -149,6 +162,8 @@ export interface StateResponse {
   role: 'owner' | 'kasir'
   active: { id: number; slot: string; user: string } | null
   busy: boolean
+  shift_state?: 'none' | 'own' | 'other'
+  discrepancy_count?: number | null
   history: Array<{
     id: number
     slot: string
@@ -208,6 +223,7 @@ export interface DeliveryResponse { ok: true; stock: number; duplicate?: boolean
 
 export interface PreviewCloseResponse {
   ok: true
+  shift?: number
   expected: number
   cash_sales: number
   qr_sales: number
@@ -223,6 +239,8 @@ export interface CloseRequest {
   deposit: number
   idempotency_key?: string
   reason?: string
+  preview_expected?: number
+  preview_stock?: number
 }
 export interface CloseResponse { ok: true; expected: number; cash_diff: number; phys_diff: number }
 
@@ -271,7 +289,7 @@ export interface StockDiscrepancyItem {
   check_status: string
   idempotency_key?: string
 }
-export interface StockDiscrepancyResponse { ok: true; discrepancies: StockDiscrepancyItem[] }
+export interface StockDiscrepancyResponse { ok: true; discrepancies: StockDiscrepancyItem[]; pending_count?: number; total_count?: number; limit?: number }
 
 export function openShift(request: OpenShiftRequest): Promise<OpenShiftResponse | null> {
   return apiPost<OpenShiftResponse>('/open', request)
