@@ -190,7 +190,7 @@ Keadaan yang tidak didukung/tidak diimplementasikan (jujur):
 
 - **Branch**: `feature/f3`
 - **Remote**: `https://github.com/Fahmi2680/cihuy-web.git` (private, verified)
-- **Commit SHA**: `61523d9` (checkpoint `ca82325029f728d2172e1823fe13607712811182` + docs status/push blocker) — `docs: record F3 checkpoint status and push blocker`
+- **Commit SHA**: `8444bb8` (checkpoint `ca82325029f728d2172e1823fe13607712811182` + docs status/push blocker/final SHA) — `docs: record final checkpoint commit sha`
 - **Push status**: lokal sudah ter-commit; push ke `origin feature/f3` **belum dikonfirmasi**. `git push` diulang berulang dan menggantung pada autentikasi/network (prompt credential maupun `ls-remote`), sementara `curl` ke GitHub 200. Tidak ada force push, recovery destruktif, atau perubahan remote visibility. Parent perlu menyelesaikan push setelah koneksi/autentikasi stabil dan membaca `git ls-remote origin feature/f3`.
 - **Working tree**: bersih (hanya file ter-track; `.gitignore` mengabaikan env/DB/log/build/evidence.rar/cihuy-web duplicate)
 - **Status checkpoint**: F3 IMPLEMENTATION COMPLETE — PENDING INDEPENDENT REVIEW AND MANUAL UAT.
