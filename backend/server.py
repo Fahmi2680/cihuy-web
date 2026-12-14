@@ -27,6 +27,7 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,12 +38,15 @@ from contextlib import closing
 from .auth import authenticate, revoke_session, validate_session
 from .csrf import (
     PREAUTH_COOKIE_NAME,
+    SESSION_GUARD_HEADER,
     clear_csrf_for_session,
     consume_csrf_token,
     generate_csrf_token,
     generate_preauth_token,
     require_csrf_for,
+    session_guard_for,
     validate_csrf_token,
+    validate_session_guard,
     validate_preauth_token,
 )
 from .dashboard import sales_report, dashboard_state
@@ -67,6 +71,7 @@ MAX_SAFE_INT = 2**53 - 1  # JavaScript safe-integer bound (SEC-01)
 SHARED_STOCK_ID = 5  # catalog internal shared dimsum stock (mvp.sql)
 APPROVED_BRANCH = "PLAJU"
 SHARED_STOCK_QTY = 8  # approved baseline: 8 shared units per package
+_SHIFT_MUTATION_LOCK = threading.Lock()  # serializes close/delivery across HTTP threads in this process
 
 DEV_MODE = os.environ.get("CIHUY_DEV_MODE", "false").lower() == "true"
 BACKEND_PORT = int(os.environ.get("CIHUY_BACKEND_PORT", str(DEFAULT_BACKEND_PORT)))
@@ -129,9 +134,73 @@ def _validate_origin(origin: Optional[str]) -> bool:
     if not origin:
         return False
     return origin in ALLOWED_ORIGINS
+
+
+def _get_session_guard(handler: BaseHTTPRequestHandler) -> Optional[str]:
+    """Extract the expected opaque, non-authenticating session guard."""
+    return handler.headers.get(SESSION_GUARD_HEADER)
+
+
+def _error_response(
+    handler: BaseHTTPRequestHandler,
+    status: int,
+    message: str,
+    code: Optional[str] = None,
+    retryable: Optional[bool] = None,
+) -> None:
+    payload: dict = {"ok": False, "error": message}
+    if code is not None:
+        payload["code"] = code
+    if retryable is not None:
+        payload["retryable"] = retryable
+    _json_response(handler, status, payload)
+
+
+def _csrf_failed_response(
+    handler: BaseHTTPRequestHandler,
+    message: str = "CSRF token tidak valid",
+) -> None:
+    _error_response(handler, 403, message, code="csrf_failed", retryable=True)
+
+
+def _session_changed_response(handler: BaseHTTPRequestHandler) -> None:
+    _error_response(
+        handler, 403, "Sesi berubah; muat ulang sesi", code="session_changed", retryable=False
+    )
+
+
+def _forbidden_response(handler: BaseHTTPRequestHandler, message: str) -> None:
+    _error_response(handler, 403, message, code="forbidden", retryable=False)
+
+
+def _check_session_guard(
+    handler: BaseHTTPRequestHandler, session_token: Optional[str]
+) -> bool:
+    """Reject a presented stale guard; absent guard keeps legacy direct clients."""
+    expected = _get_session_guard(handler)
+    if expected is None:
+        return True
+    if validate_session_guard(session_token, expected):
+        return True
+    _session_changed_response(handler)
+    return False
+
+
+def _check_csrf(handler: BaseHTTPRequestHandler, session_token: Optional[str]) -> bool:
+    """Guard-first, then session-bound CSRF; both failures are pre-handler."""
+    if not _check_session_guard(handler, session_token):
+        return False
+    if not validate_csrf_token(session_token, _get_csrf_token(handler)):
+        _csrf_failed_response(handler)
+        return False
+    return True
+
+
 def _is_safe_int(value, low=None, high=MAX_SAFE_INT):
     """Strict integer check (no bool/fractional/oversized)."""
     if type(value) is not int or isinstance(value, bool):
+        return False
+    if value < -high:
         return False
     if low is not None and value < low:
         return False
@@ -253,24 +322,14 @@ def _handle_login(handler: BaseHTTPRequestHandler) -> None:
     preauth_token = _get_preauth_token(handler)
     csrf_token = _get_csrf_token(handler)
     if not validate_preauth_token(preauth_token):
-        _json_response(
-            handler,
-            403,
-            {
-                "ok": False,
-                "error": "CSRF token pre-otentikasi diperlukan untuk masuk",
-            },
+        _csrf_failed_response(
+            handler, "CSRF token pre-otentikasi diperlukan untuk masuk"
         )
         return
     # The X-CSRF-Token header must match the pre-auth token from the cookie.
     if csrf_token != preauth_token:
-        _json_response(
-            handler,
-            403,
-            {
-                "ok": False,
-                "error": "CSRF token tidak cocok dengan konteks pre-otentikasi",
-            },
+        _csrf_failed_response(
+            handler, "CSRF token tidak cocok dengan konteks pre-otentikasi"
         )
         return
 
@@ -285,7 +344,10 @@ def _handle_login(handler: BaseHTTPRequestHandler) -> None:
 
     result = authenticate(db_path, username, password)
     if not result.ok:
-        _json_response(handler, result.status, {"ok": False, "error": result.error})
+        error_payload: dict = {"ok": False, "error": result.error}
+        if result.status == 403:
+            error_payload.update(code="forbidden", retryable=False)
+        _json_response(handler, result.status, error_payload)
         return
 
     # Successful login: set session cookie, clear pre-auth context.
@@ -307,17 +369,13 @@ def _handle_logout(handler: BaseHTTPRequestHandler) -> None:
     """POST /api/logout — cookie + CSRF, revokes session, clears cookie."""
     db_path = _get_db_path(handler)
     token = _get_session_token(handler)
-    csrf_token = _get_csrf_token(handler)
 
     # Validate session first (must be authenticated to logout).
     if token:
         ctx = validate_session(db_path, token)
         if ctx:
             # CSRF protection on logout — session-bound token.
-            if not validate_csrf_token(token, csrf_token):
-                _json_response(
-                    handler, 403, {"ok": False, "error": "CSRF token tidak valid"}
-                )
+            if not _check_csrf(handler, token):
                 return
             revoke_session(db_path, token)
             clear_csrf_for_session(token)
@@ -336,8 +394,17 @@ def _handle_session(handler: BaseHTTPRequestHandler) -> None:
     if not ctx:
         _json_response(handler, 401, {"ok": False, "error": "Sesi tidak berlaku"})
         return
+    csrf = generate_csrf_token(token)
     _json_response(
-        handler, 200, {"ok": True, "user": ctx["user"], "role": ctx["role"]}
+        handler,
+        200,
+        {
+            "ok": True,
+            "user": ctx["user"],
+            "role": ctx["role"],
+            "csrf_token": csrf,
+            "session_guard": session_guard_for(token),
+        },
     )
 
 
@@ -359,9 +426,18 @@ def _handle_csrf_token(handler: BaseHTTPRequestHandler) -> None:
         if not ctx:
             _json_response(handler, 401, {"ok": False, "error": "Sesi tidak berlaku"})
             return
+        if not _check_session_guard(handler, session_token):
+            return
         csrf = generate_csrf_token(session_token)
         _json_response(
-            handler, 200, {"ok": True, "csrf_token": csrf, "expires_in": 600}
+            handler,
+            200,
+            {
+                "ok": True,
+                "csrf_token": csrf,
+                "session_guard": session_guard_for(session_token),
+                "expires_in": 600,
+            },
         )
     else:
         # Anonymous context — pre-auth CSRF bootstrap for login.
@@ -398,9 +474,7 @@ def _handle_state(handler: BaseHTTPRequestHandler) -> None:
     if not ctx:
         _json_response(handler, 401, {"ok": False, "error": "Sesi tidak berlaku"})
         return
-    csrf_token = _get_csrf_token(handler)
-    if not validate_csrf_token(token, csrf_token):
-        _json_response(handler, 403, {"ok": False, "error": "CSRF token tidak valid"})
+    if not _check_csrf(handler, token):
         return
     try:
         body = _parse_json(handler)
@@ -421,7 +495,7 @@ def _handle_state(handler: BaseHTTPRequestHandler) -> None:
     except sqlite3.Error as exc:
         _json_response(handler, 503, {"ok": False, "error": "Metrik tidak tersedia"})
     except PermissionError as exc:
-        _json_response(handler, 403, {"ok": False, "error": str(exc)})
+        _forbidden_response(handler, str(exc))
     except ValueError as exc:
         _json_response(handler, 400, {"ok": False, "error": str(exc)})
 
@@ -443,16 +517,10 @@ def _handle_report(handler: BaseHTTPRequestHandler) -> None:
         return
 
     if ctx["role"] != "owner":
-        _json_response(
-            handler,
-            403,
-            {"ok": False, "error": "Akses ditolak; hanya owner yang berwenang"},
-        )
+        _forbidden_response(handler, "Akses ditolak; hanya owner yang berwenang")
         return
 
-    csrf_token = _get_csrf_token(handler)
-    if not validate_csrf_token(token, csrf_token):
-        _json_response(handler, 403, {"ok": False, "error": "CSRF token tidak valid"})
+    if not _check_csrf(handler, token):
         return
 
     try:
@@ -473,7 +541,7 @@ def _handle_report(handler: BaseHTTPRequestHandler) -> None:
             {"ok": True, "report": sales_report(connect_validated(db_path), filters)},
         )
     except PermissionError as exc:
-        _json_response(handler, 403, {"ok": False, "error": str(exc)})
+        _forbidden_response(handler, str(exc))
     except sqlite3.Error as exc:
         _json_response(handler, 503, {"ok": False, "error": "Metrik tidak tersedia"})
     except ValueError as exc:
@@ -499,9 +567,7 @@ def _handle_open(handler: BaseHTTPRequestHandler) -> None:
     if not ctx:
         _json_response(handler, 401, {"ok": False, "error": "Sesi tidak berlaku"})
         return
-    csrf_token = _get_csrf_token(handler)
-    if not validate_csrf_token(token, csrf_token):
-        _json_response(handler, 403, {"ok": False, "error": "CSRF token tidak valid"})
+    if not _check_csrf(handler, token):
         return
     try:
         body = _parse_json(handler)
@@ -578,8 +644,7 @@ def _auth_ctx(handler, need_csrf=True):
     if not ctx:
         _json_response(handler, 401, {"ok": False, "error": "Sesi tidak berlaku"})
         return None, True
-    if need_csrf and not validate_csrf_token(token, _get_csrf_token(handler)):
-        _json_response(handler, 403, {"ok": False, "error": "CSRF token tidak valid"})
+    if need_csrf and not _check_csrf(handler, token):
         return None, True
     return (db_path, ctx), False
 
@@ -603,8 +668,10 @@ def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
         _json_response(handler, 400, {"ok": False, "error": str(exc)})
         return
 
-    shift, qty, ref = body.get("shift"), body.get("qty"), body.get("ref")
-    if type(shift) is not int or isinstance(shift, bool):
+    shift = body.get("shift")
+    qty = body.get("qty")
+    ref = body.get("ref")
+    if not _is_safe_int(shift, 0):
         _json_response(handler, 400, {"ok": False, "error": "shift harus bilangan bulat"})
         return
     if type(qty) is not int or isinstance(qty, bool) or not (1 <= qty <= 1000000):
@@ -614,26 +681,57 @@ def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
         _json_response(handler, 400, {"ok": False, "error": "ref 1–48 karakter (huruf, angka, titik, garis)"})
         return
 
+    action = body.get("action", "receive")
+    if action == "status":
+        try:
+            with closing(connect_validated(db_path)) as d:
+                row = d.execute(
+                    "select receiver,qty from delivery where duty_id=? and ref=?",
+                    (shift, ref),
+                ).fetchone()
+                if not row:
+                    state = "not_recorded"
+                elif row[0] == ctx["user"] and row[1] == qty:
+                    state = "recorded"
+                else:
+                    state = "conflict"
+        except sqlite3.Error:
+            _json_response(handler, 503, {"ok": False, "error": "Status kiriman tidak tersedia"})
+            return
+        _json_response(handler, 200, {
+            "ok": True, "action": "status", "shift": shift, "ref": ref,
+            "qty": qty, "state": state,
+        })
+        return
+    if action != "receive":
+        _json_response(handler, 400, {"ok": False, "error": "action kiriman tidak dikenal"})
+        return
+
     try:
-        with closing(connect_validated(db_path)) as d, d:
+        with _SHIFT_MUTATION_LOCK, closing(connect_validated(db_path)) as d:
+            d.execute("BEGIN IMMEDIATE")
             prev = d.execute(
                 "select receiver, qty from delivery where duty_id=? and ref=?",
                 (shift, ref),
             ).fetchone()
             if prev:
                 if prev[0] != ctx["user"] or prev[1] != qty:
+                    d.rollback()
                     _json_response(
                         handler, 409,
                         {"ok": False, "error": "Nomor kiriman sudah digunakan; periksa data."},
                     )
                     return
                 # Idempoten: referensi sama + qty sama → tidak ada gerakan stok baru.
-                _json_response(handler, 200, {"ok": True, "stock": stock(d), "duplicate": True})
+                dup_stock = stock(d)
+                d.rollback()
+                _json_response(handler, 200, {"ok": True, "stock": dup_stock, "duplicate": True})
                 return
             if not d.execute(
                 "select 1 from duty where id=? and user=? and closed is null",
                 (shift, ctx["user"]),
             ).fetchone():
+                d.rollback()
                 _json_response(handler, 409, {"ok": False, "error": "Shift kasir tidak aktif"})
                 return
             d.execute(
@@ -646,6 +744,7 @@ def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
                 (qty, ctx["user"], ref, "Stok masuk kiriman"),
             )
             final_stock = stock(d)
+            d.commit()
     except sqlite3.IntegrityError as exc:
         msg = str(exc)
         if "delivery_guard" in msg or "Shift kasir tidak aktif" in msg:
@@ -776,10 +875,13 @@ def _handle_close(handler: BaseHTTPRequestHandler) -> None:
             return
     preview_expected = body.get("preview_expected")
     preview_stock = body.get("preview_stock")
-    if "preview_expected" in body and not _is_safe_int(preview_expected, 0):
-        _json_response(handler, 400, {"ok": False, "error": "preview_expected harus bilangan bulat >= 0"})
+    if "preview_expected" not in body or "preview_stock" not in body:
+        _json_response(handler, 400, {"ok": False, "error": "Pratinjau tutup wajib dikonfirmasi sebelum menutup shift"})
         return
-    if "preview_stock" in body and not _is_safe_int(preview_stock, 0):
+    if not _is_safe_int(preview_expected):
+        _json_response(handler, 400, {"ok": False, "error": "preview_expected harus bilangan bulat"})
+        return
+    if not _is_safe_int(preview_stock, 0):
         _json_response(handler, 400, {"ok": False, "error": "preview_stock harus bilangan bulat >= 0"})
         return
     reason_raw = body.get("reason")
@@ -798,7 +900,8 @@ def _handle_close(handler: BaseHTTPRequestHandler) -> None:
 
     pending = None  # (status, payload) — dikirim SETELAH commit (AUD-06)
     try:
-        with closing(connect_validated(db_path)) as d, d:
+        with _SHIFT_MUTATION_LOCK, closing(connect_validated(db_path)) as d:
+            d.execute("BEGIN IMMEDIATE")
             system = stock(d)
             duty = d.execute(
                 "select float_cash from duty where id=? and user=? and closed is null",
@@ -815,9 +918,9 @@ def _handle_close(handler: BaseHTTPRequestHandler) -> None:
                 expected = duty[0] + cash_sales - expenses
                 cash_diff = deposit - expected
                 phys_diff = physical - system
-                if "preview_expected" in body and preview_expected != expected:
+                if preview_expected != expected:
                     pending = (409, {"ok": False, "error": "Pratinjau kedaluwarsa; perbarui pratinjau sebelum menutup"})
-                elif "preview_stock" in body and preview_stock != system:
+                elif preview_stock != system:
                     pending = (409, {"ok": False, "error": "Stok sistem berubah sejak pratinjau; perbarui pratinjau sebelum menutup"})
                 elif (phys_diff != 0 or cash_diff != 0) and not reason:
                     pending = (400, {"ok": False, "error": "Alasan wajib diisi bila ada selisih stok atau kas"})
@@ -842,8 +945,8 @@ def _handle_close(handler: BaseHTTPRequestHandler) -> None:
                     else:
                         cur = d.execute(
                             "UPDATE duty SET closed=CURRENT_TIMESTAMP, sys_close=?, phys_close=?, "
-                            "expenses=?, deposit=? WHERE id=? AND user=? AND closed IS NULL",
-                            (system, physical, expenses, deposit, shift, ctx["user"]),
+                            "expenses=?, deposit=?, cash_diff_reason=? WHERE id=? AND user=? AND closed IS NULL",
+                            (system, physical, expenses, deposit, (reason or None) if cash_diff != 0 else None, shift, ctx["user"]),
                         )
                         if cur.rowcount != 1:
                             pending = (409, {"ok": False, "error": "Shift bukan milik kasir atau sudah ditutup"})
@@ -854,8 +957,10 @@ def _handle_close(handler: BaseHTTPRequestHandler) -> None:
                                 "VALUES(?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now'),'pending',?)",
                                 (shift, system, physical, phys_diff, reason, ctx["user"], idem),
                             )
+                            d.commit()
                             pending = (200, {"ok": True, "expected": expected, "cash_diff": cash_diff, "phys_diff": phys_diff})
                         else:
+                            d.commit()
                             pending = (200, {"ok": True, "expected": expected, "cash_diff": cash_diff, "phys_diff": phys_diff})
     except sqlite3.IntegrityError as exc:
         _json_response(handler, 409, {"ok": False, "error": "Konflik data penutupan"})
@@ -878,7 +983,10 @@ def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
     action=list: kasir lihat aktif & harga>0; owner lihat semua harga>0
     ditambah stok internal id 5 untuk pemilihan komponen (AUD-05).
     action=add/update: HANYA owner. Stok internal id 5 dilindungi dari
-    mutasi katalog penjual. Sukses hanya dikirim setelah commit (AUD-06).
+    mutasi katalog penjual. Paket baru selalu draft nonaktif; aktivasi
+    eksplisit lewat update hanya bila komposisi kanoniknya tepat 5 x 8.
+    Daftar kasir juga menyembunyikan paket legacy tak lengkap tanpa
+    mengubah atau menghapus baris/histori lama. Sukses setelah commit.
     """
     parsed, err = _auth_ctx(handler)
     if err:
@@ -902,8 +1010,11 @@ def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
                     ).fetchall()
                 else:
                     rows = d.execute(
-                        "select id,name,price,type,unit,branch_id,is_active,photo_ref "
-                        "from catalog where is_active=1 and price>0 order by id"
+                        "select c.id,c.name,c.price,c.type,c.unit,c.branch_id,c.is_active,c.photo_ref "
+                        "from catalog c where c.is_active=1 and c.price>0 and (c.type<>'paket' or exists ("
+                        "select 1 from package_composition pc where pc.package_id=c.id "
+                        "and pc.component_id=? and pc.quantity=?)) order by c.id",
+                        (SHARED_STOCK_ID, SHARED_STOCK_QTY),
                     ).fetchall()
                 pending = (200, {"ok": True, "catalog": [dict(r) for r in rows]})
             elif action == "add":
@@ -928,9 +1039,12 @@ def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
                     elif not isinstance(unit, str) or not unit.strip():
                         pending = (400, {"ok": False, "error": "Unit wajib diisi"})
                     else:
+                        # R01: create packages as inactive drafts. The request
+                        # body cannot publish one by setting is_active.
+                        initial_active = 0 if cat_type == "paket" else 1
                         cur = d.execute(
-                            "INSERT INTO catalog(name,price,type,unit,branch_id,is_active) VALUES(?,?,?,?,?,1)",
-                            (name.strip(), price, cat_type, unit.strip(), branch),
+                            "INSERT INTO catalog(name,price,type,unit,branch_id,is_active) VALUES(?,?,?,?,?,?)",
+                            (name.strip(), price, cat_type, unit.strip(), branch, initial_active),
                         )
                         pending = (200, {"ok": True, "id": cur.lastrowid})
             elif action == "update":
@@ -952,14 +1066,23 @@ def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
                     elif type(is_active) is not int or isinstance(is_active, bool) or is_active not in (0, 1):
                         pending = (400, {"ok": False, "error": "is_active harus 0 atau 1"})
                     else:
-                        cur = d.execute(
-                            "UPDATE catalog SET name=?, price=?, is_active=? WHERE id=?",
-                            (name.strip(), price, is_active, cid),
-                        )
-                        if cur.rowcount != 1:
+                        existing = d.execute("SELECT type FROM catalog WHERE id=?", (cid,)).fetchone()
+                        if existing is None:
                             pending = (404, {"ok": False, "error": "Produk tidak ditemukan"})
+                        elif is_active == 1 and existing[0] == "paket" and not d.execute(
+                            "SELECT 1 FROM package_composition WHERE package_id=? AND component_id=? AND quantity=?",
+                            (cid, SHARED_STOCK_ID, SHARED_STOCK_QTY),
+                        ).fetchone():
+                            pending = (400, {"ok": False, "error": "Paket aktif membutuhkan komposisi kanonik stok gabungan 5 x 8"})
                         else:
-                            pending = (200, {"ok": True})
+                            cur = d.execute(
+                                "UPDATE catalog SET name=?, price=?, is_active=? WHERE id=?",
+                                (name.strip(), price, is_active, cid),
+                            )
+                            if cur.rowcount != 1:
+                                pending = (404, {"ok": False, "error": "Produk tidak ditemukan"})
+                            else:
+                                pending = (200, {"ok": True})
             else:
                 pending = (400, {"ok": False, "error": "action tidak dikenal"})
     except sqlite3.Error:
@@ -977,7 +1100,9 @@ def _handle_package_composition(handler: BaseHTTPRequestHandler) -> None:
     Model bisnis yang disetujui: setiap paket mengonsumsi stok internal
     gabungan (catalog id 5) sebanyak 8 unit. Komposisi paket->paket,
     referensi diri, komponen tak dikenal, dan kuantitas selain 8 ditolak
-    (AUD-05). ID 0 diterima bila produknya ada. Sukses setelah commit.
+    (AUD-05). Komposisi boleh dibuat pada paket draft nonaktif agar dapat
+    divalidasi sebelum aktivasi eksplisit (R01); compose tidak menerbitkan
+    paket. ID 0 diterima bila produknya ada. Sukses setelah commit.
     """
     parsed, err = _auth_ctx(handler)
     if err:
@@ -1019,8 +1144,8 @@ def _handle_package_composition(handler: BaseHTTPRequestHandler) -> None:
                         comp_row = d.execute("select type,branch_id,is_active from catalog where id=?", (comp,)).fetchone()
                         if not pkg_row or not comp_row:
                             pending = (400, {"ok": False, "error": "Paket atau komponen tidak ditemukan"})
-                        elif pkg_row[0] != "paket" or pkg_row[1] != APPROVED_BRANCH or pkg_row[2] != 1:
-                            pending = (400, {"ok": False, "error": "Paket harus produk paket PLAJU yang aktif"})
+                        elif pkg_row[0] != "paket" or pkg_row[1] != APPROVED_BRANCH:
+                            pending = (400, {"ok": False, "error": "Paket harus produk paket PLAJU"})
                         elif comp_row[1] != APPROVED_BRANCH:
                             pending = (400, {"ok": False, "error": "Komponen harus cabang PLAJU"})
                         else:
@@ -1171,8 +1296,14 @@ class API(BaseHTTPRequestHandler):
     def log_message(self, *args):  # silence default stderr logging
         pass
 
-    def _send_error(self, status: int, message: str) -> None:
-        _json_response(self, status, {"ok": False, "error": message})
+    def _send_error(
+        self,
+        status: int,
+        message: str,
+        code: Optional[str] = None,
+        retryable: Optional[bool] = None,
+    ) -> None:
+        _error_response(self, status, message, code=code, retryable=retryable)
 
     def do_GET(self) -> None:
         if not self.path.startswith("/api/"):
@@ -1239,7 +1370,7 @@ class API(BaseHTTPRequestHandler):
             # Login: Origin validation (state-changing), pre-auth CSRF.
             origin = _get_origin(self)
             if not _validate_origin(origin):
-                self._send_error(403, "Origin tidak diizinkan")
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_login(self)
             return
@@ -1248,7 +1379,7 @@ class API(BaseHTTPRequestHandler):
             # Logout: Origin validation, cookie + CSRF.
             origin = _get_origin(self)
             if not _validate_origin(origin):
-                self._send_error(403, "Origin tidak diizinkan")
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_logout(self)
             return
@@ -1257,7 +1388,7 @@ class API(BaseHTTPRequestHandler):
         if op == "state":
             origin = _get_origin(self)
             if not _validate_origin(origin):
-                self._send_error(403, "Origin tidak diizinkan")
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_state(self)
             return
@@ -1265,7 +1396,7 @@ class API(BaseHTTPRequestHandler):
         if op == "report":
             origin = _get_origin(self)
             if not _validate_origin(origin):
-                self._send_error(403, "Origin tidak diizinkan")
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_report(self)
             return
@@ -1274,7 +1405,7 @@ class API(BaseHTTPRequestHandler):
             # Pembukaan shift: Origin, autentikasi, CSRF, lalu _handle_open.
             origin = _get_origin(self)
             if not _validate_origin(origin):
-                self._send_error(403, "Origin tidak diizinkan")
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_open(self)
             return
@@ -1282,7 +1413,7 @@ class API(BaseHTTPRequestHandler):
         if op == "delivery":
             origin = _get_origin(self)
             if not _validate_origin(origin):
-                self._send_error(403, "Origin tidak diizinkan")
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_delivery(self)
             return
@@ -1290,7 +1421,7 @@ class API(BaseHTTPRequestHandler):
         if op == "preview-close":
             origin = _get_origin(self)
             if not _validate_origin(origin):
-                self._send_error(403, "Origin tidak diizinkan")
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_preview_close(self)
             return
@@ -1298,7 +1429,7 @@ class API(BaseHTTPRequestHandler):
         if op == "close":
             origin = _get_origin(self)
             if not _validate_origin(origin):
-                self._send_error(403, "Origin tidak diizinkan")
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_close(self)
             return
@@ -1306,7 +1437,7 @@ class API(BaseHTTPRequestHandler):
         if op == "catalog":
             origin = _get_origin(self)
             if not _validate_origin(origin):
-                self._send_error(403, "Origin tidak diizinkan")
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_catalog(self)
             return
@@ -1314,7 +1445,7 @@ class API(BaseHTTPRequestHandler):
         if op == "package-composition":
             origin = _get_origin(self)
             if not _validate_origin(origin):
-                self._send_error(403, "Origin tidak diizinkan")
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_package_composition(self)
             return
@@ -1322,7 +1453,7 @@ class API(BaseHTTPRequestHandler):
         if op == "stock-movement":
             origin = _get_origin(self)
             if not _validate_origin(origin):
-                self._send_error(403, "Origin tidak diizinkan")
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_stock_movement(self)
             return
@@ -1330,7 +1461,7 @@ class API(BaseHTTPRequestHandler):
         if op == "stock-discrepancy":
             origin = _get_origin(self)
             if not _validate_origin(origin):
-                self._send_error(403, "Origin tidak diizinkan")
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_stock_discrepancy(self)
             return
@@ -1340,7 +1471,7 @@ class API(BaseHTTPRequestHandler):
         # Origin validation for state-changing operations.
         origin = _get_origin(self)
         if not _validate_origin(origin):
-            self._send_error(403, "Origin tidak diizinkan")
+            self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
             return
 
         # Authentication required.
@@ -1352,9 +1483,7 @@ class API(BaseHTTPRequestHandler):
 
         # CSRF validation for state-changing requests — session-bound token.
         if require_csrf_for("POST"):
-            csrf_token = _get_csrf_token(self)
-            if not validate_csrf_token(token, csrf_token):
-                self._send_error(403, "CSRF token tidak valid")
+            if not _check_csrf(self, token):
                 return
 
         # Check not-implemented domain operations BEFORE RBAC deny-by-default.
@@ -1363,7 +1492,12 @@ class API(BaseHTTPRequestHandler):
         # kasir, 501 for owner. Others return 501 for any authenticated user.
         if op in _UNAUTHORIZED_OPERATIONS:
             if op in OWNER_ONLY_OPERATIONS and ctx["role"] != ROLE_OWNER:
-                self._send_error(403, "Akses ditolak; hanya owner yang berwenang")
+                self._send_error(
+                    403,
+                    "Akses ditolak; hanya owner yang berwenang",
+                    code="forbidden",
+                    retryable=False,
+                )
                 return
             _handle_unauthorized_operation(self, op)
             return
@@ -1372,7 +1506,7 @@ class API(BaseHTTPRequestHandler):
         try:
             require_role(AuthContext(user=ctx["user"], role=ctx["role"]), op)
         except PermissionError as e:
-            self._send_error(403, str(e))
+            self._send_error(403, str(e), code="forbidden", retryable=False)
             return
 
         # All registered non-domain operations should be implemented by now.
@@ -1401,9 +1535,9 @@ def server(
     # Resolve and validate the database path (fail-closed).
     resolved = resolve_database_path(db_path)
 
-    # Ensure the database exists and is initialized.
-    if not resolved.exists():
-        initialize_database(resolved)
+    # Always upgrade/validate an existing database before binding; a malformed
+    # v5 schema must fail closed instead of silently serving requests (R06).
+    initialize_database(resolved)
 
     http = ThreadingHTTPServer(("127.0.0.1", port), API)
     http.db_path = str(resolved)

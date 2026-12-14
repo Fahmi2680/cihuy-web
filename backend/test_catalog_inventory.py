@@ -15,6 +15,8 @@ import tempfile
 from unittest.mock import patch
 import unittest
 
+import sqlite3
+
 from . import server as web
 from .database import DEFAULT_TEST_DIR, connect_validated
 
@@ -70,7 +72,9 @@ def get_cookie(res_headers, name):
     return next((h for h in res_headers.split(",") if h.startswith(name + "=")), None)
 
 
-class CatalogInventoryTests(unittest.TestCase):
+class CatalogHttpCase(unittest.TestCase):
+    _httpd = None  # set inside every test's site() context
+
     def setUp(self):
         DEFAULT_TEST_DIR.mkdir(parents=True, exist_ok=True)
         d = tempfile.TemporaryDirectory(prefix="catalog-inv-", dir=DEFAULT_TEST_DIR)
@@ -95,6 +99,245 @@ class CatalogInventoryTests(unittest.TestCase):
     def call(self, auth, op, body):
         return http_req(self._httpd, "POST", op, body,
                         cookie=auth["Cookie"], token=auth["X-CSRF-Token"])
+
+    def rows(self, statement, params=()):
+        # A different connection observes only the committed domain state.
+        with closing(connect_validated(self.db)) as d:
+            return [tuple(row) for row in d.execute(statement, params)]
+
+
+class CatalogInventoryTests(CatalogHttpCase):
+    def catalog_by_id(self, auth):
+        status, body, _ = self.call(auth, "catalog", {"action": "list"})
+        self.assertEqual(status, 200, body)
+        return {row["id"]: row for row in body["catalog"]}
+
+    def test_new_package_is_an_inactive_draft(self):
+        with site(self.db) as self._httpd:
+            owner = self.login(self._httpd, "owner")
+            kasir = self.login(self._httpd, "kasir")
+            # Default type is paket; an add cannot request publication.
+            status, body, _ = self.call(owner, "catalog", {
+                "action": "add", "name": "Paket Draft", "price": 16000, "is_active": 1,
+            })
+            self.assertEqual(status, 200, body)
+            package = body["id"]
+            self.assertEqual(self.rows("SELECT type,is_active FROM catalog WHERE id=?", (package,)),
+                             [("paket", 0)])
+            self.assertEqual(self.rows("SELECT * FROM package_composition WHERE package_id=?", (package,)), [])
+            self.assertEqual(self.catalog_by_id(owner)[package]["is_active"], 0)
+            self.assertNotIn(package, self.catalog_by_id(kasir))
+
+            status, body, _ = self.call(owner, "catalog", {
+                "action": "add", "name": "Es Eceran", "type": "eceran", "price": 2000,
+            })
+            self.assertEqual(status, 200, body)
+            self.assertEqual(self.catalog_by_id(kasir)[body["id"]]["is_active"], 1)
+
+    def compose_package(self, owner, package, quantity=8):
+        self.assertEqual(
+            self.call(owner, "package-composition", {
+                "action": "add", "package_id": package, "component_id": 5, "quantity": quantity,
+            })[0], 200)
+
+    def test_composition_can_be_added_to_inactive_draft_only(self):
+        with site(self.db) as self._httpd:
+            owner = self.login(self._httpd, "owner")
+            kasir = self.login(self._httpd, "kasir")
+            drafting = self.call(owner, "catalog", {
+                "action": "add", "name": "Paket Draft Komposisi", "price": 24000,
+            })[1]["id"]
+            # kasir may read the list but owner-only composition still rejects kasir.
+            read_status, _read_body, _ = self.call(kasir, "package-composition", {"action": "list"})
+            self.assertEqual(read_status, 200)
+            denied, denied_body, _ = self.call(kasir, "package-composition", {
+                "action": "add", "package_id": drafting, "component_id": 5, "quantity": 8,
+            })
+            self.assertEqual(denied, 403, denied_body)
+            self.assertEqual(self.rows("SELECT * FROM package_composition WHERE package_id=?", (drafting,)), [])
+            wrong_quantity, wrong_body, _ = self.call(owner, "package-composition", {
+                "action": "add", "package_id": drafting, "component_id": 5, "quantity": 7,
+            })
+            self.assertEqual(wrong_quantity, 400, wrong_body)
+            self.compose_package(owner, drafting)
+            self.assertEqual(self.rows("SELECT package_id,component_id,quantity FROM package_composition WHERE package_id=?", (drafting,)),
+                             [(drafting, 5, 8)])
+            # Composing does not publish the draft; a duplicate composition is 409.
+            self.assertEqual(self.rows("SELECT is_active FROM catalog WHERE id=?", (drafting,)), [(0,)])
+            self.assertNotIn(drafting, self.catalog_by_id(kasir))
+            duplicate, duplicate_body, _ = self.call(owner, "package-composition", {
+                "action": "add", "package_id": drafting, "component_id": 5, "quantity": 8,
+            })
+            self.assertEqual(duplicate, 409, duplicate_body)
+
+    def test_missing_canonical_composition_rejects_only_package_activation(self):
+        with site(self.db) as self._httpd:
+            owner = self.login(self._httpd, "owner")
+            kasir = self.login(self._httpd, "kasir")
+            update = lambda auth, package, active: self.call(auth, "catalog", {
+                "action": "update", "id": package, "name": "Paket Belum Lengkap",
+                "price": 24000, "is_active": active,
+            })
+            drafting = self.call(owner, "catalog", {
+                "action": "add", "name": "Paket Belum Lengkap", "price": 24000,
+            })[1]["id"]
+            status, body, _ = update(owner, drafting, 1)
+            self.assertEqual(status, 400, body)
+            self.assertEqual(self.rows("SELECT is_active FROM catalog WHERE id=?", (drafting,)), [(0,)])
+            # A kasir cannot activate even a draft with a valid composition.
+            denied, denied_body, _ = update(kasir, drafting, 1)
+            self.assertEqual(denied, 403, denied_body)
+            self.compose_package(owner, drafting)
+            denied, denied_body, _ = update(kasir, drafting, 1)
+            self.assertEqual(denied, 403, denied_body)
+            # Explicit owner activation succeeds only with the exact 5 x 8 composition.
+            status, body, _ = update(owner, drafting, 1)
+            self.assertEqual(status, 200, body)
+            self.assertEqual(self.rows("SELECT is_active FROM catalog WHERE id=?", (drafting,)), [(1,)])
+            self.assertEqual(self.catalog_by_id(kasir)[drafting]["is_active"], 1)
+            # Deactivation remains available; reactivating after unrelated edits also remains valid.
+            status, body, _ = update(owner, drafting, 0)
+            self.assertEqual(status, 200, body)
+            self.assertNotIn(drafting, self.catalog_by_id(kasir))
+            status, body, _ = update(owner, drafting, 1)
+            self.assertEqual(status, 200, body)
+
+    def test_package_update_preserves_history_and_shared_stock_protection(self):
+        with site(self.db) as self._httpd:
+            owner = self.login(self._httpd, "owner")
+            with closing(connect_validated(self.db)) as d, d:
+                sale_id = "histori-r01"
+                duty_id = d.execute(
+                    "INSERT INTO duty(user,slot,branch_id,sys_open,phys_open,float_cash) VALUES('kasir','Pagi','PLAJU',75,75,0)"
+                ).lastrowid
+                d.execute("INSERT INTO sale(id,menu,qty,method,received,duty_id,seller,payment_method,cash_amount,qr_amount) VALUES(?,0,1,'Tunai',?,?,'kasir','Tunai',30000,0)",
+                          (sale_id, 30000, duty_id))
+                d.execute("INSERT INTO sale_item(sale_id,catalog_id,quantity,historical_price,subtotal) VALUES(?,?,1,30000,30000)",
+                          (sale_id, 3))
+            # Updating an already-valid seeded package and trying shared stock
+            # through update must not rewrite historical sales or package links.
+            update = lambda cid, name: self.call(owner, "catalog", {
+                "action": "update", "id": cid, "name": name, "price": 30000, "is_active": 1,
+            })
+            self.assertEqual(update(3, "Dimsum Mix Revisi")[0], 200)
+            self.assertEqual(update(5, "Stok Gabungan Terbaru")[0], 400)
+            self.assertEqual(self.rows("SELECT type,is_active FROM catalog WHERE id=3"), [("paket", 1)])
+            self.assertEqual(self.rows("SELECT package_id,component_id,quantity FROM package_composition WHERE package_id=3"),
+                             [(3, 5, 8)])
+            self.assertEqual(self.rows("SELECT historical_price,subtotal FROM sale_item WHERE sale_id='histori-r01' AND catalog_id=3"),
+                             [(30000, 30000)])
+
+    def test_legacy_active_package_without_canonical_composition_is_hidden_from_cashier(self):
+        with site(self.db) as self._httpd:
+            owner = self.login(self._httpd, "owner")
+            kasir = self.login(self._httpd, "kasir")
+            with closing(connect_validated(self.db)) as d, d:
+                sale_id = "histori-legacy-r01"
+                legacy = d.execute(
+                    "INSERT INTO catalog(name,price,type,unit,branch_id,is_active) VALUES(?,?,?,?,?,1)",
+                    ("Paket Legacy Tanpa Resep", 12000, "paket", "pcs", "PLAJU"),
+                ).lastrowid
+                duty_id = d.execute(
+                    "INSERT INTO duty(user,slot,branch_id,sys_open,phys_open,float_cash) VALUES('kasir','Pagi','PLAJU',75,75,0)"
+                ).lastrowid
+                d.execute("INSERT INTO sale(id,menu,qty,method,received,duty_id,seller,payment_method,cash_amount,qr_amount) VALUES(?,0,1,'Tunai',12000,?,'kasir','Tunai',12000,0)",
+                          (sale_id, duty_id))
+                d.execute("INSERT INTO sale_item(sale_id,catalog_id,quantity,historical_price,subtotal) VALUES(?,?,1,12000,12000)",
+                          (sale_id, legacy))
+            # The row stays intact and owner-visible; only the cassier offer is closed.
+            self.assertIn(legacy, self.catalog_by_id(owner))
+            self.assertNotIn(legacy, self.catalog_by_id(kasir))
+            self.assertEqual(self.rows("SELECT is_active FROM catalog WHERE id=?", (legacy,)), [(1,)])
+            # Adding canonical composition does not delete/recreate history; it unlocks the offer.
+            self.compose_package(owner, legacy)
+            self.assertIn(legacy, self.catalog_by_id(kasir))
+            self.assertEqual(self.rows("SELECT historical_price,subtotal FROM sale_item WHERE sale_id='histori-legacy-r01' AND catalog_id=?",
+                                       (legacy,)), [(12000, 12000)])
+
+    def test_deferred_fk_failure_rolls_back_catalog_and_composition(self):
+        # Real deferred proof (AUD-06): SQLite triggers cannot be deferred,
+        # so this isolated test DB rebuilds package_composition with
+        # DEFERRABLE INITIALLY DEFERRED foreign keys (seed rows preserved).
+        # The violating statement itself succeeds; the FK violation is only
+        # detected at COMMIT, and the handler transaction must roll back
+        # without ever sending an HTTP success.
+        with site(self.db) as self._httpd:
+            owner = self.login(self._httpd, "owner")
+            kasir = self.login(self._httpd, "kasir")
+            with closing(connect_validated(self.db)) as d:
+                d.execute("PRAGMA foreign_keys=OFF")
+                with d:
+                    d.execute("ALTER TABLE package_composition RENAME TO pc_audit06_old")
+                    d.execute(
+                        "CREATE TABLE package_composition("
+                        "package_id INTEGER NOT NULL REFERENCES catalog(id) DEFERRABLE INITIALLY DEFERRED,"
+                        "component_id INTEGER NOT NULL REFERENCES catalog(id) DEFERRABLE INITIALLY DEFERRED,"
+                        "quantity INTEGER NOT NULL CHECK(quantity>0),"
+                        "PRIMARY KEY(package_id,component_id))"
+                    )
+                    d.execute("INSERT INTO package_composition SELECT * FROM pc_audit06_old")
+                    d.execute("DROP TABLE pc_audit06_old")
+            package = self.call(owner, "catalog", {
+                "action": "add", "name": "Paket Tertunda", "price": 22000,
+            })[1]["id"]
+            before_catalog = self.rows("SELECT id,name,price,type,unit,branch_id,is_active,photo_ref FROM catalog ORDER BY id")
+            before_composition = self.rows("SELECT package_id,component_id,quantity FROM package_composition ORDER BY package_id,component_id")
+            # Mid-transaction the parent row disappears; because the FK is
+            # deferred, DELETE succeeds and only COMMIT can fail.
+            with closing(connect_validated(self.db)) as d, d:
+                d.execute(
+                    f"CREATE TRIGGER audit06_delete_parent AFTER INSERT ON package_composition "
+                    f"WHEN NEW.package_id={int(package)} BEGIN DELETE FROM catalog WHERE id=NEW.package_id; END"
+                )
+            try:
+                status, body, _ = self.call(owner, "package-composition", {
+                    "action": "add", "package_id": package, "component_id": 5, "quantity": 8,
+                })
+                self.assertEqual(status, 503, body)
+                self.assertEqual(
+                    self.rows("SELECT id,name,price,type,unit,branch_id,is_active,photo_ref FROM catalog ORDER BY id"),
+                    before_catalog)
+                self.assertEqual(
+                    self.rows("SELECT package_id,component_id,quantity FROM package_composition ORDER BY package_id,component_id"),
+                    before_composition)
+                self.assertNotIn(package, self.catalog_by_id(kasir))
+            finally:
+                with closing(connect_validated(self.db)) as d, d:
+                    d.execute("DROP TRIGGER IF EXISTS audit06_delete_parent")
+            # The same canonical composition succeeds once the parent stays.
+            self.compose_package(owner, package)
+            self.assertEqual(self.rows("SELECT is_active FROM catalog WHERE id=?", (package,)), [(0,)])
+
+            before_catalog = self.rows("SELECT id,name,price,type,unit,branch_id,is_active,photo_ref FROM catalog ORDER BY id")
+            before_composition = self.rows("SELECT package_id,component_id,quantity FROM package_composition ORDER BY package_id,component_id")
+            # Catalog-add path: the AFTER INSERT trigger inserts a child row
+            # referencing a missing component; the deferred FK only fails
+            # at COMMIT, so the new catalog row must roll back too.
+            with closing(connect_validated(self.db)) as d, d:
+                d.execute(
+                    "CREATE TRIGGER audit06_bad_child AFTER INSERT ON catalog "
+                    "WHEN NEW.name='Paket Gagal Commit' BEGIN "
+                    "INSERT INTO package_composition VALUES(NEW.id,999999,8); END"
+                )
+            try:
+                status, body, _ = self.call(owner, "catalog", {
+                    "action": "add", "name": "Paket Gagal Commit", "price": 22000,
+                })
+                self.assertEqual(status, 503, body)
+                self.assertEqual(
+                    self.rows("SELECT id,name,price,type,unit,branch_id,is_active,photo_ref FROM catalog ORDER BY id"),
+                    before_catalog)
+                self.assertEqual(
+                    self.rows("SELECT package_id,component_id,quantity FROM package_composition ORDER BY package_id,component_id"),
+                    before_composition)
+                self.assertNotIn("Paket Gagal Commit", {r["name"] for r in self.catalog_by_id(owner).values()})
+            finally:
+                with closing(connect_validated(self.db)) as d, d:
+                    d.execute("DROP TRIGGER IF EXISTS audit06_bad_child")
+            status, body, _ = self.call(owner, "catalog", {
+                "action": "add", "name": "Paket Gagal Commit", "price": 22000,
+            })
+            self.assertEqual(status, 200, body)
 
     def test_catalog_list_role_scoped(self):
         with site(self.db) as httpd:

@@ -8,6 +8,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from backend import schema
 from backend.database import DEFAULT_TEST_DIR, connect_validated
@@ -15,9 +16,11 @@ from backend.database import DEFAULT_TEST_DIR, connect_validated
 
 class MigrationTests(unittest.TestCase):
     def setUp(self):
-        DEFAULT_TEST_DIR.mkdir(parents=True, exist_ok=True)
-        self.tmp = tempfile.TemporaryDirectory(prefix="f3-migration-", dir=DEFAULT_TEST_DIR)
+        fixtures = DEFAULT_TEST_DIR / "fixtures"
+        fixtures.mkdir(parents=True, exist_ok=True)
+        self.tmp = tempfile.TemporaryDirectory(prefix="f3-migration-", dir=fixtures)
         self.addCleanup(self.tmp.cleanup)
+        self.enterContext(patch.object(schema, "_copy_schema_assets"))  # Pakai aset SQL repo web saja.
         self.db = Path(self.tmp.name) / "migration.sqlite"
         # Fixture accounts are opt-in; enable them only for this isolated test DB.
         self._old_dev = os.environ.get("CIHUY_DEV_MODE")
@@ -114,6 +117,33 @@ class MigrationTests(unittest.TestCase):
         with closing(connect_validated(self.db)) as d:
             with self.assertRaises(schema.MigrationError):
                 schema.upgrade(d, schema.ASSETS_DIR)
+
+    def test_v5_rejects_missing_and_dummy_shift_guards(self):
+        schema.initialize_database(self.db)
+        with closing(connect_validated(self.db)) as d:
+            for name, table in (("one_open", "duty"), ("delivery_guard", "delivery")):
+                ddl = d.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?", (name,)).fetchone()[0]
+                for dummy in (False, True):
+                    with d:
+                        d.execute(f"DROP TRIGGER {name}")
+                        if dummy:
+                            d.execute(f"CREATE TRIGGER {name} BEFORE INSERT ON {table} BEGIN SELECT 1; END")
+                    with self.subTest(trigger=name, dummy=dummy):
+                        with self.assertRaisesRegex(schema.MigrationError, name):
+                            schema.upgrade(d, schema.ASSETS_DIR)
+                    with d:
+                        d.execute(f"DROP TRIGGER IF EXISTS {name}")
+                        d.execute(ddl)
+
+    def test_startup_rejects_existing_v5_without_delivery_guard(self):
+        from backend.server import server
+
+        schema.initialize_database(self.db)
+        with closing(connect_validated(self.db)) as d, d:
+            d.execute("DROP TRIGGER delivery_guard")
+        with self.assertRaisesRegex(schema.MigrationError, "delivery_guard"):
+            with server(port=0, db_path=self.db):
+                pass
 
     def test_v5_bad_discrepancy_invariant_is_detected(self):
         schema.initialize_database(self.db)

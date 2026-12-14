@@ -24,7 +24,7 @@ Baseline lama 75/75 E2E dan 61/61 backend bertambah menjadi 81/81 dan 73/73 mela
 - Masalah asli: pratinjau hanya dimuat sekali dengan `active.id`; mengubah pengeluaran tidak memperbarui expected; tidak ada langkah konfirmasi; kegagalan pratinjau menyisakan formulir yang tetap dapat dipakai.
 - Akar masalah: `previewClose(active.id)` tanpa `expenses`, submit langsung menutup, state pratinjau tidak diinvalidasi.
 - Berkas: `frontend/src/features/cashier/CloseShiftPage.tsx`, `backend/server.py` (`_handle_preview_close`, `_handle_close`), `frontend/src/api/client.ts`.
-- Perilaku kini: pratinjau server-authoritative dengan `expenses` saat ini (invalid -> 400, tanpa fallback diam-diam); perubahan pengeluaran menandai pratinjau kedaluwarsa dan menonaktifkan tombol tutup sampai "Perbarui Pratinjau"; dialog konfirmasi menampilkan expected, selisih kas, selisih stok sebelum Confirm/Cancel; server memvalidasi ulang `preview_expected`/`preview_stock` di dalam transaksi dan menolak snapshot basi dengan 409. Ekstensi kontrak minimal yang kompatibel: field opsional `preview_expected` dan `preview_stock` pada `/api/close`.
+- Perilaku kini: pratinjau server-authoritative dengan `expenses` saat ini (invalid -> 400, tanpa fallback diam-diam); perubahan pengeluaran menandai pratinjau kedaluwarsa dan menonaktifkan tombol tutup sampai "Perbarui Pratinjau"; dialog konfirmasi menampilkan expected, selisih kas, selisih stok sebelum Confirm/Cancel; server memvalidasi ulang `preview_expected`/`preview_stock` di dalam transaksi dan menolak snapshot basi dengan 409. F3-R2 memperketat field tersebut menjadi wajib pada alur F3 (lihat R06).
 - Tes: `test_preview_close_uses_supplied_expenses_and_rejects_invalid` (50000+48000-5000=93000, QRIS dikeluarkan), `test_close_rejects_stale_preview_snapshot_and_oversized_ints`; E2E `f3-flow` + `f3-evidence-flow` K18/K19 dengan dialog Confirm.
 - Bukti: `docs/evidence/f3-ui-verifikasi/stitch/k19-preview-1440.png`, `k18-form-filled-1440.png`, `docs/evidence/f3/screens/03-close-discrepancy.png`.
 
@@ -67,7 +67,7 @@ Baseline lama 75/75 E2E dan 61/61 backend bertambah menjadi 81/81 dan 73/73 mela
 ### F3-AUD-07 — Hasil mutasi tak dikenal — PASS (dengan instruksi rekonsiliasi)
 - Masalah asli: timeout/putus koneksi dapat diperlakukan sebagai penolakan definitif sehingga operator mengirim ulang membabi buta.
 - Berkas: `frontend/src/api/client.ts` (klasifikasi), `OpenShiftPage.tsx`, `DeliveryPage.tsx`, `CloseShiftPage.tsx`, `CatalogPage.tsx`, `backend/server.py` (`_handle_delivery`).
-- Perilaku kini: error jaringan/backend-tidak-terjangkau menandai hasil "belum pasti" — field isian (termasuk delivery `ref`/`qty` persis) dipertahankan, submit dinonaktifkan, dan ditampilkan instruksi "Periksa Status Server" (tanpa retry otomatis). Delivery dengan `ref` sama persis bersifat idempoten; balapan konkuren diselesaikan sebagai duplicate tanpa menambah stok dua kali.
+- Perilaku kini (diperketat F3-R2/R03): error jaringan/backend-tidak-terjangkau menandai hasil "belum pasti" — payload & identitas asli dibekukan, formulir terkunci sampai rekonsiliasi manual/status tuple selesai; server dapat dijangkau saja tidak membuka kunci. Delivery dengan `ref` sama persis bersifat idempoten; balapan konkuren diselesaikan sebagai duplicate tanpa menambah stok dua kali.
 - Tes: `test_concurrent_same_ref_delivery_increments_once`; E2E K17 duplicate.
 
 ### F3-AUD-08 — Aksi dashboard terhubung — PASS
@@ -101,7 +101,7 @@ Baseline lama 75/75 E2E dan 61/61 backend bertambah menjadi 81/81 dan 73/73 mela
 ### F3-AUD-13 — Integritas migrasi & database — PASS
 - Masalah asli: `user_version=5` langsung return tanpa validasi objek wajib.
 - Berkas: `backend/schema.py` (`_validate_v5`), `backend/test_migration.py`.
-- Perilaku kini: validasi tabel/kolom/view/trigger wajib, `foreign_key_check`, `integrity_check`, serta invariant selisih (`diff = phys - sys`, `check_status` valid) dijalankan juga untuk v5 dan sebelum stamp v5; precursor F4 `rejected_uuid` (v4.2) tidak dipakai/ditabrak — tidak ada revisi baru yang ditambahkan pada koreksi ini. Rollback transaksional teruji dengan kegagalan injeksi; tidak ada reset destruktif.
+- Perilaku kini: validasi tabel/kolom/view/trigger wajib, `foreign_key_check`, `integrity_check`, serta invariant selisih (`diff = phys - sys`, `check_status` valid) dijalankan juga untuk v5 dan sebelum stamp v5; precursor F4 `rejected_uuid` (v4.2) tidak dipakai/ditabrak. F3-R2 menambahkan revisi marker di dalam v5 untuk `cash_diff_reason` dan validasi `one_open`/`delivery_guard` (lihat R02/R06). Rollback transaksional teruji dengan kegagalan injeksi; tidak ada reset destruktif.
 - Tes: `test_v5_malformed_schema_is_detected`, `test_v5_bad_discrepancy_invariant_is_detected`, `test_v4_upgrade_rolls_back_on_failure`.
 
 ### SEC-01 — Batas integer — PASS
@@ -127,3 +127,61 @@ Baseline lama 75/75 E2E dan 61/61 backend bertambah menjadi 81/81 dan 73/73 mela
 1. Re-review independen atas commit koreksi ini + manual UAT (1440/768/390/320, tinggi desktop pendek, username panjang) belum dilakukan — status F3 tetap pending.
 2. Push commit koreksi: lihat status push pada `docs/F3_COMPLETION_REPORT.md` (jangan force-push).
 3. Kebijakan operasional BUG-10 tetap pending mitra; approval/penyesuaian stok tetap F5.
+
+## Koreksi final F3-R2 — integritas transaksional & pemulihan
+
+Baseline yang direview: `a61bde9b123d7f25fff8fe06a976f3f0e13e154e`. Sembilan dari 13 temuan F3-AUD sebelumnya sudah tertutup pada review statis; R01–R06 menutup celah tersisa tanpa membuka kembali F0–F3 atau memulai F4.
+
+### R01 — Integritas aktivasi paket — PASS
+- Reproduksi RED: paket baru terinsert `is_active=1` (`[('paket',1)] != [('paket',0)]`); aktivasi tanpa komposisi diterima (`200 != 400`).
+- Akar masalah: `add` menyalin `is_active` dari body; update tidak memeriksa `package_composition`.
+- Perbaikan: paket baru selalu draft `is_active=0`; komposisi kanonik komponen internal 5 x 8 boleh ditambahkan ke draft; aktivasi hanya lewat `catalog.update` bila komposisi persis valid, selain itu 400. Daftar kasir menyembunyikan paket legacy aktif tak lengkap tanpa mengubah baris/histori. Stok internal id 5 tetap terproteksi.
+- Tes: `test_new_package_is_an_inactive_draft`, `test_composition_can_be_added_to_inactive_draft_only`, `test_missing_canonical_composition_rejects_only_package_activation`, `test_package_update_preserves_history_and_shared_stock_protection`, `test_legacy_active_package_without_canonical_composition_is_hidden_from_cashier`.
+
+### AUD-06 lanjutan — kegagalan commit deferred — PASS
+- Tes lama trigger statement dipertahankan. Tes baru membangun FK `package_composition` sebagai `DEFERRABLE INITIALLY DEFERRED` sehingga pelanggaran baru terdeteksi saat COMMIT: respons bukan 200 (503) dan isi `catalog`/`package_composition` persis kembali seperti sebelum untuk jalur catalog-add dan compose.
+- Tes: `test_deferred_fk_failure_rolls_back_catalog_and_composition`.
+
+### R02 — Persistensi alasan selisih kas — PASS
+- Reproduksi RED gabungan awal `FAILED (failures=7, errors=1)`; skenario HTTP awal juga gagal karena alasan kas-only tidak tersimpan.
+- Akar masalah: alasan wajib bila `cash_diff!=0 || phys_diff!=0`, tetapi hanya ditulis ke `stock_discrepancy` ketika `phys_diff!=0`.
+- Perbaikan: kolom aditif nullable `duty.cash_diff_reason`; bila `cash_diff!=0` alasan ter-trim disimpan di sana, bila kas cocok tetap `NULL`. Tidak dibuat stock discrepancy palsu. Migrasi tetap `user_version=5` dengan marker eksplisit `duty_f3_r02_marker(revision=1)`; `user_version=6` dicadangkan untuk F4/`rejected_uuid`. Alasan tampil di `history` `/api/state` hanya untuk owner/pemilik duty.
+- Tes: `test_close_claims_85_50000_48000_93000_90000_min3000` (stok 85=85, 50000+48000-5000=93000, deposit 90000, `cash_diff=-3000`; verifikasi koneksi DB dibuka ulang), `test_audit_history_authorized_visibility`, `test_close_requires_preview_snapshot_values`, `test_fresh_and_repeated_upgrade_preserve_historical_null`, `test_v5_without_column_upgrades_and_preserves_data`.
+
+### R03 — Hasil mutasi belum pasti — PASS (rekonsiliasi manual untuk non-delivery)
+- Reproduksi RED: unit helper belum ada; subset E2E recovery `10 failed, 1 passed`.
+- Akar masalah: CatalogPage hanya menandai `uncertain` tetapi tombol/handler tetap dapat mengirim ulang; state terbaca dapat dianggap selesai.
+- Perbaikan: payload & identitas asli dibekukan per pemilik di `sessionStorage`; kunci berlaku di handler dan semua kontrol pada Catalog/Open/Delivery/Close, bertahan reload/remount/navigasi, dan tidak dibuka oleh `/api/state` yang sukses. HTTP definitif 4xx (selain 429) membuka kunci; jaringan/5xx/429/respons sukses malformed tetap terkunci. Delivery direkonsiliasi lewat status read-only `POST /api/delivery {action:"status",shift,ref,qty}`; hanya `recorded` untuk tuple persis yang menyelesaikan operasi asli — tuple lama tidak pernah dikirim ke shift baru. Open/close/catalog memakai panel rekonsiliasi manual eksplisit (periksa bukti + atestasi); close menyimpan preview, `preview_expected/preview_stock`, dan idempotency key asli.
+- Tes: `frontend/src/tests/e2e/f3-recovery.spec.ts` (17 skenario: commit-lalu-respons-hilang, gagal sebelum commit, state reachable, status gagal/malformed, tanpa duplikat produk/stok, lintas-shift) dan `pendingMutation.test.ts`.
+- Keterbatasan tersisa: untuk open/close/catalog tidak ada endpoint status operasi asli pada kontrak F3, sehingga penyelesaian mengandalkan atestasi manual operator (bukan jurnal pending F4). Kunci frontend berada di `sessionStorage` per browser/origin/pemilik; membersihkan data situs dapat menghapus kunci lokal, tetapi server tetap diminta memeriksa bukti sebelum operasi baru.
+
+### R04 — Konsistensi transaksi close/delivery — PASS
+- Reproduksi RED: `AssertionError: 200 != 409` pada kedua urutan — close menerima snapshot basi setelah kiriman commit, dan kiriman sesudah close tercommit diterima 200.
+- Akar masalah: close membaca stok/duty/penjualan tunai sebelum write pertama dalam transaksi deferred; delivery membaca duty sebelum insert tanpa reservasi awal.
+- Perbaikan: close dan delivery penerimaan memakai `BEGIN IMMEDIATE` sebelum snapshot/validasi apa pun, ditambah kunci proses yang sama dalam satu proses server agar antrean HTTP deterministik; snapshot close (`sys_close`, expected, audit) dan insert dicommit atomik sebelum respons sukses. Delivery sesudah close ditolak guard aktif.
+- Tes: `test_delivery_committed_before_close_snapshot_rejects_stale_preview` (kiriman commit selama close menunggu -> 409, shift tetap aktif, `sys_close` NULL, stok naik tepat 10) dan `test_close_committed_first_rejects_later_delivery` (close 200 dengan `sys_close/phys_close` benar -> delivery 409, nol baris kiriman baru, stok tidak bergerak). Tes konkuren ref sama yang lama dipertahankan terpisah.
+
+### R05 — Klasifikasi error CSRF eksplisit — PASS
+- Reproduksi RED: backend CSRF `Ran 8 — FAILED (failures=7, errors=1)`; frontend `24 tests — 17 failed | 7 passed`.
+- Akar masalah: semua 403 diperlakukan sama; client tidak dapat membedakan CSRF pra-mutasi dari RBAC/origin dan tidak terikat pada sesi asal.
+- Perbaikan: server mengembalikan `code` + `retryable` (`csrf_failed`, `session_changed`, `forbidden`, `invalid_origin`) dan `session_guard` opaque per sesi pada `/api/csrf-token` dan `/api/session`. Header `X-Session-Guard` yang tidak cocok ditolak sebagai `session_changed` sebelum mutasi. Client hanya refresh+retry satu kali untuk `csrf_failed` bila generation/token/guard masih sama dan refresh menghasilkan token baru dengan guard sama; RBAC/origin/401/429/5xx/jaringan/malformed tidak pernah di-retry.
+- Tes: `backend/test_csrf_classification.py` (8 tes: RBAC vs CSRF, origin, guard stabil/rotasi sesi sama, guard salah blokir pre-mutation, login/logout stale) dan `frontend/src/tests/unit/csrf-client.test.ts` (24 tes).
+
+### R06 — Validasi & invariant migrasi — PASS
+- Perbaikan: `shift` delivery memakai batas safe-integer dua sisi (bool/fraksi/negatif/raksasa -> 400); `_is_safe_int` juga menolak nilai di bawah -2^53+1. Preview dan close sepakat memakai expected bertanda — `expenses` tidak dibatasi terhadap kas karena tidak ada aturan bisnisnya, sehingga expected negatif valid. `preview_expected`/`preview_stock` wajib pada alur F3 (absen -> 400, mismatch -> 409). Startup server selalu upgrade/validasi DB terpilih sebelum bind. `_validate_v5` memverifikasi SQL ternormalisasi `one_open` dan `delivery_guard`, kolom/marker/view R02, FK/integrity, dan invariant selisih.
+- Tes: `test_delivery_status_lookup_and_oversized_shift_validation`, `test_close_requires_confirmed_preview_and_supports_signed_expected`, `test_close_requires_preview_snapshot_values`, `test_v5_rejects_missing_and_dummy_shift_guards`, `test_startup_rejects_existing_v5_without_delivery_guard`, `test_upgrade_recreates_missing_trigger_and_rolls_back_atomically`.
+
+### Regresi akhir F3-R2 (isolated synthetic DB/server, retries=0)
+
+| Suite | Hasil |
+|---|---|
+| Backend unittest penuh (`test_migration`, `test_shift`, `test_shift_open`, `test_shift_close`, `test_shift_close_r02`, `test_catalog_inventory`, `test_csrf_classification`, `test_dashboard`, `test_f1_preflight`) | **100/100 OK** (161.970s) |
+| F1 integration runner | **59/59, ALL TESTS PASSED** |
+| Defensive preflight (termasuk dalam 100 backend di atas) | PASS |
+| TypeScript / ESLint | PASS 0 |
+| Vitest | **99/99** (11 berkas) |
+| Production build | PASS (62 modul; logo ter-bundle) |
+| Playwright penuh `CIHUY_E2E_PORT=54174 --workers=1 --retries=0` | **98/98 passed** |
+| OpenAPI YAML + validasi semantik | PASS |
+
+Status tetap **F3 IMPLEMENTATION COMPLETE — PENDING INDEPENDENT RE-REVIEW AND MANUAL UAT**. F3 tidak dinyatakan diterima, F4 tidak dimulai, BUG-10 tetap pending mitra, dan hardening produksi SEC-03 tetap F7.

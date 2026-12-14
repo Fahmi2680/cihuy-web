@@ -53,11 +53,13 @@ Gagal:
   "owner": "string (PROPOSED, opsional)",
   "rejection_status": "definitive_rejected|conflict (PROPOSED, opsional)",
   "error_code": "string (PROPOSED, opsional)",
+  "code": "csrf_failed|session_changed|forbidden|invalid_origin (F3-R2, opsional)",
+  "retryable": "boolean (F3-R2, opsional)",
   "rejected_at": "timestamp (PROPOSED, opsional)"
 }
 ```
 
-Status HTTP: 200 sukses, 400 validasi, 401 auth, 403 RBAC, 404 tidak ditemukan, 409 konflik (idempotensi, stok, shift), 503 DB tidak tersedia.
+Status HTTP: 200 sukses, 400 validasi, 401 auth, 403 dengan klasifikasi eksplisit pada field `code` (`csrf_failed`, `session_changed`, `forbidden`, `invalid_origin`), 404 tidak ditemukan, 409 konflik (idempotensi, stok, shift, snapshot pratinjau basi), 503 DB tidak tersedia. Hanya `csrf_failed` yang `retryable=true` pada kontrak F3-R2.
 
 Semua respons menyertakan header `Cache-Control: no-store`.
 
@@ -75,12 +77,12 @@ Sumber: central/service.py, fungsi dispatch(d, op, b, token) di baris 144. Total
 | EP-002 | logout | /api/logout | POST | Ya | Semua | Hapus session | Existing | service.py:167-169 |
 | EP-003 | state | /api/state | POST | Ya | Semua | Dashboard, query transaksi by key, pending recovery | Existing | service.py:219-254 |
 | EP-004 | open | /api/open | POST | Ya | Semua | Buka shift (slot, incoming, physical, float_cash) | Existing | service.py:255-263 |
-| EP-005 | delivery | /api/delivery | POST | Ya | Semua | Terima kiriman stok (shift, qty, ref) | Existing | service.py:264-279 |
+| EP-005 | delivery | /api/delivery | POST | Ya | Semua | Terima kiriman stok (action=receive/status; shift, qty, ref) | Existing + F3-R2 status read-only | service.py:264-279 |
 | EP-006 | sale | /api/sale | POST | Ya | Semua | Catat penjualan (shift, key, confirmed, method, received, items) | Existing | service.py:282-412 |
-| EP-007 | close | /api/close | POST | Ya | Semua | Tutup shift (shift, physical, expenses, deposit) | Existing | service.py:413-429 |
-| EP-008 | preview-close | /api/preview-close | POST | Ya | Semua | Pratinjau tutup shift tanpa mengubah data | Existing | service.py:430-443 |
-| EP-009 | catalog | /api/catalog | POST | Ya | Semua (add/update owner-only) | Lihat/tambah/update katalog | Existing | service.py:444-470 |
-| EP-010 | package-composition | /api/package-composition | POST | Ya | Semua (add owner-only) | Lihat/tambah komposisi paket | Existing | service.py:471-481 |
+| EP-007 | close | /api/close | POST | Ya | Semua | Tutup shift (shift, physical, expenses, deposit, reason kondisional, preview_expected, preview_stock) | Existing + F3 snapshot wajib | service.py:413-429 |
+| EP-008 | preview-close | /api/preview-close | POST | Ya | Semua | Pratinjau tutup shift tanpa mengubah data (shift, expenses opsional) | Existing + F3 expenses | service.py:430-443 |
+| EP-009 | catalog | /api/catalog | POST | Ya | Semua (add/update owner-only) | Lihat/tambah/update katalog; paket baru adalah draft nonaktif | Existing + F3-R2 activation guard | service.py:444-470 |
+| EP-010 | package-composition | /api/package-composition | POST | Ya | Semua (add owner-only) | Lihat/tambah komposisi kanonik paket (komponen 5 x 8), termasuk pada draft | Existing + F3-R2 | service.py:471-481 |
 | EP-011 | correction | /api/correction | POST | Ya | Semua (owner-only untuk beberapa aksi) | Lihat/tambah koreksi transaksi/stok | Existing | service.py:482-600 |
 | EP-012 | report | /api/report | POST | Ya | Semua (owner-only semua data) | Laporan penjualan | Existing | service.py:601-663 |
 | EP-013 | cashier | /api/cashier | POST | Ya | Owner only | Manajemen akun kasir | Existing | service.py:166-218 |
@@ -179,8 +181,10 @@ Response (dashboard, service.py:254):
   "role": "owner|kasir",
   "active": {"id": int, "slot": "Pagi|Sore", "user": "string"} | null,
   "busy": boolean,
+  "shift_state": "none|own|other",
+  "discrepancy_count": "int|null (owner saja)",
   "history": [
-    {"id": int, "slot": "Pagi|Sore", "cash_sales": int, "qr_sales": int, "phys_diff": int, "cash_diff": int}
+    {"id": int, "slot": "Pagi|Sore", "cash_sales": int, "qr_sales": int, "phys_diff": int, "cash_diff": int, "cash_diff_reason": "string|null"}
   ]
 }
 ```
@@ -204,7 +208,7 @@ Response (by key):
 }
 ```
 
-Auth: Yes. Kasir hanya melihat riwayat own shifts; owner melihat semua. Resource ownership: key query hanya mengembalikan sale jika seller == u atau role == owner, otherwise `{sale: null}`.
+Auth: Yes. Kasir hanya melihat riwayat own shifts; owner melihat semua. `cash_diff_reason` mengikuti scope riwayat yang sama. Resource ownership: key query hanya mengembalikan sale jika seller == u atau role == owner, otherwise `{sale: null}`.
 
 Source: service.py:219-254
 
@@ -253,7 +257,19 @@ Response:
 }
 ```
 
-Validasi: ref unik per (duty_id, ref). Shift harus aktif dan milik kasir.
+Request status (read-only, F3-R2):
+```json
+{
+  "action": "status",
+  "shift": int,
+  "qty": int,
+  "ref": "string"
+}
+```
+
+Response status: `{ok: true, action: "status", shift, ref, qty, state: "recorded|not_recorded|conflict"}`. Status `recorded` hanya untuk tuple `(shift, ref, qty)` milik operator terautentikasi, termasuk bila shift sudah tutup; `conflict` berarti ref dipakai operator/qty lain. Status tidak memutasi stok.
+
+Validasi: ref unik per (duty_id, ref). Penerimaan memakai transaksi `BEGIN IMMEDIATE` bersama kunci proses untuk snapshot/cek duty/insert; shift harus aktif dan milik kasir. `shift` wajib integer aman JavaScript (`-(2^53-1)..2^53-1`, tanpa bool/fraksi); negatif/raksasa -> 400.
 
 Catatan: Field bernama `shift` (bukan duty_id).
 
@@ -311,7 +327,11 @@ Request (service.py:415-425):
   "shift": int,
   "physical": int,
   "expenses": int,
-  "deposit": int
+  "deposit": int,
+  "reason": "string (wajib bila phys_diff atau cash_diff != 0)",
+  "idempotency_key": "string (wajib bila ada selisih stok)",
+  "preview_expected": int,
+  "preview_stock": int
 }
 ```
 
@@ -325,6 +345,8 @@ Response (service.py:429):
 }
 ```
 
+Validasi F3-R2: `preview_expected` dan `preview_stock` wajib pada alur F3 dan divalidasi ulang terhadap snapshot transaksi `BEGIN IMMEDIATE` (float + tunai aktif - expenses; stok sistem); mismatch -> 409 dan shift tetap aktif. `expected` boleh negatif bila expenses melebihi float + penjualan tunai; `expenses` sendiri tetap >= 0 karena tidak ada aturan bisnis yang membatasinya terhadap kas. Bila `cash_diff != 0`, `reason` yang sama disimpan pada `duty.cash_diff_reason` (tanpa membuat stock discrepancy palsu); bila hanya stok yang selisih, alasan juga dicatat sebagai audit `stock_discrepancy` pending. Commit harus selesai sebelum respons sukses dikirim.
+
 Source: service.py:413-429
 
 5.8 EP-008 Preview-close
@@ -332,7 +354,8 @@ Source: service.py:413-429
 Request:
 ```json
 {
-  "shift": int
+  "shift": int,
+  "expenses": "int (opsional, >= 0)"
 }
 ```
 
@@ -340,6 +363,7 @@ Response:
 ```json
 {
   "ok": true,
+  "shift": int,
   "expected": int,
   "cash_sales": int,
   "qr_sales": int,
@@ -358,7 +382,9 @@ Request (action=add, owner only): `{"action": "add", "name": "string", "price": 
 Request (action=update, owner only): `{"action": "update", "id": int, "name": "string", "price": int, "is_active": int}`
 
 Response (add): `{ok: true, id: int}`
-Response (list): `{ok: true, catalog: [...]}`
+Response (list): `{ok: true, catalog: [...] }`
+
+Validasi F3-R2: produk `paket` baru dibuat nonaktif (draft) meskipun body meminta aktif. Aktivasi paket hanya boleh lewat update bila komposisi kanoniknya persis ada (komponen internal 5 x 8); selain itu 400. Daftar kasir hanya memuat produk jual aktif dan paket aktif lengkap; paket aktif legacy tanpa komposisi kanonik disembunyikan dari kasir tanpa mengubah data historis. Stok internal id 5 tidak dapat diubah pembeliannya.
 
 Source: service.py:444-470
 
@@ -366,7 +392,9 @@ Source: service.py:444-470
 
 Request (action=add, owner only): `{"action": "add", "package_id": int, "component_id": int, "quantity": int}`
 Response (add): `{ok: true}`
-Response (list): `{ok: true, package_composition: [...]}`
+Response (list): `{ok: true, package_composition: [...] }`
+
+Validasi F3-R2: paket harus ada, bertipe paket, aktif atau draft, dan bercabang PLAJU; komponen hanya stok internal id 5 dengan `quantity=8`; paket-ke-paket, referensi diri, dan kuantitas lain -> 400, duplikat -> 409. Menambah komposisi tidak otomatis mengaktifkan paket.
 
 Source: service.py:471-481
 
@@ -577,10 +605,12 @@ Validasi: Hanya owner. check_status tidak boleh 'approved' atau 'rejected'. Idem
 - owner_only = {'correction', 'qr-reconciliation', 'report', 'cashier'}
 - Kasir yang mengakses endpoint owner-only menerima Problem(403)
 
-6.3 CSRF (proposed)
+6.3 CSRF (F3-R2)
 
-- Proteksi CSRF diperlukan saat menggunakan HttpOnly Cookie (target web)
-- Token CSRF diambil via endpoint /api/csrf-token (proposed new)
+- Proteksi CSRF diperlukan saat menggunakan HttpOnly Cookie (target web).
+- Token diambil via `GET /api/csrf-token`; sesi aktif juga menerima `session_guard` opaque yang stabil per sesi (bukan cookie/digest/token sesi). Klien mengirim `X-Session-Guard` untuk mengikat refresh/retry ke sesi yang sama.
+- Penolakan CSRF pra-mutasi memakai `403 {code:"csrf_failed", retryable:true}`. Klien hanya boleh refresh + retry tepat satu kali bila code tersebut terkonfirmasi server dan guard/generation sesi tidak berubah.
+- `403 {code:"forbidden"}` adalah RBAC, `{code:"invalid_origin"}` adalah origin, dan `{code:"session_changed"}` berarti guard tidak cocok dengan sesi aktif; ketiganya `retryable:false` dan tidak boleh di-retry. Kegagalan jaringan dan respons sukses malformed juga bukan izin retry.
 
 ================================================================================
 7. ERROR TAXONOMY
@@ -591,6 +621,9 @@ Validasi: Hanya owner. check_status tidak boleh 'approved' atau 'rejected'. Idem
 | VALIDATION_ERROR | Validation | Input tidak valid | 400 | Tidak |
 | AUTH_ERROR | Authentication | Kredensial salah | 401 | Tidak |
 | AUTHZ_ERROR | Authorization | Tidak memiliki hak akses | 403 | Tidak |
+| CSRF_FAILED | CSRF | Token CSRF tidak valid/tidak ada, penolakan terkonfirmasi pra-mutasi | 403 | Ya, satu kali setelah refresh pada sesi yang sama |
+| SESSION_CHANGED | Session binding | `X-Session-Guard` tidak cocok dengan sesi aktif | 403 | Tidak |
+| INVALID_ORIGIN | Origin | Origin tidak diizinkan | 403 | Tidak |
 | IDEMPOTENCY_CONFLICT | Business rule | Key sama, fingerprint berbeda | 409 | Tidak |
 | DEFINITIVE_REJECTION | Business rule | Transaksi ditolak definitif dengan metadata lengkap (idempotency key, fingerprint, owner, status, error code, timestamp) | 409 | Tidak |
 | INSUFFICIENT_STOCK | Business rule | Stok tidak mencukupi | 409 | Tidak |

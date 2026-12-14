@@ -10,10 +10,11 @@ required for F1 authentication and session management is applied:
 * Views: stock, receipt, summary
 * Triggers: one_open, check_stock_non_negative, check_sale_item_active,
   revoke_inactive_cashier, snapshot_sale_item_name
-* Schema version marker: user_version=4
+* Schema version marker: user_version=5 (v4.1 stock_discrepancy + revisi F3/R02
+  duty.cash_diff_reason bertanda duty_f3_r02_marker revision 1)
 
-Stock discrepancy (v4.1) and definitive rejection metadata (v4.2) migrations
-remain scheduled before F3 and F4 respectively and are NOT applied here.
+Migrasi penolakan definitif (v4.2) dicadangkan sebagai versi teknis 6 untuk
+F4 dan TIDAK diterapkan di sini; user_version tetap 5 selama F3.
 
 Synthetic fixtures only — no operational data is copied.
 """
@@ -31,6 +32,40 @@ from pathlib import Path
 from .database import connect_validated, resolve_database_path
 
 ASSETS_DIR = Path(__file__).resolve().parents[1] / "backend" / "schema_assets"
+
+# Revisi F3 (R02) di dalam user_version 5: kolom alasan selisih kas pada duty.
+# Marker eksplisit membedakan v5 lama (pra-R02, tanpa kolom) dari v5 kini,
+# sehingga migrasi aditif dapat idempoten tanpa menyamarkan perubahan sebagai
+# no-op. Versi teknis 6 tetap dicadangkan untuk rejected_uuid F4 (v4.2).
+F3_R02_REVISION = 1
+_ONE_OPEN_SQL = (
+    "CREATE TRIGGER one_open BEFORE INSERT ON duty "
+    "WHEN EXISTS(SELECT 1 FROM duty WHERE closed IS NULL) "
+    "BEGIN SELECT RAISE(ABORT,'Masih ada shift aktif'); END"
+)
+_DELIVERY_GUARD_SQL = (
+    "CREATE TRIGGER delivery_guard BEFORE INSERT ON delivery "
+    "WHEN NOT EXISTS (SELECT 1 FROM duty WHERE id=NEW.duty_id AND user=NEW.receiver AND closed IS NULL) "
+    "BEGIN SELECT RAISE(ABORT,'Shift kasir tidak aktif'); END"
+)
+
+
+def _normalize_sql(sql):
+    return " ".join((sql or "").strip().rstrip(";").lower().split())
+
+
+def _f3_r02_marker_revision(d):
+    """None bila marker F3 belum ada; selain itu revision tersimpan."""
+    exists = scalar(
+        d,
+        "select count(*) from sqlite_master where type='table' and name='duty_f3_r02_marker'",
+    )
+    if not exists:
+        return None
+    rows = d.execute("select revision from duty_f3_r02_marker").fetchall()
+    if len(rows) != 1:
+        raise MigrationError("duty_f3_r02_marker revision tidak valid")
+    return rows[0][0]
 
 CENTRAL = (
     "CREATE TABLE session(digest TEXT PRIMARY KEY,user TEXT NOT NULL REFERENCES cashier(user),expires INTEGER NOT NULL)",
@@ -117,8 +152,14 @@ def upgrade(d, assets):
         d.execute("BEGIN IMMEDIATE")
         version = scalar(d, "pragma user_version")
         if version == 5:
+            revision = _f3_r02_marker_revision(d)
+            if revision is None:
+                # v5 lama pra-R02: terapkan revisi F3 secara aditif + atomik.
+                _apply_f3_r02(d)
+            elif revision != F3_R02_REVISION:
+                raise MigrationError("Unknown F3 R02 marker revision")
             _validate_v5(d)
-            return  # Sudah di v4.1; validasi objek wajib tetap dijalankan (AUD-13).
+            return  # user_version tetap 5; F4 berikutnya memakai versi 6.
         if version not in range(5):
             raise MigrationError(f"Unsupported central schema version {version}")
         if version == 4 and scalar(
@@ -135,6 +176,7 @@ def upgrade(d, assets):
             # v4.1 — stok selisih (discrepancy), disiapkan sebelum F3.
             # Tidak merusak data historis; hanya menambahkan tabel pencatatan.
             _apply_v41(d)
+            _apply_f3_r02(d)
             _validate_v5(d)
             d.execute("pragma user_version=5")
             return
@@ -176,8 +218,39 @@ def upgrade(d, assets):
         d.execute("insert into central_migration_v4 values(1,?)", (version,))
         # v4.1 — stok selisih (discrepancy), disiapkan sebelum F3.
         _apply_v41(d)
+        _apply_f3_r02(d)
         _validate_v5(d)
         d.execute("pragma user_version=5")
+
+
+def _apply_f3_r02(d):
+    """Revisi F3/R02 (di dalam v5): alasan selisih kas pada duty.
+
+    Aditif dan idempoten: menambah duty.cash_diff_reason TEXT nullable bila
+    belum ada (nilai historis tetap NULL), menormalkan trigger penjaga shift
+    one_open/delivery_guard ke bentuk kanonis, membuat ulang view summary
+    agar kolom baru terproyeksi, lalu mencatat marker revision 1. Tidak
+    mengubah data duty/sale/stok yang sudah ada. Transaksional oleh pemanggil
+    (upgrade memakai BEGIN IMMEDIATE), jadi kegagalan di tengah rollback utuh.
+    Versi teknis tetap 5; F4 (rejected_uuid/v4.2) berikutnya naik ke 6.
+    """
+    duty_cols = {r[1] for r in d.execute("pragma table_info(duty)")}
+    if "cash_diff_reason" not in duty_cols:
+        d.execute("alter table duty add column cash_diff_reason text")
+    d.execute("drop trigger if exists one_open")
+    d.execute(_ONE_OPEN_SQL)
+    d.execute("drop trigger if exists delivery_guard")
+    d.execute(_DELIVERY_GUARD_SQL)
+    d.execute("drop view if exists summary")
+    d.execute(
+        """CREATE VIEW summary AS SELECT v.*,float_cash+cash_sales-coalesce(expenses,0) expected FROM (
+           SELECT d.*,coalesce(sum(s.cash_amount),0) cash_sales,coalesce(sum(s.qr_amount),0) qr_sales
+           FROM duty d LEFT JOIN sale s ON s.duty_id=d.id AND s.status='aktif' GROUP BY d.id) v"""
+    )
+    d.execute(
+        "create table if not exists duty_f3_r02_marker(revision integer primary key check(revision=1))"
+    )
+    d.execute("insert or ignore into duty_f3_r02_marker values(1)")
 
 
 def _validate_v5(d):
@@ -212,6 +285,28 @@ def _validate_v5(d):
     triggers = {r[0] for r in d.execute("select name from sqlite_master where type='trigger'")}
     if not {"check_stock_non_negative", "check_sale_item_active"} <= triggers:
         raise MigrationError("Required triggers missing")
+    for name, expected in (("one_open", _ONE_OPEN_SQL), ("delivery_guard", _DELIVERY_GUARD_SQL)):
+        row = d.execute(
+            "select sql from sqlite_master where type='trigger' and name=?", (name,)
+        ).fetchone()
+        if row is None or _normalize_sql(row[0]) != _normalize_sql(expected):
+            raise MigrationError(f"Required trigger {name} missing or invalid")
+    duty_cols = {r[1]: r for r in d.execute("pragma table_info(duty)")}
+    if "cash_diff_reason" not in duty_cols:
+        raise MigrationError("duty.cash_diff_reason missing")
+    cash_col = duty_cols["cash_diff_reason"]
+    if cash_col[2].upper() != "TEXT" or cash_col[3] != 0:
+        raise MigrationError("duty.cash_diff_reason must be nullable TEXT")
+    if scalar(
+        d,
+        "select count(*) from duty where cash_diff_reason is not null and trim(cash_diff_reason)=''",
+    ):
+        raise MigrationError("duty.cash_diff_reason must not be blank")
+    if _f3_r02_marker_revision(d) != F3_R02_REVISION:
+        raise MigrationError("duty_f3_r02_marker revision missing or unknown")
+    summary_cols = {r[1] for r in d.execute("pragma table_info(summary)")}
+    if "cash_diff_reason" not in summary_cols:
+        raise MigrationError("summary.cash_diff_reason missing")
     if d.execute("pragma foreign_key_check").fetchone():
         raise MigrationError("Foreign key violations detected")
     if scalar(d, "pragma integrity_check") != "ok":

@@ -1,10 +1,23 @@
 // F3-A: Buka shift operasional (AUD-08/AUD-09/AUD-10).
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useOutletContext } from 'react-router-dom'
-import { openShift, isApiError, type OpenShiftResponse } from '@/api/client'
+import { openShift, type OpenShiftRequest, type OpenShiftResponse } from '@/api/client'
 import { fetchShiftState, type ShiftStateKind } from '@/features/f3/activeShift'
 import { Button, FormField, IntegerInput, CurrencyInput, Alert, LoadingSkeleton } from '@/components/ui'
 import { Header } from '@/components/layout/Header'
+import { formatCurrency } from '@/types/index'
+import {
+  classifyMutationOutcome,
+  clearPendingMutation,
+  currentPendingOwner,
+  freezeExactPayload,
+  isSafeIntegerValue,
+  mutationErrorMessage,
+  readPendingMutation,
+  writePendingMutation,
+  type PendingMutation,
+} from '@/features/f3/pendingMutation'
+import { PendingMutationPanel, type ManualOutcome } from '@/features/f3/PendingMutationPanel'
 
 export function OpenShiftPage() {
   const navigate = useNavigate()
@@ -17,41 +30,110 @@ export function OpenShiftPage() {
   const [physical, setPhysical] = useState<number | null>(0)
   const [floatCash, setFloatCash] = useState<number | null>(0)
   const [submitting, setSubmitting] = useState(false)
-  const [uncertain, setUncertain] = useState(false)
+  const [pending, setPending] = useState<PendingMutation<OpenShiftRequest> | null>(null)
+  const [checkingEvidence, setCheckingEvidence] = useState(false)
+  const [evidenceText, setEvidenceText] = useState<string | null>(null)
+  const [evidenceFailed, setEvidenceFailed] = useState(false)
+  const [manualOutcome, setManualOutcome] = useState<ManualOutcome | null>(null)
+  const [evidenceOutcome, setEvidenceOutcome] = useState<ManualOutcome | null>(null)
+  const [attested, setAttested] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
   const [result, setResult] = useState<OpenShiftResponse | null>(null)
+  const locked = pending !== null
+
+  const applyPendingFields = useCallback((payload: OpenShiftRequest) => {
+    setSlot(payload.slot); setIncoming(payload.incoming); setPhysical(payload.physical); setFloatCash(payload.float_cash)
+  }, [])
 
   const refresh = useCallback(async () => {
+    const owner = currentPendingOwner()
+    const existing = owner ? readPendingMutation<OpenShiftRequest>(owner, 'open-shift') : null
+    if (existing) {
+      setPending(existing)
+      applyPendingFields(existing.payload)
+    }
     setKind('loading')
     const state = await fetchShiftState()
     setKind(state.kind)
-    if (state.kind !== 'unavailable') setUncertain(false)
-  }, [])
+    // State hasil baca tidak pernah membuka kunci mutasi yang belum pasti.
+  }, [applyPendingFields])
 
   useEffect(() => { void refresh() }, [refresh])
 
+  const clearLockedMutation = () => {
+    if (pending) clearPendingMutation(pending.owner, 'open-shift')
+    setPending(null)
+    setEvidenceText(null); setEvidenceFailed(false); setManualOutcome(null); setEvidenceOutcome(null); setAttested(false)
+  }
+
+  const checkEvidence = async () => {
+    if (!pending || checkingEvidence) return
+    setCheckingEvidence(true)
+    setEvidenceText(null); setEvidenceFailed(false); setManualOutcome(null); setEvidenceOutcome(null); setAttested(false)
+    try {
+      const state = await fetchShiftState()
+      if (state.kind === 'unavailable') throw new Error('Status shift tidak tersedia.')
+      if (state.kind === 'own' && state.active) {
+        const matches = state.active.slot === pending.payload.slot
+        setEvidenceOutcome(matches ? 'recorded' : null)
+        setEvidenceText(matches
+          ? `Bukti pembukaan: Shift milik Anda sudah aktif (#${state.active.id}, slot ${state.active.slot}).`
+          : `Bukti pembukaan tidak cocok: shift aktif Anda #${state.active.id} berslot ${state.active.slot}, sedangkan operasi asli berslot ${pending.payload.slot}.`)
+      } else if (state.kind === 'none') {
+        setEvidenceOutcome('not_recorded')
+        setEvidenceText('Bukti pembukaan: Tidak ada shift aktif milik Anda pada pemeriksaan terakhir.')
+      } else {
+        setEvidenceText('Bukti pembukaan tidak dapat disimpulkan karena shift aktif milik operator lain.')
+      }
+    } catch {
+      setEvidenceFailed(true)
+      setEvidenceText('Pemeriksaan bukti gagal atau responsnya tidak lengkap. Kunci tetap aktif; periksa kembali.')
+    } finally {
+      setCheckingEvidence(false)
+    }
+  }
+
+  const completeManualReconciliation = () => {
+    if (!pending || manualOutcome === null || !attested) return
+    clearLockedMutation()
+    setSlot('Pagi'); setIncoming(0); setPhysical(0); setFloatCash(0)
+    setNotice('Rekonsiliasi manual selesai. Formulir kosong aktif kembali; tidak ada pengiriman ulang operasi lama.')
+    void refresh()
+  }
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (locked || submitting) return
     if (kind !== 'none') return
     if (incoming === null || physical === null || floatCash === null) {
       setError('Lengkapi semua field.')
       return
     }
+    const owner = currentPendingOwner()
+    if (!owner) { setError('Sesi tidak berlaku. Silakan masuk kembali.'); return }
+    const payload: OpenShiftRequest = { slot, incoming, physical, float_cash: floatCash }
+    const record = writePendingMutation(owner, { kind: 'open-shift', owner, payload: freezeExactPayload(payload) })
+    setPending(record)
+    setEvidenceText(null); setEvidenceFailed(false); setManualOutcome(null); setEvidenceOutcome(null); setAttested(false)
     setSubmitting(true)
-    setError(null)
+    setError(null); setNotice(null)
     try {
-      const res = await openShift({ slot, incoming, physical, float_cash: floatCash })
+      const res = await openShift(record.payload)
       if (!res) {
+        clearPendingMutation(owner, 'open-shift'); setPending(null)
         setError('Sesi tidak berlaku. Silakan masuk kembali.')
         return
       }
+      if (!isSafeIntegerValue(res.stock) || res.stock < 0) throw new Error('Respons server tidak lengkap untuk pembukaan shift.')
+      clearPendingMutation(owner, 'open-shift'); setPending(null)
       setResult(res)
       await refresh()
     } catch (e) {
-      if (isApiError(e) && e.type === 'BACKEND_UNAVAILABLE') {
-        setUncertain(true)
-        setError('Hasil pembukaan shift belum pasti karena gangguan jaringan. Periksa status server sebelum mengirim ulang.')
+      if (classifyMutationOutcome(e) === 'definitive') {
+        clearPendingMutation(owner, 'open-shift'); setPending(null)
+        setError(mutationErrorMessage(e, 'Gagal membuka shift.'))
       } else {
-        setError(e instanceof Error ? e.message : 'Gagal membuka shift.')
+        setError('Pembukaan shift ini belum memiliki hasil pasti. Operasi asli tetap terkunci sampai direkonsiliasi.')
       }
     } finally {
       setSubmitting(false)
@@ -81,6 +163,25 @@ export function OpenShiftPage() {
           />
         )}
         {error && <Alert title="Gagal membuka shift" variant="error" message={error} dismissible onDismiss={() => setError(null)} />}
+        {notice && <Alert title="Rekonsiliasi selesai" variant="success" message={notice} dismissible onDismiss={() => setNotice(null)} />}
+        {pending && (
+          <PendingMutationPanel
+            title="Hasil pembukaan shift belum pasti"
+            summary={`Slot ${pending.payload.slot} · kiriman ${pending.payload.incoming} pcs · fisik ${pending.payload.physical} pcs · kas ${formatCurrency(pending.payload.float_cash)}.`}
+            checkLabel="Periksa bukti pembukaan"
+            onCheck={() => void checkEvidence()}
+            checking={checkingEvidence}
+            evidenceText={evidenceText}
+            evidenceFailed={evidenceFailed}
+            outcome={manualOutcome}
+            onOutcomeChange={setManualOutcome}
+            attested={attested}
+            onAttestedChange={setAttested}
+            onComplete={completeManualReconciliation}
+            completeDisabled={checkingEvidence}
+            expectedOutcome={evidenceOutcome}
+          />
+        )}
 
         {kind === 'unavailable' && (
           <>
@@ -103,19 +204,13 @@ export function OpenShiftPage() {
           </>
         )}
 
-        {kind === 'none' && (
+        {(kind === 'none' || (pending && kind !== 'unavailable')) && (
           <>
             <p className="font-body text-body-sm text-on-surface-variant">
               Stok pembuka diambil dari stok sistem terkini ditambah kiriman masuk. Kas fisik pembuka non-negatif.
             </p>
-            {uncertain && (
-              <Alert
-                title="Hasil belum pasti"
-                variant="warning"
-                message="Data yang Anda isi dipertahankan. Periksa status server terlebih dahulu; jangan mengirim ulang sampai status jelas."
-              />
-            )}
             <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-md">
+              <fieldset disabled={locked || submitting} className="contents">
               <FormField label="Slot shift" required>
                 <select
                   value={slot}
@@ -136,14 +231,11 @@ export function OpenShiftPage() {
               <FormField label="Kas pembuka (Rp)" required>
                 <CurrencyInput label="" value={floatCash} onChange={setFloatCash} min={0} placeholder="0" required aria-label="Kas pembuka" data-testid="open-float" />
               </FormField>
-              {uncertain ? (
-                <Button type="button" variant="primary" onClick={() => void refresh()}>Periksa Status Server</Button>
-              ) : (
-                <div className="flex gap-gutter-sm">
-                  <Button type="submit" variant="primary" loading={submitting} disabled={submitting}>Buka Shift</Button>
-                  <Button type="button" variant="ghost" onClick={() => navigate('/dashboard')}>Batal</Button>
-                </div>
-              )}
+              <div className="flex gap-gutter-sm">
+                <Button type="submit" variant="primary" loading={submitting} disabled={submitting || locked}>Buka Shift</Button>
+                <Button type="button" variant="ghost" onClick={() => navigate('/dashboard')}>Batal</Button>
+              </div>
+              </fieldset>
             </form>
           </>
         )}

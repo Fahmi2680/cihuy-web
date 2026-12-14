@@ -12,8 +12,24 @@ import {
 } from '@/features/f3/api'
 import { Button, FormField, IntegerInput, CurrencyInput, TextInput, Alert, LoadingSkeleton, StatusBadge, EmptyState } from '@/components/ui'
 import { Header } from '@/components/layout/Header'
-import { isApiError } from '@/api/client'
 import { formatCurrency } from '@/types/index'
+import {
+  classifyMutationOutcome,
+  clearPendingMutation,
+  currentPendingOwner,
+  freezeExactPayload,
+  isSafeIntegerValue,
+  mutationErrorMessage,
+  readPendingMutation,
+  writePendingMutation,
+  type PendingMutation,
+} from '@/features/f3/pendingMutation'
+import { PendingMutationPanel, type ManualOutcome } from '@/features/f3/PendingMutationPanel'
+
+type CatalogPendingPayload =
+  | { operation: 'add'; name: string; price: number; type: string; unit: string; branch_id?: string }
+  | { operation: 'update'; id: number; name: string; price: number; is_active: number }
+  | { operation: 'composition'; package_id: number; component_id: number; quantity: number }
 
 export function CatalogPage() {
   const context = useOutletContext<{ toggleDrawer: () => void }>()
@@ -41,10 +57,39 @@ export function CatalogPage() {
   const [pkgId, setPkgId] = useState<number | null>(null)
   const [compId, setCompId] = useState<number | null>(null)
   const [compQty, setCompQty] = useState<number | null>(8)
-  const [uncertain, setUncertain] = useState(false)
+  const [pending, setPending] = useState<PendingMutation<CatalogPendingPayload> | null>(null)
+  const [checkingEvidence, setCheckingEvidence] = useState(false)
+  const [evidenceText, setEvidenceText] = useState<string | null>(null)
+  const [evidenceFailed, setEvidenceFailed] = useState(false)
+  const [manualOutcome, setManualOutcome] = useState<ManualOutcome | null>(null)
+  const [evidenceOutcome, setEvidenceOutcome] = useState<ManualOutcome | null>(null)
+  const [attested, setAttested] = useState(false)
+  const locked = pending !== null
+
+  const applyPendingFields = useCallback((payload: CatalogPendingPayload) => {
+    if (payload.operation === 'add') {
+      setName(payload.name); setPrice(payload.price); setType(payload.type); setUnit(payload.unit)
+    } else if (payload.operation === 'update') {
+      setEditingId(payload.id); setEditName(payload.name); setEditPrice(payload.price); setEditActive(payload.is_active)
+    } else {
+      setPkgId(payload.package_id); setCompId(payload.component_id); setCompQty(payload.quantity)
+    }
+  }, [])
+
+  const resetAllForms = useCallback(() => {
+    setName(''); setPrice(0); setType('eceran'); setUnit('pcs')
+    setEditingId(null); setEditName(''); setEditPrice(0); setEditActive(1)
+    setPkgId(null); setCompId(null); setCompQty(8)
+  }, [])
 
   const load = useCallback(async () => {
     setLoading(true)
+    const owner = currentPendingOwner()
+    const existing = owner ? readPendingMutation<CatalogPendingPayload>(owner, 'catalog') : null
+    if (existing) {
+      setPending(existing)
+      applyPendingFields(existing.payload)
+    }
     try {
       const [cat, comp] = await Promise.all([listCatalog(), listPackageComposition()])
       setProducts(cat?.catalog ?? [])
@@ -55,35 +100,121 @@ export function CatalogPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [applyPendingFields])
 
   useEffect(() => { void load() }, [load])
 
+  const beginMutation = (payload: CatalogPendingPayload): PendingMutation<CatalogPendingPayload> | null => {
+    const owner = currentPendingOwner()
+    if (!owner) {
+      setError('Sesi tidak berlaku. Silakan masuk kembali.')
+      return null
+    }
+    const record = writePendingMutation(owner, { kind: 'catalog', owner, payload: freezeExactPayload(payload) })
+    setPending(record)
+    setEvidenceText(null); setEvidenceFailed(false); setManualOutcome(null); setEvidenceOutcome(null); setAttested(false)
+    setError(null); setNotice(null)
+    return record
+  }
+
+  const clearLockedMutation = () => {
+    if (pending) clearPendingMutation(pending.owner, 'catalog')
+    setPending(null)
+    setEvidenceText(null); setEvidenceFailed(false); setManualOutcome(null); setEvidenceOutcome(null); setAttested(false)
+  }
+
+  const clearMutationRecord = (record: PendingMutation<CatalogPendingPayload>) => {
+    clearPendingMutation(record.owner, 'catalog')
+    setPending(null)
+    setEvidenceText(null); setEvidenceFailed(false); setManualOutcome(null); setEvidenceOutcome(null); setAttested(false)
+  }
+
+  const finishDefinitive = (record: PendingMutation<CatalogPendingPayload>) => clearMutationRecord(record)
+
+  const pendingSummary = pending ? (() => {
+    const p = pending.payload
+    if (p.operation === 'add') return `Tambah produk: ${p.name} · ${formatCurrency(p.price)} · ${p.type} · ${p.unit}.`
+    if (p.operation === 'update') return `Ubah produk ID #${p.id}: ${p.name} · ${formatCurrency(p.price)} · aktif ${p.is_active ? 'ya' : 'tidak'}.`
+    return `Komposisi paket #${p.package_id} → komponen #${p.component_id} × ${p.quantity} pcs.`
+  })() : ''
+
+  const checkEvidence = async () => {
+    if (!pending || checkingEvidence) return
+    setCheckingEvidence(true)
+    setEvidenceText(null); setEvidenceFailed(false); setManualOutcome(null); setEvidenceOutcome(null); setAttested(false)
+    try {
+      const p = pending.payload
+      if (p.operation === 'composition') {
+        const res = await listPackageComposition()
+        if (!res || !Array.isArray(res.package_composition)) throw new Error('Respons bukti komposisi tidak lengkap.')
+        setCompositions(res.package_composition)
+        const found = res.package_composition.some((c) => c.package_id === p.package_id && c.component_id === p.component_id && c.quantity === p.quantity)
+        setEvidenceOutcome(found ? 'recorded' : 'not_recorded')
+        setEvidenceText(found
+          ? 'Bukti katalog: Komposisi dengan ID persis ditemukan pada daftar server.'
+          : 'Bukti katalog: Komposisi dengan ID persis tidak ditemukan pada daftar server.')
+      } else {
+        const res = await listCatalog()
+        if (!res || !Array.isArray(res.catalog)) throw new Error('Respons bukti katalog tidak lengkap.')
+        setProducts(res.catalog)
+        const found = p.operation === 'add'
+          ? res.catalog.some((item) => item.name === p.name && item.price === p.price && item.type === p.type && item.unit === p.unit && (!p.branch_id || item.branch_id === p.branch_id))
+          : res.catalog.some((item) => item.id === p.id && item.name === p.name && item.price === p.price && item.is_active === p.is_active)
+        setEvidenceOutcome(found ? 'recorded' : 'not_recorded')
+        setEvidenceText(found
+          ? 'Bukti katalog: Produk dengan data persis ditemukan pada daftar server.'
+          : 'Bukti katalog: Produk dengan data persis tidak ditemukan pada daftar server.')
+      }
+    } catch {
+      setEvidenceFailed(true)
+      setEvidenceText('Pemeriksaan bukti gagal atau responsnya tidak lengkap. Kunci tetap aktif; periksa kembali.')
+    } finally {
+      setCheckingEvidence(false)
+    }
+  }
+
+  const completeManualReconciliation = () => {
+    if (!pending || manualOutcome === null || !attested) return
+    clearLockedMutation()
+    resetAllForms()
+    setNotice('Rekonsiliasi manual selesai. Formulir kosong aktif kembali; tidak ada pengiriman ulang operasi lama.')
+    void load()
+  }
+
   const handleAdd = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (locked || submitting) return
     if (price === null || !name.trim() || !unit.trim()) {
       setError('Nama, harga, dan unit wajib diisi; harga harus > 0.')
       return
     }
+    const payload: CatalogPendingPayload = { operation: 'add', name: name.trim(), price, type, unit: unit.trim() }
+    const record = beginMutation(payload)
+    if (!record) return
     setSubmitting(true)
-    setError(null)
-    setNotice(null)
     try {
-      const res = await addCatalog({ name: name.trim(), price, type, unit: unit.trim() })
-      if (!res) { setError('Sesi tidak berlaku.'); return }
-      setNotice(`Produk "${name.trim()}" ditambahkan (id ${res.id}).`)
+      const res = await addCatalog({ name: payload.name, price: payload.price, type: payload.type, unit: payload.unit, branch_id: payload.branch_id })
+      if (!res) { finishDefinitive(record); setError('Sesi tidak berlaku.'); return }
+      if (!isSafeIntegerValue(res.id) || res.id <= 0) throw new Error('Respons server tidak lengkap untuk tambah produk.')
+      finishDefinitive(record)
+      setNotice(`Produk "${payload.name}" ditambahkan (id ${res.id}).`)
       setName('')
       setPrice(0)
       await load()
     } catch (e) {
-      if (isApiError(e) && e.type === 'BACKEND_UNAVAILABLE') setUncertain(true)
-      setError(e instanceof Error ? e.message : 'Gagal menambah produk.')
+      if (classifyMutationOutcome(e) === 'definitive') {
+        finishDefinitive(record)
+        setError(mutationErrorMessage(e, 'Gagal menambah produk.'))
+      } else {
+        setError('Hasil tambah produk belum pasti. Operasi asli tetap terkunci sampai direkonsiliasi.')
+      }
     } finally {
       setSubmitting(false)
     }
   }
 
   const startEdit = (p: CatalogItem) => {
+    if (locked || submitting) return
     setEditingId(p.id)
     setEditName(p.name)
     setEditPrice(p.price)
@@ -92,22 +223,30 @@ export function CatalogPage() {
 
   const handleUpdate = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (locked || submitting) return
     if (editingId === null || editPrice === null || !editName.trim()) {
       setError('Lengkapi data edit.')
       return
     }
+    const payload: CatalogPendingPayload = { operation: 'update', id: editingId, name: editName.trim(), price: editPrice, is_active: editActive }
+    const record = beginMutation(payload)
+    if (!record) return
     setSubmitting(true)
-    setError(null)
-    setNotice(null)
     try {
-      const res = await updateCatalog({ id: editingId, name: editName.trim(), price: editPrice, is_active: editActive })
-      if (!res) { setError('Sesi tidak berlaku.'); return }
+      const res = await updateCatalog({ id: payload.id, name: payload.name, price: payload.price, is_active: payload.is_active })
+      if (!res) { finishDefinitive(record); setError('Sesi tidak berlaku.'); return }
+      if (res.ok !== true) throw new Error('Respons server tidak lengkap untuk ubah produk.')
+      finishDefinitive(record)
       setNotice('Produk diperbarui.')
       setEditingId(null)
       await load()
     } catch (e) {
-      if (isApiError(e) && e.type === 'BACKEND_UNAVAILABLE') setUncertain(true)
-      setError(e instanceof Error ? e.message : 'Gagal memperbarui produk.')
+      if (classifyMutationOutcome(e) === 'definitive') {
+        finishDefinitive(record)
+        setError(mutationErrorMessage(e, 'Gagal memperbarui produk.'))
+      } else {
+        setError('Hasil ubah produk belum pasti. Operasi asli tetap terkunci sampai direkonsiliasi.')
+      }
     } finally {
       setSubmitting(false)
     }
@@ -115,6 +254,7 @@ export function CatalogPage() {
 
   const handleAddComposition = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (locked || submitting) return
     if (pkgId === null || compId === null || compQty === null) {
       setError('Pilih paket, komponen, dan jumlah.')
       return
@@ -123,17 +263,24 @@ export function CatalogPage() {
       setError('Komponen paket hanya stok internal gabungan dengan jumlah 8 pcs per paket.')
       return
     }
+    const payload: CatalogPendingPayload = { operation: 'composition', package_id: pkgId, component_id: compId, quantity: compQty }
+    const record = beginMutation(payload)
+    if (!record) return
     setSubmitting(true)
-    setError(null)
-    setNotice(null)
     try {
-      const res = await addPackageComposition({ package_id: pkgId, component_id: compId, quantity: compQty })
-      if (!res) { setError('Sesi tidak berlaku.'); return }
+      const res = await addPackageComposition({ package_id: payload.package_id, component_id: payload.component_id, quantity: payload.quantity })
+      if (!res) { finishDefinitive(record); setError('Sesi tidak berlaku.'); return }
+      if (res.ok !== true) throw new Error('Respons server tidak lengkap untuk komposisi paket.')
+      finishDefinitive(record)
       setNotice('Komposisi paket ditambahkan.')
       await load()
     } catch (e) {
-      if (isApiError(e) && e.type === 'BACKEND_UNAVAILABLE') setUncertain(true)
-      setError(e instanceof Error ? e.message : 'Gagal menambahkan komposisi.')
+      if (classifyMutationOutcome(e) === 'definitive') {
+        finishDefinitive(record)
+        setError(mutationErrorMessage(e, 'Gagal menambahkan komposisi.'))
+      } else {
+        setError('Hasil tambah komposisi belum pasti. Operasi asli tetap terkunci sampai direkonsiliasi.')
+      }
     } finally {
       setSubmitting(false)
     }
@@ -151,29 +298,48 @@ export function CatalogPage() {
 
       {error && <Alert title="Tidak dapat memproses" variant="error" message={error} dismissible onDismiss={() => setError(null)} />}
       {notice && <Alert title="Selesai" variant="success" message={notice} dismissible onDismiss={() => setNotice(null)} />}
-      {uncertain && <Alert title="Hasil belum pasti" variant="warning" message="Periksa daftar katalog/komposisi sebelum mengirim ulang; data isian dipertahankan." />}
+      {pending && (
+        <PendingMutationPanel
+          title="Hasil katalog belum pasti"
+          summary={pendingSummary}
+          checkLabel="Periksa bukti katalog"
+          onCheck={() => void checkEvidence()}
+          checking={checkingEvidence}
+          evidenceText={evidenceText}
+          evidenceFailed={evidenceFailed}
+          outcome={manualOutcome}
+          onOutcomeChange={setManualOutcome}
+          attested={attested}
+          onAttestedChange={setAttested}
+          onComplete={completeManualReconciliation}
+          completeDisabled={checkingEvidence}
+          expectedOutcome={evidenceOutcome}
+        />
+      )}
 
       <section className="flex flex-col gap-gutter-md rounded border border-border-outline-variant p-gutter-md">
         <h2 className="font-title text-title-lg">Tambah Produk</h2>
         <form onSubmit={handleAdd} className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+          <fieldset disabled={locked || submitting} className="contents">
           <FormField label="Nama produk" required>
-            <TextInput label="" value={name} onChange={(e) => setName(e.target.value)} required aria-label="Nama produk" data-testid="catalog-name" />
+            <TextInput label="" value={name} onChange={(e) => setName(e.target.value)} required aria-label="Nama produk" data-testid="catalog-name" disabled={locked || submitting} />
           </FormField>
           <FormField label="Harga (Rp)" required>
             <CurrencyInput label="" value={price} onChange={setPrice} min={1} placeholder="0" required aria-label="Harga" data-testid="catalog-price" />
           </FormField>
           <FormField label="Tipe">
-            <select value={type} onChange={(e) => setType(e.target.value)} className="input-field min-h-[44px]" aria-label="Tipe produk" data-testid="catalog-type">
+            <select value={type} onChange={(e) => setType(e.target.value)} className="input-field min-h-[44px]" aria-label="Tipe produk" data-testid="catalog-type" disabled={locked || submitting}>
               <option value="eceran">Eceran</option>
               <option value="paket">Paket</option>
             </select>
           </FormField>
           <FormField label="Unit" required>
-            <TextInput label="" value={unit} onChange={(e) => setUnit(e.target.value)} required aria-label="Unit" data-testid="catalog-unit" />
+            <TextInput label="" value={unit} onChange={(e) => setUnit(e.target.value)} required aria-label="Unit" data-testid="catalog-unit" disabled={locked || submitting} />
           </FormField>
           <div className="sm:col-span-2 flex gap-gutter-sm">
-            <Button type="submit" variant="primary" loading={submitting} disabled={submitting}>Tambah Produk</Button>
+            <Button type="submit" variant="primary" loading={submitting} disabled={submitting || locked}>Tambah Produk</Button>
           </div>
+          </fieldset>
         </form>
       </section>
 
@@ -202,7 +368,7 @@ export function CatalogPage() {
                       {p.id === 5 ? (
                         <StatusBadge variant="neutral">Internal</StatusBadge>
                       ) : (
-                        <Button variant="outline" size="sm" onClick={() => startEdit(p)}>Edit</Button>
+                        <Button variant="outline" size="sm" onClick={() => startEdit(p)} disabled={locked || submitting}>Edit</Button>
                       )}
                     </td>
                   </tr>
@@ -217,22 +383,24 @@ export function CatalogPage() {
         <section className="flex flex-col gap-gutter-md rounded border border-primary p-gutter-md">
           <h2 className="font-title text-title-lg">Edit Produk (#{editingId})</h2>
           <form onSubmit={handleUpdate} className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+            <fieldset disabled={locked || submitting} className="contents">
             <FormField label="Nama" required>
-              <TextInput label="" value={editName} onChange={(e) => setEditName(e.target.value)} required aria-label="Nama produk" />
+              <TextInput label="" value={editName} onChange={(e) => setEditName(e.target.value)} required aria-label="Nama produk" disabled={locked || submitting} />
             </FormField>
             <FormField label="Harga (Rp)" required>
               <CurrencyInput label="" value={editPrice} onChange={setEditPrice} min={1} required aria-label="Harga" />
             </FormField>
             <FormField label="Aktif">
-              <select value={editActive} onChange={(e) => setEditActive(Number(e.target.value))} className="input-field min-h-[44px]" aria-label="Aktif">
+              <select value={editActive} onChange={(e) => setEditActive(Number(e.target.value))} className="input-field min-h-[44px]" aria-label="Aktif" disabled={locked || submitting}>
                 <option value={1}>Aktif</option>
                 <option value={0}>Nonaktif</option>
               </select>
             </FormField>
             <div className="sm:col-span-3 flex gap-gutter-sm">
-              <Button type="submit" variant="primary" loading={submitting} disabled={submitting}>Simpan Perubahan</Button>
-              <Button type="button" variant="ghost" onClick={() => setEditingId(null)}>Batal</Button>
+              <Button type="submit" variant="primary" loading={submitting} disabled={submitting || locked}>Simpan Perubahan</Button>
+              <Button type="button" variant="ghost" onClick={() => setEditingId(null)} disabled={locked || submitting}>Batal</Button>
             </div>
+            </fieldset>
           </form>
         </section>
       )}
@@ -240,14 +408,16 @@ export function CatalogPage() {
       <section className="flex flex-col gap-gutter-md rounded border border-border-outline-variant p-gutter-md">
         <h2 className="font-title text-title-lg">Komposisi Paket</h2>
         <form onSubmit={handleAddComposition} className="grid grid-cols-1 sm:grid-cols-4 gap-gutter-md items-end">
+          <fieldset disabled={locked || submitting} className="contents">
           <FormField label="Paket" required>
-            <select value={pkgId ?? ''} onChange={(e) => setPkgId(Number(e.target.value))} className="input-field min-h-[44px]" aria-label="Paket">
+            <select value={pkgId ?? ''} onChange={(e) => setPkgId(Number(e.target.value))} className="input-field min-h-[44px]" aria-label="Paket" disabled={locked || submitting}>
               <option value="">Pilih paket</option>
-              {packages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              {/* R01: paket draft/nonaktif tetap tampil dan dapat dipilih untuk komposisi 5×8. */}
+              {packages.map((p) => <option key={p.id} value={p.id}>{p.name}{p.is_active ? '' : ' (draft)'}</option>)}
             </select>
           </FormField>
           <FormField label="Komponen" required>
-            <select value={compId ?? ''} onChange={(e) => setCompId(Number(e.target.value))} className="input-field min-h-[44px]" aria-label="Komponen">
+            <select value={compId ?? ''} onChange={(e) => setCompId(Number(e.target.value))} className="input-field min-h-[44px]" aria-label="Komponen" disabled={locked || submitting}>
               <option value="">Pilih komponen</option>
               {components.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
@@ -255,7 +425,8 @@ export function CatalogPage() {
           <FormField label="Jumlah (pcs)" required>
             <IntegerInput label="" value={compQty} onChange={setCompQty} min={1} required aria-label="Jumlah komponen" />
           </FormField>
-          <Button type="submit" variant="secondary" loading={submitting} disabled={submitting}>Tambah Komposisi</Button>
+          <Button type="submit" variant="secondary" loading={submitting} disabled={submitting || locked}>Tambah Komposisi</Button>
+          </fieldset>
         </form>
         {compositions.length === 0 ? (
           <EmptyState icon="share" title="Belum ada komposisi" description="Tambahkan komposisi paket di atas." />

@@ -20,17 +20,28 @@ Implements the approved same-origin security architecture:
 from __future__ import annotations
 
 import secrets
+import threading
 import time
+import hmac
 from typing import Optional
 
 CSRF_TOKEN_BYTES = 32
 CSRF_TTL_SECONDS = 10 * 60  # CSRF tokens expire after 10 minutes.
 PREAUTH_TTL_SECONDS = 5 * 60  # Pre-auth context expires after 5 minutes.
+SESSION_GUARD_TTL_SECONDS = 12 * 3600  # Selaras TTL sesi terautentikasi.
+SESSION_GUARD_HEADER = "X-Session-Guard"
 
 # Session-bound CSRF tokens: session_digest -> {token: expiry}.
 # Keyed by the SHA-256 digest of the session token, not the username.
 # This ensures tokens are bound to the actual authenticated session identity.
 _session_csrf_tokens: dict[str, dict[str, float]] = {}
+
+# Opaque, non-authenticating per-session guard. The response value is random
+# and independent of the session cookie/digest; only this process maps it
+# from the session digest. Rotation to a new session therefore yields a
+# different guard, while repeated reads in one session remain stable.
+_session_guards: dict[str, tuple[str, float]] = {}
+_session_guard_lock = threading.Lock()
 
 # Pre-authentication CSRF context: preauth_token -> expiry.
 # Bound to an anonymous browser context via the csrf_preauth cookie.
@@ -93,6 +104,47 @@ def _session_digest(session_token: str) -> str:
     import hashlib
 
     return hashlib.sha256(session_token.encode()).hexdigest()
+
+
+def _prune_session_guards() -> None:
+    now = time.time()
+    expired = [digest for digest, (_, expiry) in _session_guards.items() if expiry <= now]
+    for digest in expired:
+        _session_guards.pop(digest, None)
+
+
+def session_guard_for(session_token: Optional[str]) -> str:
+    """Return the stable opaque session guard, generating it once per session."""
+    if not session_token or not isinstance(session_token, str):
+        return ""
+    digest = _session_digest(session_token)
+    with _session_guard_lock:
+        now = time.time()
+        existing = _session_guards.get(digest)
+        if existing is not None and existing[1] > now:
+            return existing[0]
+        _prune_session_guards()
+        guard = secrets.token_urlsafe(CSRF_TOKEN_BYTES)
+        _session_guards[digest] = (guard, now + SESSION_GUARD_TTL_SECONDS)
+        return guard
+
+
+def validate_session_guard(
+    session_token: Optional[str],
+    expected_guard: Optional[str],
+) -> bool:
+    """Check an expected guard in constant time; missing always fails here."""
+    if not session_token or not isinstance(session_token, str):
+        return False
+    if not expected_guard or not isinstance(expected_guard, str):
+        return False
+    digest = _session_digest(session_token)
+    with _session_guard_lock:
+        stored = _session_guards.get(digest)
+        if stored is None or stored[1] <= time.time():
+            _session_guards.pop(digest, None)
+            return False
+        return hmac.compare_digest(stored[0], expected_guard)
 
 
 def generate_csrf_token(session_token: str) -> str:
@@ -160,6 +212,8 @@ def clear_csrf_for_session(session_token: str) -> None:
     """Remove all CSRF tokens for a session (e.g., on logout or rotation)."""
     digest = _session_digest(session_token)
     _session_csrf_tokens.pop(digest, None)
+    with _session_guard_lock:
+        _session_guards.pop(digest, None)
 
 
 def require_csrf_for(method: str) -> bool:

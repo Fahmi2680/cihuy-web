@@ -72,6 +72,13 @@ components:
         error:
           type: string
           example: "Nama akun atau kata sandi salah"
+        code:
+          type: string
+          enum: [csrf_failed, session_changed, forbidden, invalid_origin]
+          description: "Klasifikasi eksplisit F3-R2 untuk respons 403."
+        retryable:
+          type: boolean
+          description: "True hanya untuk csrf_failed pra-mutasi; klien boleh refresh dan retry satu kali pada sesi yang sama."
         rejected_key:
           type: string
           format: uuid
@@ -226,7 +233,7 @@ components:
 
     CloseShiftRequest:
       type: object
-      required: [shift, physical, expenses, deposit]
+      required: [shift, physical, expenses, deposit, preview_expected, preview_stock]
       properties:
         shift:
           type: integer
@@ -241,12 +248,30 @@ components:
           type: integer
           minimum: 0
           example: 50000
-          description: "Pengeluaran kas selama shift"
+          description: "Pengeluaran kas selama shift; tidak ada batas bisnis terhadap float + penjualan tunai, sehingga expected boleh negatif"
         deposit:
           type: integer
           minimum: 0
           example: 450000
           description: "Setoran kas"
+        reason:
+          type: string
+          description: "Wajib ter-trim bila phys_diff atau cash_diff != 0; disimpan pada audit stok dan/atau duty.cash_diff_reason sesuai jenis selisih"
+        idempotency_key:
+          type: string
+          description: "Wajib bila ada selisih stok; terikat pada duty, operator, dan payload audit"
+        preview_expected:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+          example: 93000
+          description: "Snapshot expected dari preview-close yang dikonfirmasi; divalidasi ulang dalam transaksi BEGIN IMMEDIATE"
+        preview_stock:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          example: 85
+          description: "Snapshot stok sistem dari preview-close yang dikonfirmasi"
 
     CloseShiftResponse:
       type: object
@@ -275,6 +300,11 @@ components:
         shift:
           type: integer
           example: 1
+        expenses:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          description: "Pengeluaran yang dipakai untuk expected; bila absen server memakai 0"
 
     PreviewCloseResponse:
       type: object
@@ -454,6 +484,7 @@ components:
         is_active:
           type: integer
           enum: [0, 1]
+          description: "Untuk paket, aktivasi (1) hanya valid bila komposisi kanonik komponen 5 x 8 persis ada; paket baru selalu dibuat nonaktif"
         branch_id:
           type: string
 
@@ -487,7 +518,8 @@ components:
           type: integer
         quantity:
           type: integer
-          minimum: 1
+          const: 8
+          description: "Baseline F3 yang disetujui: stok gabungan internal id 5 sebanyak 8 per paket"
 
     # ---------------------------------------------------------------
     # Correction
@@ -997,8 +1029,20 @@ paths:
                         type: object
                       busy:
                         type: boolean
+                      shift_state:
+                        type: string
+                        enum: [none, own, other]
+                      discrepancy_count:
+                        type: integer
+                        nullable: true
                       history:
                         type: array
+                        items:
+                          type: object
+                          properties:
+                            cash_diff_reason:
+                              type: string
+                              nullable: true
                   - $ref: '#/components/schemas/TransactionStatusResponse'
         '401':
           description: Tidak terautentikasi
@@ -1047,8 +1091,16 @@ paths:
               type: object
               required: [shift, qty, ref]
               properties:
+                action:
+                  type: string
+                  enum: [receive, status]
+                  default: receive
+                  description: "status adalah lookup read-only tuple (shift, ref, qty) untuk rekonsiliasi hasil belum pasti"
                 shift:
                   type: integer
+                  minimum: -9007199254740991
+                  maximum: 9007199254740991
+                  description: "ID duty; nilai negatif/raksasa di luar safe integer ditolak 400"
                 qty:
                   type: integer
                   minimum: 1
@@ -1058,7 +1110,9 @@ paths:
                   pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$'
       responses:
         '200':
-          description: Stok berhasil ditambahkan
+          description: "Stok berhasil ditambahkan, duplikat idempoten, atau status tuple dikembalikan untuk action=status"
+        '400':
+          description: Validasi gagal, termasuk shift bukan integer aman JavaScript
         '409':
           description: Nomor kiriman sudah digunakan atau shift tidak aktif
 

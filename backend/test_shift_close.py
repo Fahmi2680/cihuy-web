@@ -12,6 +12,7 @@ import os
 import threading
 from pathlib import Path
 import tempfile
+import time
 from unittest.mock import patch
 import unittest
 
@@ -154,7 +155,7 @@ class ShiftCloseTests(unittest.TestCase):
                 status, _, _ = self.call(auth, "delivery", {"shift": duty_id, "qty": 1, "ref": bad_ref})
                 self.assertEqual(status, 400, (bad_ref,))
             # shift not active / not owned: close first then try delivery on it
-            self.call(auth, "close", {"shift": duty_id, "physical": self.stock(), "expenses": 0, "deposit": 0})
+            self.call(auth, "close", {"shift": duty_id, "physical": self.stock(), "expenses": 0, "deposit": 0, "preview_expected": 0, "preview_stock": self.stock()})
             status, body, _ = self.call(auth, "delivery", {"shift": duty_id, "qty": 1, "ref": "R2"})
             self.assertEqual(status, 409, body)
 
@@ -192,7 +193,8 @@ class ShiftCloseTests(unittest.TestCase):
             status, body, _ = self.call(
                 auth, "close",
                 {"shift": duty_id, "physical": before_stock - 3, "expenses": 5000, "deposit": 145000,
-                 "idempotency_key": "close-1", "reason": "Korosi stok uji"},
+                 "idempotency_key": "close-1", "reason": "Korosi stok uji",
+                 "preview_expected": 145000, "preview_stock": before_stock},
             )
             self.assertEqual(status, 200, body)
             # expected = 100000 + 50000 - 5000 = 145000 ; cash_diff = 145000 - 145000 = 0
@@ -226,7 +228,8 @@ class ShiftCloseTests(unittest.TestCase):
             status, body, _ = self.call(
                 auth, "close",
                 {"shift": duty_id, "physical": before_stock, "expenses": 0, "deposit": 0,
-                 "idempotency_key": "close-clean"},
+                 "idempotency_key": "close-clean", "preview_expected": 0,
+                 "preview_stock": before_stock},
             )
             self.assertEqual(status, 200, body)
             self.assertEqual(body["phys_diff"], 0)
@@ -242,14 +245,15 @@ class ShiftCloseTests(unittest.TestCase):
             duty_id = self._last_duty_id()
             # close once
             self.assertEqual(
-                self.call(auth, "close", {"shift": duty_id, "physical": self.stock(), "expenses": 0, "deposit": 0})[0],
+                self.call(auth, "close", {"shift": duty_id, "physical": self.stock(), "expenses": 0, "deposit": 0, "preview_expected": 0, "preview_stock": self.stock()})[0],
                 200,
             )
             # duplicate close -> 409
             status, body, _ = self.call(
                 auth, "close",
                 {"shift": duty_id, "physical": self.stock(), "expenses": 0, "deposit": 0,
-                 "idempotency_key": "close-dup"},
+                 "idempotency_key": "close-dup", "preview_expected": 0,
+                 "preview_stock": self.stock()},
             )
             self.assertEqual(status, 409, body)
             # owner cannot close kasir's shift
@@ -259,7 +263,8 @@ class ShiftCloseTests(unittest.TestCase):
             status2, body2, _ = self.call(
                 auth_owner, "close",
                 {"shift": kasir_duty, "physical": 0, "expenses": 0, "deposit": 0,
-                 "idempotency_key": "close-owner"},
+                 "idempotency_key": "close-owner", "preview_expected": 0,
+                 "preview_stock": self.stock()},
             )
             self.assertEqual(status2, 409, body2)
 
@@ -292,17 +297,17 @@ class ShiftCloseTests(unittest.TestCase):
             self.add_sale(duty_id, "kasir", "Tunai", 48000, 0, "CX1")
             before = self.stock()
             # stock discrepancy without reason -> 400, still active
-            st, bd, _ = self.call(auth, "close", {"shift": duty_id, "physical": before - 1, "expenses": 5000, "deposit": 93000, "idempotency_key": "rc1"})
+            st, bd, _ = self.call(auth, "close", {"shift": duty_id, "physical": before - 1, "expenses": 5000, "deposit": 93000, "idempotency_key": "rc1", "preview_expected": 93000, "preview_stock": before})
             self.assertEqual(st, 400, bd)
             with closing(connect_validated(self.db)) as d:
                 self.assertIsNone(d.execute("select closed from duty where id=?", (duty_id,)).fetchone()[0])
             # cash discrepancy (deposit 90000 vs expected 93000) without reason -> 400
-            st2, bd2, _ = self.call(auth, "close", {"shift": duty_id, "physical": before, "expenses": 5000, "deposit": 90000, "idempotency_key": "rc2"})
+            st2, bd2, _ = self.call(auth, "close", {"shift": duty_id, "physical": before, "expenses": 5000, "deposit": 90000, "idempotency_key": "rc2", "preview_expected": 93000, "preview_stock": before})
             self.assertEqual(st2, 400, bd2)
             with closing(connect_validated(self.db)) as d:
                 self.assertIsNone(d.execute("select closed from duty where id=?", (duty_id,)).fetchone()[0])
             # with trimmed reason succeeds; cash_diff -3000
-            st3, bd3, _ = self.call(auth, "close", {"shift": duty_id, "physical": before, "expenses": 5000, "deposit": 90000, "idempotency_key": "rc3", "reason": "  Selisih kas uji  "})
+            st3, bd3, _ = self.call(auth, "close", {"shift": duty_id, "physical": before, "expenses": 5000, "deposit": 90000, "idempotency_key": "rc3", "reason": "  Selisih kas uji  ", "preview_expected": 93000, "preview_stock": before})
             self.assertEqual(st3, 200, bd3)
             self.assertEqual(bd3["expected"], 93000)
             self.assertEqual(bd3["cash_diff"], -3000)
@@ -315,7 +320,7 @@ class ShiftCloseTests(unittest.TestCase):
             self.open_shift(auth, float_cash=0)
             duty_id = self._last_duty_id()
             before = self.stock()
-            st, bd, _ = self.call(auth, "close", {"shift": duty_id, "physical": before - 2, "expenses": 0, "deposit": 0, "idempotency_key": "ts1", "reason": "Rusak uji"})
+            st, bd, _ = self.call(auth, "close", {"shift": duty_id, "physical": before - 2, "expenses": 0, "deposit": 0, "idempotency_key": "ts1", "reason": "Rusak uji", "preview_expected": 0, "preview_stock": before})
             self.assertEqual(st, 200, bd)
             with closing(connect_validated(self.db)) as d:
                 reason, reported_at = d.execute("select reason, reported_at from stock_discrepancy where duty_id=?", (duty_id,)).fetchone()
@@ -331,13 +336,13 @@ class ShiftCloseTests(unittest.TestCase):
             self.open_shift(auth, float_cash=0)
             duty_a = self._last_duty_id()
             before_a = self.stock()
-            st, bd, _ = self.call(auth, "close", {"shift": duty_a, "physical": before_a - 1, "expenses": 0, "deposit": 0, "idempotency_key": "KEY-A", "reason": "Selisih A"})
+            st, bd, _ = self.call(auth, "close", {"shift": duty_a, "physical": before_a - 1, "expenses": 0, "deposit": 0, "idempotency_key": "KEY-A", "reason": "Selisih A", "preview_expected": 0, "preview_stock": before_a})
             self.assertEqual(st, 200, bd)
             self.open_shift(auth, slot="Sore", float_cash=0)
             duty_b = self._last_duty_id()
             self.assertNotEqual(duty_a, duty_b)
             before_b = self.stock()
-            st2, bd2, _ = self.call(auth, "close", {"shift": duty_b, "physical": before_b - 1, "expenses": 0, "deposit": 0, "idempotency_key": "KEY-A", "reason": "Selisih B"})
+            st2, bd2, _ = self.call(auth, "close", {"shift": duty_b, "physical": before_b - 1, "expenses": 0, "deposit": 0, "idempotency_key": "KEY-A", "reason": "Selisih B", "preview_expected": 0, "preview_stock": before_b})
             self.assertEqual(st2, 409, bd2)
             with closing(connect_validated(self.db)) as d:
                 self.assertIsNone(d.execute("select closed from duty where id=?", (duty_b,)).fetchone()[0], "shift B must remain active")
@@ -357,7 +362,7 @@ class ShiftCloseTests(unittest.TestCase):
             st2, bd2, _ = self.call(auth, "close", {"shift": duty_id, "physical": before, "expenses": 0, "deposit": 10000, "idempotency_key": "sp2", "preview_expected": 10000, "preview_stock": before + 5})
             self.assertEqual(st2, 409, bd2)
             for bad in (2**53, 2**64):
-                st3, bd3, _ = self.call(auth, "close", {"shift": duty_id, "physical": bad, "expenses": 0, "deposit": 0, "idempotency_key": "sp3"})
+                st3, bd3, _ = self.call(auth, "close", {"shift": duty_id, "physical": bad, "expenses": 0, "deposit": 0, "idempotency_key": "sp3", "preview_expected": 10000, "preview_stock": before})
                 self.assertEqual(st3, 400, (bad, bd3))
             with closing(connect_validated(self.db)) as d:
                 self.assertIsNone(d.execute("select closed from duty where id=?", (duty_id,)).fetchone()[0])
@@ -377,3 +382,169 @@ class ShiftCloseTests(unittest.TestCase):
             for t in threads: t.join()
             self.assertTrue(all(s == 200 for s in results), results)
             self.assertEqual(self.stock(), before + 10)
+
+    def test_delivery_committed_before_close_snapshot_rejects_stale_preview(self):
+        """R04 urutan 1: kiriman commit saat close menunggu -> snapshot close basi harus ditolak."""
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            auth = self.login(httpd, "kasir")
+            self.open_shift(auth, float_cash=50000)
+            duty_id = self._last_duty_id()
+            self.add_sale(duty_id, "kasir", "Tunai", 48000, 0, "RACE-D1")
+            before = self.stock()
+            holder = connect_validated(self.db)
+            holder.execute("BEGIN IMMEDIATE")
+            results = {}
+
+            def do_delivery():
+                results["delivery"] = self.call(auth, "delivery", {
+                    "shift": duty_id, "qty": 10, "ref": "RACE-DELIVERY-1",
+                })
+
+            def do_close():
+                results["close"] = self.call(auth, "close", {
+                    "shift": duty_id, "physical": before, "expenses": 5000,
+                    "deposit": 90000, "idempotency_key": "race-delivery-first",
+                    "reason": "Selisih kas race", "preview_expected": 93000,
+                    "preview_stock": before,
+                })
+
+            delivery_worker = threading.Thread(target=do_delivery)
+            delivery_worker.start()
+            time.sleep(0.75)
+            worker = threading.Thread(target=do_close)
+            worker.start()
+            try:
+                time.sleep(0.75)
+            finally:
+                holder.rollback()
+                holder.close()
+            delivery_worker.join(timeout=10)
+            worker.join(timeout=10)
+            self.assertFalse(delivery_worker.is_alive())
+            self.assertFalse(worker.is_alive())
+            delivery_status, delivery_body, _ = results["delivery"]
+            self.assertEqual(delivery_status, 200, delivery_body)
+            status, body, _ = results["close"]
+            self.assertEqual(status, 409, body)
+            self.assertEqual(self.stock(), before + 10)
+            with closing(connect_validated(self.db)) as d:
+                self.assertIsNone(d.execute("select closed from duty where id=?", (duty_id,)).fetchone()[0])
+                self.assertIsNone(d.execute("select sys_close from duty where id=?", (duty_id,)).fetchone()[0])
+                self.assertEqual(
+                    d.execute("select qty from delivery where duty_id=? and ref=?", (duty_id, "RACE-DELIVERY-1")).fetchone()[0],
+                    10,
+                )
+
+    def test_close_committed_first_rejects_later_delivery(self):
+        """R04 urutan 2: close commit lebih dahulu -> kiriman sesudahnya ditolak tanpa gerakan stok."""
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            auth = self.login(httpd, "kasir")
+            self.open_shift(auth, float_cash=50000)
+            duty_id = self._last_duty_id()
+            self.add_sale(duty_id, "kasir", "Tunai", 48000, 0, "RACE-C1")
+            before = self.stock()
+            holder = connect_validated(self.db)
+            holder.execute("BEGIN IMMEDIATE")
+            results = {}
+
+            def do_close():
+                results["close"] = self.call(auth, "close", {
+                    "shift": duty_id, "physical": before, "expenses": 5000,
+                    "deposit": 93000, "idempotency_key": "race-close-first",
+                    "preview_expected": 93000, "preview_stock": before,
+                })
+
+            def do_delivery():
+                results["delivery"] = self.call(auth, "delivery", {
+                    "shift": duty_id, "qty": 10, "ref": "RACE-AFTER-CLOSE",
+                })
+
+            close_worker = threading.Thread(target=do_close)
+            close_worker.start()
+            time.sleep(0.75)
+            delivery_worker = threading.Thread(target=do_delivery)
+            delivery_worker.start()
+            try:
+                time.sleep(0.75)
+            finally:
+                holder.rollback()
+                holder.close()
+            close_worker.join(timeout=10)
+            delivery_worker.join(timeout=10)
+            self.assertFalse(close_worker.is_alive())
+            self.assertFalse(delivery_worker.is_alive())
+            close_status, close_body, _ = results["close"]
+            delivery_status, delivery_body, _ = results["delivery"]
+            self.assertEqual(close_status, 200, close_body)
+            self.assertEqual(delivery_status, 409, delivery_body)
+            self.assertEqual(self.stock(), before)
+            with closing(connect_validated(self.db)) as d:
+                duty = d.execute("select sys_close, phys_close, closed from duty where id=?", (duty_id,)).fetchone()
+                self.assertEqual(duty[0], before)
+                self.assertEqual(duty[1], before)
+                self.assertIsNotNone(duty[2])
+                self.assertIsNone(
+                    d.execute("select duty_id from delivery where duty_id=? and ref=?", (duty_id, "RACE-AFTER-CLOSE")).fetchone()
+                )
+
+    def test_close_requires_confirmed_preview_and_supports_signed_expected(self):
+        """R06: snapshot wajib; expected boleh negatif dan preview/close harus sepakat."""
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            auth = self.login(httpd, "kasir")
+            self.open_shift(auth, float_cash=0)
+            duty_id = self._last_duty_id()
+            before = self.stock()
+            st, bd, _ = self.call(auth, "close", {
+                "shift": duty_id, "physical": before, "expenses": 5000,
+                "deposit": 0, "idempotency_key": "preview-required",
+            })
+            self.assertEqual(st, 400, bd)
+            with closing(connect_validated(self.db)) as d:
+                self.assertIsNone(d.execute("select closed from duty where id=?", (duty_id,)).fetchone()[0])
+            st, bd, _ = self.call(auth, "close", {
+                "shift": duty_id, "physical": before, "expenses": 5000,
+                "deposit": 0, "idempotency_key": "preview-signed",
+                "reason": "Pengeluaran melebihi kas kasir",
+                "preview_expected": -5000, "preview_stock": before,
+            })
+            self.assertEqual(st, 200, bd)
+            self.assertEqual(bd["expected"], -5000)
+            self.assertEqual(bd["cash_diff"], 5000)
+
+    def test_delivery_status_lookup_and_oversized_shift_validation(self):
+        """R03/R06: status kiriman read-only untuk tuple asli; shift raksasa ditolak 400."""
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            auth = self.login(httpd, "kasir")
+            self.open_shift(auth, float_cash=0)
+            duty_id = self._last_duty_id()
+            before = self.stock()
+            for bad_shift in (-1, 1.5, True, "1", 2**53):
+                st, bd, _ = self.call(auth, "delivery", {
+                    "shift": bad_shift, "qty": 1, "ref": "BADSHIFT",
+                })
+                self.assertEqual(st, 400, (bad_shift, bd))
+            st, bd, _ = self.call(auth, "delivery", {
+                "action": "status", "shift": duty_id, "qty": 7, "ref": "STATUS-1",
+            })
+            self.assertEqual(st, 200, bd)
+            self.assertEqual(bd["state"], "not_recorded")
+            self.assertEqual(self.stock(), before)
+            st, bd, _ = self.call(auth, "delivery", {
+                "shift": duty_id, "qty": 7, "ref": "STATUS-1",
+            })
+            self.assertEqual(st, 200, bd)
+            st, bd, _ = self.call(auth, "delivery", {
+                "action": "status", "shift": duty_id, "qty": 7, "ref": "STATUS-1",
+            })
+            self.assertEqual(st, 200, bd)
+            self.assertEqual(bd["state"], "recorded")
+            st, bd, _ = self.call(auth, "delivery", {
+                "action": "status", "shift": duty_id, "qty": 8, "ref": "STATUS-1",
+            })
+            self.assertEqual(st, 200, bd)
+            self.assertEqual(bd["state"], "conflict")
+            self.assertEqual(self.stock(), before + 7)

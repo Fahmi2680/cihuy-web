@@ -4,13 +4,26 @@ import { useNavigate, useOutletContext } from 'react-router-dom'
 import {
   receiveDelivery,
   listStockMovements,
+  getDeliveryStatus,
+  type DeliveryRequest,
   type DeliveryResponse,
+  type DeliveryStatusState,
   type StockMovementItem,
 } from '@/features/f3/api'
-import { isApiError } from '@/api/client'
 import { fetchShiftState, type ShiftStateKind } from '@/features/f3/activeShift'
 import { Button, FormField, IntegerInput, TextInput, Alert, LoadingSkeleton, StatusBadge, EmptyState } from '@/components/ui'
 import { Header } from '@/components/layout/Header'
+import {
+  classifyMutationOutcome,
+  clearPendingMutation,
+  currentPendingOwner,
+  freezeExactPayload,
+  isSafeIntegerValue,
+  mutationErrorMessage,
+  readPendingMutation,
+  writePendingMutation,
+  type PendingMutation,
+} from '@/features/f3/pendingMutation'
 
 export function DeliveryPage() {
   const navigate = useNavigate()
@@ -22,16 +35,29 @@ export function DeliveryPage() {
   const [qty, setQty] = useState<number | null>(0)
   const [ref, setRef] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [uncertain, setUncertain] = useState(false)
+  const [pending, setPending] = useState<PendingMutation<DeliveryRequest> | null>(null)
+  const [checkingStatus, setCheckingStatus] = useState(false)
+  const [statusText, setStatusText] = useState<string | null>(null)
+  const [statusFailed, setStatusFailed] = useState(false)
+  const [statusState, setStatusState] = useState<DeliveryStatusState | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [result, setResult] = useState<DeliveryResponse | null>(null)
   const [movements, setMovements] = useState<StockMovementItem[]>([])
+  const locked = pending !== null
 
   const load = useCallback(async () => {
+    const owner = currentPendingOwner()
+    const existing = owner ? readPendingMutation<DeliveryRequest>(owner, 'delivery') : null
+    if (existing) {
+      setPending(existing)
+      setQty(existing.payload.qty)
+      setRef(existing.payload.ref)
+    }
     setKind('loading')
     const state = await fetchShiftState()
     setKind(state.kind)
     setShiftId(state.kind === 'own' ? state.active?.id ?? null : null)
-    if (state.kind !== 'unavailable') setUncertain(false)
+    // Mutasi stok/riwayat terbaca tidak membuka kunci tuple asli yang belum pasti.
     try {
       const res = await listStockMovements(20)
       setMovements(res?.stock_movement ?? [])
@@ -42,30 +68,84 @@ export function DeliveryPage() {
 
   useEffect(() => { void load() }, [load])
 
+  const clearLockedMutation = () => {
+    if (pending) clearPendingMutation(pending.owner, 'delivery')
+    setPending(null)
+    setStatusText(null); setStatusFailed(false); setStatusState(null)
+  }
+
+  const checkStatus = async () => {
+    if (!pending || checkingStatus) return
+    setCheckingStatus(true)
+    setStatusText(null); setStatusFailed(false); setStatusState(null)
+    try {
+      const expected = pending.payload
+      const res = await getDeliveryStatus({ shift: expected.shift, ref: expected.ref, qty: expected.qty })
+      if (!res || res.ok !== true || res.shift !== expected.shift || res.ref !== expected.ref || res.qty !== expected.qty
+        || (res.state !== 'recorded' && res.state !== 'not_recorded' && res.state !== 'conflict')) {
+        throw new Error('Respons status kiriman tidak lengkap atau tuple tidak cocok.')
+      }
+      setStatusState(res.state)
+      if (res.state === 'recorded') {
+        setStatusText('Status kiriman: Kiriman asli tercatat di server untuk tuple persis ini.')
+      } else if (res.state === 'not_recorded') {
+        setStatusText('Status kiriman: Belum tercatat menurut status server untuk tuple ini. Ini bukan izin mengirim ulang; kunci tetap aktif.')
+      } else {
+        setStatusText('Status kiriman: Konflik pada tuple asli. Kunci tetap aktif; periksa data kiriman sebelum tindakan manual di luar halaman ini.')
+      }
+    } catch {
+      setStatusFailed(true)
+      setStatusText('Pemeriksaan status kiriman gagal atau responsnya tidak lengkap. Kunci tetap aktif.')
+    } finally {
+      setCheckingStatus(false)
+    }
+  }
+
+  const completeRecorded = () => {
+    if (!pending || statusState !== 'recorded') return
+    clearLockedMutation()
+    setQty(0)
+    setRef('')
+    setNotice('Kiriman asli terkonfirmasi tercatat. Formulir kosong aktif kembali untuk shift saat ini.')
+    void load()
+  }
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (locked || submitting) return
     if (kind !== 'own' || shiftId === null || qty === null) {
       setError('Tidak ada shift aktif milik Anda.')
       return
     }
+    const owner = currentPendingOwner()
+    if (!owner) { setError('Sesi tidak berlaku. Silakan masuk kembali.'); return }
+    const payload: DeliveryRequest = { shift: shiftId, qty, ref: ref.trim() }
+    const record = writePendingMutation(owner, { kind: 'delivery', owner, payload: freezeExactPayload(payload) })
+    setPending(record)
+    setStatusText(null); setStatusFailed(false); setStatusState(null)
     setSubmitting(true)
-    setError(null)
+    setError(null); setNotice(null)
     try {
-      const res = await receiveDelivery({ shift: shiftId, qty, ref: ref.trim() })
+      const res = await receiveDelivery(record.payload)
       if (!res) {
+        clearPendingMutation(owner, 'delivery'); setPending(null)
         setError('Sesi tidak berlaku. Silakan masuk kembali.')
         return
       }
+      if (!isSafeIntegerValue(res.stock) || res.stock < 0 || ('duplicate' in res && res.duplicate !== undefined && typeof res.duplicate !== 'boolean')) {
+        throw new Error('Respons server tidak lengkap untuk penerimaan kiriman.')
+      }
+      clearPendingMutation(owner, 'delivery'); setPending(null)
       setResult(res)
       setQty(0)
       setRef('')
       await load()
     } catch (e) {
-      if (isApiError(e) && e.type === 'BACKEND_UNAVAILABLE') {
-        setUncertain(true)
-        setError(`Hasil kiriman ${ref.trim()} belum pasti. Nomor referensi dan jumlah dipertahankan; periksa status server sebelum mengirim ulang.`)
+      if (classifyMutationOutcome(e) === 'definitive') {
+        clearPendingMutation(owner, 'delivery'); setPending(null)
+        setError(mutationErrorMessage(e, 'Gagal menerima kiriman.'))
       } else {
-        setError(e instanceof Error ? e.message : 'Gagal menerima kiriman.')
+        setError('Tuple kiriman ini belum memiliki hasil pasti. Tuple asli tetap terkunci sampai status tuple persis tercatat.')
       }
     } finally {
       setSubmitting(false)
@@ -85,6 +165,23 @@ export function DeliveryPage() {
     <div>
       <Header title="Terima Kiriman Stok" shiftStatus={kind === 'own' ? 'active' : kind === 'other' ? 'other' : 'inactive'} onMenuToggle={toggleDrawer} />
       <main className="p-gutter-lg flex flex-col gap-gutter-md max-w-3xl">
+        {notice && <Alert title="Status kiriman selesai" variant="success" message={notice} dismissible onDismiss={() => setNotice(null)} />}
+        {pending && (
+          <section aria-label="Hasil kiriman belum pasti" className="flex flex-col gap-gutter-sm rounded border border-error bg-error-container p-gutter-md text-on-error-container">
+            <h2 className="font-title text-title-md">Hasil kiriman belum pasti</h2>
+            <p className="font-body text-body-sm">Shift #{pending.payload.shift} · ref {pending.payload.ref} · qty {pending.payload.qty} pcs</p>
+            <p className="font-body text-body-sm">Nomor referensi, jumlah, dan shift asli dikunci. Status hanya boleh menyelesaikan tuple persis ini.</p>
+            <div>
+              <Button type="button" variant="primary" onClick={() => void checkStatus()} loading={checkingStatus} disabled={checkingStatus}>Periksa status kiriman asli</Button>
+            </div>
+            {statusText && <p role="status" className={statusFailed ? 'font-body text-body-sm font-semibold' : 'font-body text-body-sm'}>{statusText}</p>}
+            {statusState === 'recorded' && (
+              <div>
+                <Button type="button" variant="secondary" onClick={completeRecorded}>Selesai — kiriman asli tercatat</Button>
+              </div>
+            )}
+          </section>
+        )}
         {kind === 'unavailable' && (
           <>
             <Alert title="Status shift tidak dapat dimuat" variant="warning" message="Formulir kiriman tidak ditampilkan karena status server belum pasti." />
@@ -109,10 +206,8 @@ export function DeliveryPage() {
               />
             )}
             {error && <Alert title="Gagal menerima kiriman" variant="error" message={error} dismissible onDismiss={() => setError(null)} />}
-            {uncertain && (
-              <Alert title="Hasil belum pasti" variant="warning" message="Nomor referensi dan jumlah yang dikirim dipertahankan. Periksa status server; jangan mengirim ulang sampai jelas." />
-            )}
             <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-md">
+              <fieldset disabled={locked || submitting} className="contents">
               <FormField label="Nomor kiriman (ref)" required>
                 <TextInput
                   label=""
@@ -136,14 +231,11 @@ export function DeliveryPage() {
                   data-testid="delivery-qty"
                 />
               </FormField>
-              {uncertain ? (
-                <Button type="button" variant="primary" onClick={() => void load()}>Periksa Status Server</Button>
-              ) : (
-                <div className="flex gap-gutter-sm">
-                  <Button type="submit" variant="primary" loading={submitting} disabled={submitting}>Terima Kiriman</Button>
-                  <Button type="button" variant="ghost" onClick={() => navigate('/dashboard')}>Batal</Button>
-                </div>
-              )}
+              <div className="flex gap-gutter-sm">
+                <Button type="submit" variant="primary" loading={submitting} disabled={submitting || locked}>Terima Kiriman</Button>
+                <Button type="button" variant="ghost" onClick={() => navigate('/dashboard')}>Batal</Button>
+              </div>
+              </fieldset>
             </form>
           </>
         )}

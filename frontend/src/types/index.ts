@@ -6,6 +6,8 @@
 export interface ApiErrorResponse {
   ok: false;
   error: string;
+  code?: 'csrf_failed' | 'session_changed' | 'invalid_origin' | 'forbidden' | string;
+  retryable?: boolean;
   not_implemented?: boolean;
 }
 
@@ -35,11 +37,15 @@ export interface SessionResponse {
   role: 'owner' | 'kasir';
   authenticated: true;
   csrf_token?: string;
+  session_guard?: string;
 }
 
 export interface CsrfTokenResponse {
   ok: true;
   csrf_token: string;
+  session_guard?: string;
+  expires_in?: number;
+  preauth?: boolean;
 }
 
 export interface LogoutResponse {
@@ -125,6 +131,8 @@ export const ApiErrorType = {
   UNAUTHENTICATED: 'UNAUTHENTICATED',
   EXPIRED_OR_REVOKED: 'EXPIRED_OR_REVOKED',
   FORBIDDEN: 'FORBIDDEN',
+  CSRF_FAILED: 'CSRF_FAILED',
+  SESSION_CHANGED: 'SESSION_CHANGED',
   INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
   RATE_LIMITED: 'RATE_LIMITED',
   INVALID_ORIGIN: 'INVALID_ORIGIN',
@@ -138,6 +146,7 @@ export interface ClassifiedApiError {
   message: string;
   status: number;
   retryable: boolean;
+  code?: string;
 }
 
 /** Rupiah adalah satuan bulat. Pemformatan tidak boleh membulatkan data yang rusak. */

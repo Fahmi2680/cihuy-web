@@ -263,6 +263,7 @@ Perbedaan dengan ERD existing: penambahan kolom adjustment_reason (stock_movemen
 | phys_close | INTEGER | Ya | Stok fisik penutup (audit) | Existing |
 | phys_diff | INTEGER | Ya | Selisih stok (PROPOSED) | PROPOSED |
 | cash_diff | INTEGER | Ya | Selisih kas (PROPOSED) | PROPOSED |
+| cash_diff_reason | TEXT | Ya | Alasan selisih kas saat tutup shift; hanya terisi bila cash_diff != 0 | Existing (F3-R2) |
 
 5.6 sale
 
@@ -579,5 +580,22 @@ Perubahan schema berstatus PROPOSED sampai implementasi disetujui. Tidak ada mig
 - Backup dan restore memiliki batas otorisasi yang ketat.
 - Hanya owner yang dapat mengakses fungsi backup/recovery.
 - Tidak otomatis menjadi endpoint publik.
+
+================================================================================
+13. REVISI TERIMPLEMENTASI F3-R2 (DI DALAM user_version=5)
+================================================================================
+
+Revisi ini adalah aditif dan transaksional (`BEGIN IMMEDIATE`); nilai historis tidak diubah dan tidak ada reset database.
+
+| Objek | Perubahan |
+|---|---|
+| `duty.cash_diff_reason` | Kolom `TEXT` nullable; alasan operator bila `cash_diff != 0`, selain itu `NULL`; blank ditolak validasi |
+| `summary.cash_diff_reason` | View `summary` dibuat ulang agar kolom di atas terproyeksi ke audit `/api/state` dengan scope owner/pemilik duty |
+| `duty_f3_r02_marker` | Tabel marker satu baris `revision=1` untuk revisi F3 di dalam `user_version=5` |
+| `one_open`, `delivery_guard` | Trigger dinormalkan ke bentuk kanonis selama penerapan revisi dan divalidasi ternormalisasi pada setiap validasi v5 |
+
+Versi teknis tetap `user_version=5`. `user_version=6` dicadangkan untuk F4 (`rejected_uuid`/v4.2) dan tidak dipakai pada F3-R2.
+
+Startup backend selalu menjalankan upgrade/validasi database yang terpilih sebelum bind. Database v5 lama tanpa marker direvisi secara aditif; database v5 dengan marker tetapi trigger hilang/dummy atau invariant selisih rusak ditolak `MigrationError` (fail-closed). Kegagalan di tengah upgrade rollback utuh. Approval selisih stok dan penyesuaian stok tetap F5; alasan kas-only tidak membuat record `stock_discrepancy`.
 
 --- Akhir dokumen DATABASE_DESIGN.md versi 1.0 Draft ---

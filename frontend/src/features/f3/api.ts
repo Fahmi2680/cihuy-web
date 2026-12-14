@@ -11,6 +11,7 @@ import {
   listStockDiscrepancies,
   previewClose,
   closeShift,
+  getDeliveryStatus,
 } from '@/api/client'
 
 export type {
@@ -29,6 +30,9 @@ export type {
   StockMovementResponse,
   StockDiscrepancyItem,
   StockDiscrepancyResponse,
+  DeliveryStatusRequest,
+  DeliveryStatusResponse,
+  DeliveryStatusState,
 } from '@/api/client'
 
 export {
@@ -42,6 +46,7 @@ export {
   listStockDiscrepancies,
   previewClose,
   closeShift,
+  getDeliveryStatus,
 }
 
 export interface ActiveShiftLike {

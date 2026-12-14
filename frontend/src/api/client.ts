@@ -1,12 +1,24 @@
-/** Same-origin cookie authentication. No token storage and no automatic POST retries. */
+/** Same-origin cookie authentication. One guarded CSRF refresh/retry only. */
 import type { ClassifiedApiError, LoginResponse, LogoutResponse, SessionResponse } from '@/types/index'
 import { ApiErrorType } from '@/types/index'
 
 const API_BASE = '/api'
 const REQUEST_TIMEOUT_MS = 10_000
 
-/** CSRF token bound to the current authenticated session. Null before login / after logout. */
+/**
+ * CSRF token bound to the current authenticated session. Null before login / after logout.
+ * `sessionGuard` is an opaque, non-authenticating tag for that same session;
+ * it is never the session cookie or a digest of it.
+ */
 let sessionCsrfToken: string | null = null
+let sessionGuard: string | null = null
+/** Incremented whenever local auth identity is replaced/cleared. */
+let authGeneration = 0
+
+interface SessionBinding {
+  csrfToken: string
+  sessionGuard: string | null
+}
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -19,15 +31,73 @@ export function isApiError(value: unknown): value is ClassifiedApiError {
 
 export function classifyApiError(status: number, body: unknown): ClassifiedApiError {
   const detail = record(body) && typeof body.error === 'string' ? body.error : ''
+  const code = record(body) && typeof body.code === 'string' ? body.code : ''
+  const serverRetryable = record(body) && typeof body.retryable === 'boolean' ? body.retryable : undefined
   if (!status || status >= 500 && status !== 501) return { type: 'BACKEND_UNAVAILABLE', message: 'Server tidak dapat dijangkau', retryable: true, status }
   if (status === 401) return { type: 'UNAUTHENTICATED', message: 'Sesi tidak berlaku', retryable: false, status }
-  if (status === 403) return { type: /origin/i.test(detail) ? 'INVALID_ORIGIN' : 'FORBIDDEN', message: 'Akses ditolak', retryable: false, status }
+  if (status === 403) {
+    if (code === 'csrf_failed') {
+      return {
+        type: 'CSRF_FAILED', message: 'CSRF token tidak valid',
+        retryable: serverRetryable ?? true, status, code,
+      }
+    }
+    if (code === 'session_changed') {
+      return {
+        type: 'SESSION_CHANGED', message: 'Sesi berubah; muat ulang sesi',
+        retryable: false, status, code,
+      }
+    }
+    if (code === 'invalid_origin' || (!code && /origin/i.test(detail))) {
+      return {
+        type: 'INVALID_ORIGIN', message: 'Akses ditolak',
+        retryable: false, status, ...(code ? { code } : {}),
+      }
+    }
+    return {
+      type: 'FORBIDDEN', message: 'Akses ditolak',
+      retryable: false, status, ...(code ? { code } : {}),
+    }
+  }
   if (status === 429) return { type: 'RATE_LIMITED', message: 'Terlalu banyak percobaan masuk. Coba lagi nanti.', retryable: true, status }
   return { type: 'UNKNOWN', message: detail || `HTTP ${status}`, retryable: false, status }
 }
 
 function malformed(status: number) {
   return classifyApiError(status, { error: 'Respons server tidak valid' })
+}
+
+function staleBinding(): ClassifiedApiError {
+  return {
+    type: 'SESSION_CHANGED', message: 'Sesi berubah; muat ulang sesi',
+    retryable: false, status: 403, code: 'session_changed',
+  }
+}
+
+function adoptSessionBinding(binding: SessionBinding, generation: number): boolean {
+  if (generation !== authGeneration) return false
+  sessionCsrfToken = binding.csrfToken
+  sessionGuard = binding.sessionGuard
+  return true
+}
+
+async function fetchSessionBinding(
+  generation: number,
+  expectedGuard: string | null,
+): Promise<SessionBinding | null> {
+  if (generation !== authGeneration) return null
+  const { body, status } = await request('/csrf-token', {
+    headers: expectedGuard ? { 'X-Session-Guard': expectedGuard } : {},
+  })
+  if (generation !== authGeneration) return null
+  if (typeof body.csrf_token !== 'string' || !body.csrf_token.trim()) throw malformed(status)
+  const responseGuard = typeof body.session_guard === 'string' && body.session_guard.trim()
+    ? body.session_guard
+    : null
+  // A new-contract server must return the guard once a retry binds to one.
+  // Token-only legacy fixtures remain usable for a first attempt only.
+  if (expectedGuard && !responseGuard) throw malformed(status)
+  return { csrfToken: body.csrf_token, sessionGuard: responseGuard }
 }
 
 /** Read exactly once. Timeout covers headers and body; never follow a redirect with credentials. */
@@ -64,68 +134,146 @@ function identity(body: Record<string, unknown>, status: number): LoginResponse 
 }
 
 // Pre-auth login always spends a fresh pre-auth CSRF token.
-// Authenticated POSTs reuse the session-bound token and refresh once on 403.
+// Authenticated POSTs reuse one session binding. Refresh/retry happens
+// exactly once only for an explicit server `csrf_failed` response that was
+// rejected before the handler/mutation, in the same auth generation and
+// with the same opaque session guard.
 async function post(path: string, payload: unknown, options: { freshCsrf?: boolean } = {}) {
-  let token = options.freshCsrf ? null : sessionCsrfToken
-  if (!token) {
+  const generationAtStart = authGeneration
+  const fresh = Boolean(options.freshCsrf)
+  let initialBinding: SessionBinding | null = null
+
+  if (!fresh) {
+    if (sessionCsrfToken) {
+      initialBinding = { csrfToken: sessionCsrfToken, sessionGuard }
+    } else {
+      const expectedGuard = sessionGuard
+      const fetched = await fetchSessionBinding(generationAtStart, expectedGuard)
+      if (!fetched) throw staleBinding()
+      if (expectedGuard && fetched.sessionGuard !== expectedGuard) throw staleBinding()
+      if (!adoptSessionBinding(fetched, generationAtStart)) throw staleBinding()
+      initialBinding = fetched
+    }
+  }
+
+  let token: string
+  let guard: string | null
+  if (fresh) {
     const { body, status } = await request('/csrf-token')
     if (typeof body.csrf_token !== 'string' || !body.csrf_token.trim()) throw malformed(status)
     token = body.csrf_token
-    if (!options.freshCsrf) sessionCsrfToken = token
+    guard = typeof body.session_guard === 'string' && body.session_guard.trim()
+      ? body.session_guard
+      : null
+  } else {
+    token = initialBinding!.csrfToken
+    guard = initialBinding!.sessionGuard
   }
-  const attempt = async (t: string) => request(path, {
+
+  const attempt = async (t: string, g: string | null) => request(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': t },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': t,
+      ...(g ? { 'X-Session-Guard': g } : {}),
+    },
     body: JSON.stringify(payload),
   })
-  // SEC-02: request() throws on non-OK, so a status check after await is
-  // unreachable. Refresh/retry exactly once ONLY for a server-confirmed
-  // pre-mutation CSRF rejection (403 FORBIDDEN, http types) — never for
-  // network failures, backend outages, origin rejections, or ambiguous
-  // mutation outcomes.
+
   try {
-    return await attempt(token)
+    return await attempt(token, guard)
   } catch (error) {
+    if (!fresh && isApiError(error) && error.type === 'UNAUTHENTICATED') {
+      if (generationAtStart === authGeneration) clearAuthState()
+      throw error
+    }
     const confirmedCsrf = isApiError(error)
       && error.status === 403
-      && error.type === 'FORBIDDEN'
-      && !options.freshCsrf
-      && Boolean(sessionCsrfToken)
-      && token === sessionCsrfToken
+      && error.type === 'CSRF_FAILED'
+      && error.code === 'csrf_failed'
+      && error.retryable === true
+      && !fresh
+      && guard !== null
+      && generationAtStart === authGeneration
+      && sessionCsrfToken === token
+      && sessionGuard === guard
     if (!confirmedCsrf) throw error
-    await refreshSessionCsrfToken()
-    const next = sessionCsrfToken
-    if (!next || next === token) throw error
-    return attempt(next)
+
+    let nextBinding: SessionBinding | null
+    try {
+      nextBinding = await fetchSessionBinding(generationAtStart, guard)
+    } catch (refreshError) {
+      if (isApiError(refreshError)
+        && refreshError.type === 'SESSION_CHANGED'
+        && refreshError.code === 'session_changed') {
+        throw refreshError
+      }
+      // Network/malformed refresh failures are not converted into a retry.
+      // Preserve the original pre-mutation CSRF classification.
+      throw error
+    }
+    if (!nextBinding) throw error
+    if (!adoptSessionBinding(nextBinding, generationAtStart)) throw error
+    if (!nextBinding.csrfToken || nextBinding.csrfToken === token) throw error
+    if (nextBinding.sessionGuard !== guard) throw error
+    return attempt(nextBinding.csrfToken, nextBinding.sessionGuard)
   }
 }
 
 export async function login(username: string, password: string): Promise<LoginResponse> {
   const { body, status } = await post('/login', { user: username, password }, { freshCsrf: true })
+  // A server-established identity supersedes every in-flight old binding.
+  clearAuthState()
   return identity(body, status)
 }
 
 export async function getSession(csrfToken?: string): Promise<SessionResponse | null> {
+  const generationAtStart = authGeneration
   const headers: Record<string, string> = { Accept: 'application/json', ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}) }
   const { body, status } = await request('/session', { headers })
-  return { ...identity(body, status), authenticated: true, csrf_token: typeof body.csrf_token === 'string' ? body.csrf_token : undefined }
-}export async function logout(): Promise<LogoutResponse> {
+  const result: SessionResponse = {
+    ...identity(body, status),
+    authenticated: true,
+    csrf_token: typeof body.csrf_token === 'string' ? body.csrf_token : undefined,
+    session_guard: typeof body.session_guard === 'string' ? body.session_guard : undefined,
+  }
+  if (typeof body.csrf_token === 'string' && body.csrf_token.trim()
+    && typeof body.session_guard === 'string' && body.session_guard.trim()) {
+    adoptSessionBinding(
+      { csrfToken: body.csrf_token, sessionGuard: body.session_guard },
+      generationAtStart,
+    )
+  }
+  return result
+}
+
+export async function logout(): Promise<LogoutResponse> {
   await post('/logout', {})
+  clearAuthState()
   return { ok: true }
 }
 
-/** Clear the remembered CSRF token (logout / session change). No secrets are stored. */
+/** Clear the remembered binding and invalidate in-flight refreshes. */
 export function clearAuthState(): void {
+  authGeneration += 1
   sessionCsrfToken = null
+  sessionGuard = null
 }
 
-/** Refresh the session-bound CSRF token without side effects; keeps previous token on failure. */
-export async function refreshSessionCsrfToken(): Promise<void> {
+/**
+ * Refresh the session binding. Returns whether a binding was adopted and
+ * keeps the previous binding on failure; mutation retry never uses a
+ * failed refresh as a reason to retry.
+ */
+export async function refreshSessionCsrfToken(): Promise<boolean> {
+  const generationAtStart = authGeneration
   try {
-    const { body } = await request('/csrf-token')
-    if (typeof body.csrf_token === 'string' && body.csrf_token.trim()) sessionCsrfToken = body.csrf_token
+    const binding = await fetchSessionBinding(generationAtStart, sessionGuard)
+    if (!binding) return false
+    if (sessionGuard && binding.sessionGuard !== sessionGuard) return false
+    return adoptSessionBinding(binding, generationAtStart)
   } catch {
-    // Keep the previous token; callers decide what to do on failure.
+    return false
   }
 }
 
@@ -171,6 +319,7 @@ export interface StateResponse {
     qr_sales: number
     phys_diff: number
     cash_diff: number
+    cash_diff_reason?: string | null
   }>
 }
 
@@ -239,8 +388,8 @@ export interface CloseRequest {
   deposit: number
   idempotency_key?: string
   reason?: string
-  preview_expected?: number
-  preview_stock?: number
+  preview_expected: number
+  preview_stock: number
 }
 export interface CloseResponse { ok: true; expected: number; cash_diff: number; phys_diff: number }
 
@@ -342,6 +491,21 @@ export function listStockDiscrepancies(check_status?: string): Promise<StockDisc
     '/stock-discrepancy',
     check_status ? { action: 'list', check_status } : { action: 'list' },
   )
+}
+
+// R03: status read-only untuk tuple kiriman asli. Tidak mengubah stok/mutasi.
+export interface DeliveryStatusRequest { shift: number; ref: string; qty: number }
+export type DeliveryStatusState = 'recorded' | 'not_recorded' | 'conflict'
+export interface DeliveryStatusResponse {
+  ok: true
+  shift: number
+  ref: string
+  qty: number
+  state: DeliveryStatusState
+}
+
+export function getDeliveryStatus(request: DeliveryStatusRequest): Promise<DeliveryStatusResponse | null> {
+  return apiPost<DeliveryStatusResponse>('/delivery', { action: 'status', ...request })
 }
 
 

@@ -87,7 +87,7 @@ def dashboard_state(d, ctx):
             'WHERE branch_id=? AND closed IS NULL', (BRANCH,)).fetchone()
         state = 'none' if not active else ('own' if active['user'] == ctx['user'] else 'other')
         history = d.execute(
-            'SELECT id,slot,cash_sales,qr_sales,phys_close-sys_close phys_diff,deposit-expected cash_diff '
+            'SELECT id,slot,cash_sales,qr_sales,phys_close-sys_close phys_diff,deposit-expected cash_diff,cash_diff_reason '
             'FROM summary WHERE branch_id=? AND closed IS NOT NULL' + ('' if owner else ' AND user=?') +
             ' ORDER BY id DESC LIMIT 30',
             (BRANCH,) if owner else (BRANCH, ctx['user']))

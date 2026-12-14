@@ -4,7 +4,7 @@ Responsive Web POS & Inventory Management System for a single-branch culinary bu
 
 ## Current Phase
 
-Tahap 7 — F2 diterima pengguna (12 temuan manual ditutup). **F3 IMPLEMENTATION COMPLETE — PENDING INDEPENDENT REVIEW AND MANUAL UAT**. Backend F3-A/B/C dan UI F3-D/E sudah diimplementasi; regresi akhir setelah koreksi audit residual F3-R: E2E 81/81, backend 73/73 (termasuk migrasi), F1 59/59, Vitest 70/70, typecheck/lint/build 0. Rincian: `docs/F3_RESIDUAL_AUDIT_REPORT.md`. F4–F8 tidak diizinkan. BUG-10 kebijakan operasional tetap menunggu approval mitra; bukan persetujuan produksi.
+Tahap 7 — F2 diterima pengguna (12 temuan manual ditutup). **F3 IMPLEMENTATION COMPLETE — PENDING INDEPENDENT REVIEW AND MANUAL UAT**. Backend F3-A/B/C dan UI F3-D/E sudah diimplementasi; regresi akhir setelah koreksi final F3-R2: E2E 98/98, backend 100/100 (termasuk migrasi, CSRF, close R02), F1 59/59, Vitest 99/99, typecheck/lint/build 0. Rincian: `docs/F3_RESIDUAL_AUDIT_REPORT.md`. F4–F8 tidak diizinkan. BUG-10 kebijakan operasional tetap menunggu approval mitra; bukan persetujuan produksi.
 
 Semua kredensial di kandidat checkpoint adalah fixture sintetis `..._pass_test_fixture_2026` untuk login dev/test; tidak ada kredensial produksi, dan akun uji ini tidak boleh dipakai di produksi. `frontend/.env`, database lokal, log, arsip, dan artefak build/dependensi diabaikan oleh `.gitignore`.
 

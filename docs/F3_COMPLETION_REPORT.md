@@ -238,3 +238,9 @@ Tidak ada tes yang di-skip atau di-weakens. Semua server/DB uji adalah fixture s
 Baseline `c6f0785` gagal review independen pada 13 temuan (F3-AUD-01..13) + 4 residual keamanan (SEC-01..04). Seluruh koreksi kritis diterapkan tanpa memulai ulang F0-F3 dan tanpa F4. Matriks ketertelusuran lengkap (masalah asli, akar masalah, berkas, perilaku kini, nama tes, bukti, verdict) ada di `docs/F3_RESIDUAL_AUDIT_REPORT.md`.
 
 Regresi akhir F3-R: E2E **81/81**, backend **73/73**, F1 **59/59**, Vitest **70/70**, typecheck/lint/build **0** (retries=0, DB sintetis terisolasi). Status tetap **F3 IMPLEMENTATION COMPLETE — PENDING INDEPENDENT RE-REVIEW AND MANUAL UAT**; F3 tidak dinyatakan diterima dan F4 tidak dimulai.
+
+## 14. Koreksi Final F3-R2 (setelah review independen a61bde9)
+
+Review independen atas HEAD `a61bde9` menutup 9/13 temuan lama dan menyisakan R01–R06: aktivasi paket tanpa komposisi, alasan selisih kas tidak persisten, kunci hasil belum pasti pada katalog, konsistensi transaksi close/delivery, klasifikasi CSRF generik, serta validasi integer/snapshot/migrasi yang belum lengkap. Seluruhnya dikoreksi tanpa memulai ulang F0–F3 dan tanpa F4. Detail reproduksi RED, akar masalah, perbaikan, nama tes, dan keterbatasan ada di `docs/F3_RESIDUAL_AUDIT_REPORT.md` bagian Koreksi final F3-R2.
+
+Regresi akhir F3-R2: E2E **98/98**, backend **100/100**, F1 **59/59**, Vitest **99/99**, typecheck/lint/build **0**, OpenAPI valid (retries=0, DB sintetis terisolasi). Status tetap **F3 IMPLEMENTATION COMPLETE — PENDING INDEPENDENT RE-REVIEW AND MANUAL UAT**; F3 tidak dinyatakan diterima dan F4 tidak dimulai.

@@ -5,13 +5,29 @@ import {
   previewClose,
   closeShift,
   type PreviewCloseResponse,
+  type CloseRequest,
   type CloseResponse,
 } from '@/features/f3/api'
-import { isApiError } from '@/api/client'
 import { fetchShiftState, type ShiftStateKind } from '@/features/f3/activeShift'
 import { Button, FormField, IntegerInput, CurrencyInput, TextInput, Alert, LoadingSkeleton, SummaryCard, ConfirmationDialog } from '@/components/ui'
 import { Header } from '@/components/layout/Header'
 import { formatCurrency } from '@/types/index'
+import {
+  classifyMutationOutcome,
+  clearPendingMutation,
+  currentPendingOwner,
+  freezeExactPayload,
+  isSafeIntegerValue,
+  mutationErrorMessage,
+  readPendingMutation,
+  writePendingMutation,
+  type PendingMutation,
+} from '@/features/f3/pendingMutation'
+import { PendingMutationPanel, type ManualOutcome } from '@/features/f3/PendingMutationPanel'
+
+interface ClosePendingPayload extends CloseRequest {
+  preview: PreviewCloseResponse
+}
 
 export function CloseShiftPage() {
   const navigate = useNavigate()
@@ -30,11 +46,29 @@ export function CloseShiftPage() {
   const [reason, setReason] = useState('')
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [uncertain, setUncertain] = useState(false)
+  const [pending, setPending] = useState<PendingMutation<ClosePendingPayload> | null>(null)
+  const [checkingEvidence, setCheckingEvidence] = useState(false)
+  const [evidenceText, setEvidenceText] = useState<string | null>(null)
+  const [evidenceFailed, setEvidenceFailed] = useState(false)
+  const [manualOutcome, setManualOutcome] = useState<ManualOutcome | null>(null)
+  const [evidenceOutcome, setEvidenceOutcome] = useState<ManualOutcome | null>(null)
+  const [attested, setAttested] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
   const [result, setResult] = useState<CloseResponse | null>(null)
-  const [idemKey] = useState(() => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `close-${Date.now()}`))
+  const locked = pending !== null
+
+  const applyPendingFields = useCallback((payload: ClosePendingPayload) => {
+    setShiftId(payload.shift)
+    setPhysical(payload.physical)
+    setExpenses(payload.expenses)
+    setDeposit(payload.deposit)
+    setReason(payload.reason ?? '')
+    setPreview(payload.preview)
+    setPreviewStale(false)
+  }, [])
 
   const loadPreview = useCallback(async (id: number, exp: number | null) => {
+    if (locked) return
     setPreviewLoading(true)
     setPreviewError(null)
     try {
@@ -54,13 +88,22 @@ export function CloseShiftPage() {
     } finally {
       setPreviewLoading(false)
     }
-  }, [])
+  }, [locked])
 
   const load = useCallback(async () => {
+    const owner = currentPendingOwner()
+    const existing = owner ? readPendingMutation<ClosePendingPayload>(owner, 'close-shift') : null
+    if (existing) {
+      setPending(existing)
+      applyPendingFields(existing.payload)
+    }
     setKind('loading')
     const state = await fetchShiftState()
     setKind(state.kind)
-    if (state.kind !== 'unavailable') setUncertain(false)
+    if (existing) {
+      // Snapshot dan payload asli dipertahankan; status baca tidak membuka kunci.
+      return
+    }
     if (state.kind === 'own' && state.active) {
       setShiftId(state.active.id)
       await loadPreview(state.active.id, expenses)
@@ -70,9 +113,52 @@ export function CloseShiftPage() {
       setPreviewStale(true)
     }
     // expenses adalah snapshot awal pratinjau; perubahan setelahnya menandai stale.
-  }, [loadPreview])
+  }, [applyPendingFields, loadPreview])
 
   useEffect(() => { void load() }, [load])
+
+  const clearLockedMutation = () => {
+    if (pending) clearPendingMutation(pending.owner, 'close-shift')
+    setPending(null)
+    setConfirmOpen(false)
+    setEvidenceText(null); setEvidenceFailed(false); setManualOutcome(null); setEvidenceOutcome(null); setAttested(false)
+  }
+
+  const checkEvidence = async () => {
+    if (!pending || checkingEvidence) return
+    setCheckingEvidence(true)
+    setEvidenceText(null); setEvidenceFailed(false); setManualOutcome(null); setEvidenceOutcome(null); setAttested(false)
+    try {
+      const state = await fetchShiftState()
+      if (state.kind === 'unavailable') throw new Error('Status shift tidak tersedia.')
+      if (state.kind === 'own' && state.active) {
+        const sameShift = state.active.id === pending.payload.shift
+        setEvidenceOutcome(sameShift ? 'not_recorded' : null)
+        setEvidenceText(sameShift
+          ? `Bukti penutupan: Shift #${state.active.id} masih aktif milik Anda.`
+          : `Bukti penutupan tidak cocok: shift aktif Anda saat ini #${state.active.id}, bukan shift asli #${pending.payload.shift}.`)
+      } else if (state.kind === 'none') {
+        setEvidenceOutcome('recorded')
+        setEvidenceText('Bukti penutupan: Tidak ada shift aktif. Periksa apakah shift asli sudah tertutup.')
+      } else {
+        setEvidenceText('Bukti penutupan tidak dapat disimpulkan karena shift aktif milik operator lain.')
+      }
+    } catch {
+      setEvidenceFailed(true)
+      setEvidenceText('Pemeriksaan bukti gagal atau responsnya tidak lengkap. Kunci tetap aktif; periksa kembali.')
+    } finally {
+      setCheckingEvidence(false)
+    }
+  }
+
+  const completeManualReconciliation = () => {
+    if (!pending || manualOutcome === null || !attested) return
+    clearLockedMutation()
+    setPhysical(0); setExpenses(0); setDeposit(0); setReason('')
+    setPreview(null); setPreviewStale(true)
+    setNotice('Rekonsiliasi manual selesai. Formulir kosong aktif kembali; tidak ada pengiriman ulang operasi lama.')
+    void load()
+  }
 
   const expectedLive = useMemo(() => {
     if (!preview || expenses === null) return null
@@ -90,12 +176,14 @@ export function CloseShiftPage() {
   const previewUsable = preview !== null && !previewStale && expenses !== null && preview.expenses === expenses
 
   const handleExpensesChange = (value: number | null) => {
+    if (locked) return
     setExpenses(value)
     setPreviewStale(true)
   }
 
   const handleRequestClose = (event: React.FormEvent) => {
     event.preventDefault()
+    if (locked || submitting) return
     if (kind !== 'own' || shiftId === null || physical === null || expenses === null || deposit === null) {
       setError('Lengkapi semua field.')
       return
@@ -113,34 +201,58 @@ export function CloseShiftPage() {
   }
 
   const handleConfirmClose = async () => {
-    if (shiftId === null || physical === null || expenses === null || deposit === null || !preview || expectedLive === null) return
+    if (locked || submitting || shiftId === null || physical === null || expenses === null || deposit === null || !preview || expectedLive === null) return
+    const owner = currentPendingOwner()
+    if (!owner) { setConfirmOpen(false); setError('Sesi tidak berlaku. Silakan masuk kembali.'); return }
+    const idempotencyKey = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `close-${shiftId}-${physical}-${deposit}-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    const payload: ClosePendingPayload = {
+      shift: shiftId,
+      physical,
+      expenses,
+      deposit,
+      idempotency_key: idempotencyKey,
+      reason: reason.trim() ? reason.trim() : undefined,
+      preview_expected: expectedLive,
+      preview_stock: preview.stock,
+      preview: freezeExactPayload(preview),
+    }
+    const record = writePendingMutation(owner, { kind: 'close-shift', owner, payload: freezeExactPayload(payload) })
+    setPending(record)
+    setEvidenceText(null); setEvidenceFailed(false); setManualOutcome(null); setEvidenceOutcome(null); setAttested(false)
     setSubmitting(true)
-    setError(null)
+    setError(null); setNotice(null)
     try {
       const res = await closeShift({
-        shift: shiftId,
-        physical,
-        expenses,
-        deposit,
-        idempotency_key: idemKey,
-        reason: reason.trim() ? reason.trim() : undefined,
-        preview_expected: expectedLive,
-        preview_stock: preview.stock,
+        shift: record.payload.shift,
+        physical: record.payload.physical,
+        expenses: record.payload.expenses,
+        deposit: record.payload.deposit,
+        idempotency_key: record.payload.idempotency_key,
+        reason: record.payload.reason,
+        preview_expected: record.payload.preview_expected,
+        preview_stock: record.payload.preview_stock,
       })
       setConfirmOpen(false)
       if (!res) {
+        clearPendingMutation(owner, 'close-shift'); setPending(null)
         setError('Sesi tidak berlaku. Silakan masuk kembali.')
         return
       }
+      if (!isSafeIntegerValue(res.expected) || !isSafeIntegerValue(res.cash_diff) || !isSafeIntegerValue(res.phys_diff)) {
+        throw new Error('Respons server tidak lengkap untuk penutupan shift.')
+      }
+      clearPendingMutation(owner, 'close-shift'); setPending(null)
       setResult(res)
       await load()
     } catch (e) {
       setConfirmOpen(false)
-      if (isApiError(e) && e.type === 'BACKEND_UNAVAILABLE') {
-        setUncertain(true)
-        setError('Hasil penutupan shift belum pasti. Data yang Anda isi dipertahankan; periksa status server sebelum mengirim ulang.')
+      if (classifyMutationOutcome(e) === 'definitive') {
+        clearPendingMutation(owner, 'close-shift'); setPending(null)
+        setError(mutationErrorMessage(e, 'Gagal menutup shift.'))
       } else {
-        setError(e instanceof Error ? e.message : 'Gagal menutup shift.')
+        setError('Penutupan shift ini belum memiliki hasil pasti. Payload dan pratinjau asli tetap terkunci sampai direkonsiliasi.')
       }
     } finally {
       setSubmitting(false)
@@ -180,8 +292,24 @@ export function CloseShiftPage() {
           />
         )}
         {error && <Alert title="Gagal menutup shift" variant="error" message={error} dismissible onDismiss={() => setError(null)} />}
-        {uncertain && (
-          <Alert title="Hasil belum pasti" variant="warning" message="Periksa status server terlebih dahulu; jangan mengirim ulang sampai status jelas." />
+        {notice && <Alert title="Rekonsiliasi selesai" variant="success" message={notice} dismissible onDismiss={() => setNotice(null)} />}
+        {pending && (
+          <PendingMutationPanel
+            title="Hasil penutupan shift belum pasti"
+            summary={`Shift #${pending.payload.shift} · fisik ${pending.payload.physical} pcs · pengeluaran ${formatCurrency(pending.payload.expenses)} · setoran ${formatCurrency(pending.payload.deposit)} · expected pratinjau ${formatCurrency(pending.payload.preview_expected)} · stok sistem pratinjau ${pending.payload.preview_stock} pcs.`}
+            checkLabel="Periksa bukti penutupan"
+            onCheck={() => void checkEvidence()}
+            checking={checkingEvidence}
+            evidenceText={evidenceText}
+            evidenceFailed={evidenceFailed}
+            outcome={manualOutcome}
+            onOutcomeChange={setManualOutcome}
+            attested={attested}
+            onAttestedChange={setAttested}
+            onComplete={completeManualReconciliation}
+            completeDisabled={checkingEvidence}
+            expectedOutcome={evidenceOutcome}
+          />
         )}
 
         {kind === 'unavailable' && (
@@ -197,7 +325,7 @@ export function CloseShiftPage() {
           <Alert title="Shift milik operator lain" variant="info" message="Hanya pemilik shift yang dapat menutup shift ini." />
         )}
 
-        {kind === 'own' && !result && (
+        {(kind === 'own' || pending) && !result && (
           <>
             {previewLoading && <LoadingSkeleton rows={4} />}
             {previewError && <Alert title="Pratinjau tidak tersedia" variant="error" message={previewError} />}
@@ -218,12 +346,13 @@ export function CloseShiftPage() {
                 <p className="font-body text-body-sm text-on-surface-variant">
                   QRIS tidak termasuk kas fisik. Expected = kas pembuka + penjualan tunai − pengeluaran.
                 </p>
-                <Button type="button" variant="outline" onClick={() => shiftId !== null && void loadPreview(shiftId, expenses)} disabled={previewLoading || expenses === null}>
+                <Button type="button" variant="outline" onClick={() => shiftId !== null && void loadPreview(shiftId, expenses)} disabled={previewLoading || expenses === null || locked || submitting}>
                   Perbarui Pratinjau
                 </Button>
               </section>
             )}
             <form onSubmit={handleRequestClose} className="flex flex-col gap-gutter-md">
+              <fieldset disabled={locked || submitting} className="contents">
               <FormField label="Stok fisik akhir (pcs)" required>
                 <IntegerInput label="" value={physical} onChange={setPhysical} min={0} placeholder="0" required aria-label="Stok fisik akhir" data-testid="close-physical" />
               </FormField>
@@ -252,19 +381,16 @@ export function CloseShiftPage() {
                   />
                 </FormField>
               )}
-              {uncertain ? (
-                <Button type="button" variant="primary" onClick={() => void load()}>Periksa Status Server</Button>
-              ) : (
-                <div className="flex gap-gutter-sm">
-                  <Button type="submit" variant="primary" disabled={!previewUsable || previewLoading}>
-                    Tutup Shift
-                  </Button>
-                  <Button type="button" variant="ghost" onClick={() => navigate('/dashboard')}>Batal</Button>
-                </div>
-              )}
-              {!previewUsable && (
+              <div className="flex gap-gutter-sm">
+                <Button type="submit" variant="primary" disabled={!previewUsable || previewLoading || locked || submitting}>
+                  Tutup Shift
+                </Button>
+                <Button type="button" variant="ghost" onClick={() => navigate('/dashboard')}>Batal</Button>
+              </div>
+              {!previewUsable && !locked && (
                 <p className="font-body text-body-sm text-on-surface-variant">Tombol tutup shift aktif setelah pratinjau terbaru tersedia.</p>
               )}
+              </fieldset>
             </form>
           </>
         )}
@@ -278,7 +404,7 @@ export function CloseShiftPage() {
         data-testid="confirm-close-dialog"
         isOpen={confirmOpen}
         onConfirm={() => void handleConfirmClose()}
-        onCancel={() => setConfirmOpen(false)}
+        onCancel={() => { if (!locked && !submitting) setConfirmOpen(false) }}
         title="Konfirmasi Tutup Shift"
         message={confirmMessage}
         confirmLabel="Confirm"
