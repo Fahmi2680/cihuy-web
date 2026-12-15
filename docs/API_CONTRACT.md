@@ -816,18 +816,23 @@ Request baru:
 }
 ```
 
-Response:
+Response untuk `recorded` (menyelesaikan outcome uncertain — klien memverifikasi items+fingerprint persis sama dengan yang dikirim):
 ```json
 {
   "ok": true,
   "action": "status",
-  "state": "recorded|not_recorded|conflict",
+  "state": "recorded",
   "ref": "KRM-15122026-01",
-  "items": []
+  "fingerprint": "<fingerprint server>",
+  "items": [
+    {"catalog_id": 5, "quantity": 100},
+    {"catalog_id": 6, "quantity": 24}
+  ]
 }
 ```
+Untuk `not_recorded`, `items` kosong dan `fingerprint` null. Bila header ada tetapi operator/shift/fingerprint tidak cocok dengan permintaan, state adalah `conflict` (HTTP 409) — klien tidak boleh mengirim ulang dengan payload baru.
 
-Status hanya read-only. Request status lama yang membawa qty tetap dapat digunakan untuk membaca delivery historis satu-produk selama masa kompatibilitas; request qty lama tidak boleh dipakai untuk membuat penerimaan baru setelah cutover F3-EXT.
+Status hanya read-only. Request status lama yang membawa qty tetap dapat digunakan untuk membaca delivery historis satu-produk selama masa kompatibilitas; request qty lama tidak boleh dipakai untuk membuat penerimaan baru setelah cutover F3-EXT. Untuk delivery historis, response recorded menyertakan satu item ID 5 dengan quantity lama.
 
 POST /api/delivery — action=list/detail (F3-EXT)
 
@@ -856,9 +861,10 @@ Request action=add menambahkan field:
   "unit": "botol",
   "branch_id": "PLAJU",
   "category_id": 2,
-  "stock_mode": "independent"
+  "stock_mode": "untracked"
 }
 ```
+(Contoh mengikuti keputusan final pengguna: Air Mineral adalah produk `untracked` — dijual tanpa stok/komposisi dan tidak masuk KRM. `independent` untuk produk jual hanya bila Owner menetapkannya secara eksplisit.)
 
 Response/list harus menyertakan category_id, category_name, stock_mode, dan is_internal selain field katalog existing.
 
@@ -892,6 +898,10 @@ Response:
       "stock_mode": "independent",
       "is_internal": true,
       "system_quantity": 100,
+      "book_stock": 100,
+      "pending_delta": 0,
+      "projected_physical": 100,
+      "safe_available": 100,
       "available_quantity": null,
       "can_receive": true,
       "can_sell": false
@@ -900,11 +910,11 @@ Response:
       "catalog_id": 6,
       "name": "Air Mineral",
       "unit": "botol",
-      "stock_mode": "independent",
+      "stock_mode": "untracked",
       "is_internal": false,
-      "system_quantity": 24,
-      "available_quantity": 24,
-      "can_receive": true,
+      "system_quantity": null,
+      "available_quantity": null,
+      "can_receive": false,
       "can_sell": true
     },
     {
@@ -935,11 +945,16 @@ Response:
 
 system_quantity adalah saldo ledger untuk stock holder independent. available_quantity untuk shared_pool dihitung dari komposisi. Nilai null berarti tidak ada saldo mandiri yang relevan, bukan stok 0. Endpoint ini read-only.
 
+13.5a Stok aman saat discrepancy pending (keputusan final pengguna)
+
+Per holder independent server menghitung dari ledger dan satu kasus discrepancy aktif (model A final D1): `book_stock` (saldo ledger), `anchor_physical`/`anchor_book_stock` (observasi fisik terakhir kasus), `projected_physical = anchor_physical + (book_stock - anchor_book_stock)`, `pending_delta = projected_physical - book_stock`, dan `safe_available = max(0, min(book_stock, projected_physical))` (DATABASE_DESIGN §15.3a). Tanpa kasus aktif projected = book_stock dan pending_delta = 0. Field response inventory juga menyertakan `case_status` dan `case_version` kasus aktif bila ada. Seluruh nilai ini dihitung server; klien tidak mengirimkannya dan tidak ada field request yang menimpanya. Field ini tampil pada EP-NEW-007 dan dipakai validasi penjualan. Penjualan tidak berhenti hanya karena discrepancy pending; yang dibatasi adalah jumlah yang melampaui `safe_available`. Penerapan koreksi oleh Owner adalah F5 (§13.12) — F3-EXT tidak membuat mutasi penyesuaian otomatis.
+
 13.6 EP-NEW-008 — Product category
 
 POST /api/product-category
 
 - action=list: semua pengguna terautentikasi dapat melihat kategori aktif yang diperlukan untuk katalog/POS.
+- Kebutuhan endpoint: PRD FR-EXT-INV-001 mewajibkan master kategori yang dapat dipilih/diubah Owner dan produk baru wajib kategori aktif; tanpa operasi master terpisah kebutuhan itu tidak dapat dipenuhi hanya dari daftar katalog. Endpoint ini karena itu dipertahankan sebagai proposed endpoint tunggal untuk master kategori (bukan duplikasi katalog), dengan mutasi add/update Owner-only.
 - action=add: owner only, request {action, name}.
 - action=update: owner only, request {action, id, name, is_active}.
 - Nama kategori wajib non-kosong dan unik setelah trim/normalisasi.
@@ -948,20 +963,21 @@ POST /api/product-category
 13.7 EP-004 / EP-007 / EP-008 — Audit stok multiproduk
 
 EP-004 POST /api/open:
-- Kontrak F3-EXT menambahkan inventory_counts: [{catalog_id, physical_quantity}] untuk seluruh stock holder independent yang wajib diaudit.
-- Server mengambil system_quantity dari ledger setelah proses incoming legacy ID 5 (jika field incoming lama masih digunakan), lalu menyimpan stage=open pada duty_inventory_count.
+- Kontrak F3-EXT menambahkan inventory_counts: [{catalog_id, physical_quantity}] untuk seluruh stock holder independent yang wajib diaudit. Pemeriksaan fisik saat BUKA shift wajib (keputusan final pengguna) — bukan hanya tutup shift.
+- Server mengambil system_quantity dari ledger setelah proses incoming legacy ID 5 (jika field incoming lama masih digunakan), lalu menyimpan stage=open pada duty_inventory_count. Basis banding adalah `projected_physical` (§13.5a) agar discrepancy pending lama tidak terhitung dua kali.
+- Bila selisih bukan nol, server membuat satu `stock_discrepancy` pending per holder (stok aplikasi, stok fisik, selisih, operator, shift, waktu, alasan bila ada, status verifikasi) dan melaporkannya kepada Owner; buka shift tetap berhasil dan discrepancy tidak mengubah saldo (`pending_delta` berikutnya memasukkannya).
 - physical dan incoming scalar lama hanya dipertahankan sebagai compatibility alias catalog ID 5 selama transisi.
 - Produk shared_pool dan untracked tidak dikirim dalam inventory_counts.
 
 EP-008 POST /api/preview-close:
-- Response menambahkan inventory: [{catalog_id, system_quantity, unit}].
-- Snapshot harus memuat seluruh stock holder independent yang masuk audit shift.
+- Response menambahkan inventory: [{catalog_id, system_quantity, book_stock, pending_delta, projected_physical, safe_available, unit}].
+- Snapshot harus memuat seluruh stock holder independent yang masuk audit shift; `system_quantity` pada snapshot pemeriksaan adalah `projected_physical` (basis banding berikutnya, §13.5a).
 
 EP-007 POST /api/close:
 - Request menambahkan inventory_counts: [{catalog_id, physical_quantity}] dan preview_inventory: [{catalog_id, system_quantity}].
-- Server menghitung ulang saldo dan membandingkan snapshot seluruh item di dalam BEGIN IMMEDIATE.
+- Server menghitung ulang saldo dan membandingkan snapshot seluruh item di dalam BEGIN IMMEDIATE. Pembandingan memakai `projected_physical` masing-masing holder (termasuk kasus aktif lintas shift).
 - Jika satu saldo berubah sejak preview, respons 409 dan shift tetap aktif.
-- Simpan stage=close untuk setiap item. Jika ada selisih, buat stock_discrepancy per catalog_id.
+- Simpan stage=close untuk setiap item. Transisi kasus per holder mengikuti D3: fisik == projected -> kasus tetap pending dengan anchor diperbarui; fisik == book_stock -> kasus ditutup `reconciled_without_adjustment` tanpa movement; fisik berbeda dari keduanya -> anchor diperbarui, kasus tetap aktif; tidak ada kasus kedua yang dibuat selama kasus aktif. Bila hasil pemeriksaan pertama kali menemukan selisih, buat satu kasus `stock_discrepancy` pending untuk catalog_id itu.
 - reason wajib bila ada selisih kas atau minimal satu selisih stok.
 - Tidak ada penyesuaian saldo otomatis. Approval owner mengikuti alur discrepancy existing.
 - physical dan preview_stock lama hanya menjadi compatibility alias untuk catalog ID 5 selama transisi.
@@ -969,11 +985,14 @@ EP-007 POST /api/close:
 13.8 EP-006 — Sale stock-mode rules
 
 Request penjualan tetap menggunakan items yang sudah ada. Perilaku stok ditentukan oleh catalog.stock_mode:
-- independent: validasi dan kurangi catalog_id produk itu sendiri.
-- shared_pool: validasi dan kurangi semua component_id pada package_composition dengan quantity × jumlah terjual.
+- independent: validasi terhadap `safe_available` holder itu sendiri (§13.5a), lalu kurangi catalog_id produk itu sendiri.
+- shared_pool: kebutuhan per komponen DIAGREGASI dari seluruh baris keranjang (beberapa produk shared_pool dapat berbagi komponen yang sama), divalidasi terhadap `safe_available` agregat tiap komponen, lalu kurangi semua component_id pada package_composition dengan quantity × jumlah terjual. Kegagalan satu komponen membatalkan seluruh transaksi.
 - untracked: tidak melakukan validasi saldo dan tidak membuat stock_movement.
 - is_internal=1: produk ditolak sebagai item penjualan.
-- Semua validasi dan mutasi terjadi dalam transaksi yang sama dengan sale. Kegagalan tidak boleh menyisakan mutasi parsial.
+- Keranjang campuran shared_pool + untracked dalam satu transaksi sah; dampak stok mengikuti mode tiap baris.
+- Semua validasi dan mutasi terjadi dalam transaksi yang sama dengan sale. Kegagalan tidak boleh menyisakan mutasi parsial. Penjualan tetap diizinkan saat discrepancy pending selama kebutuhan tidak melebihi `safe_available`.
+
+Status existing yang jujur: pencatatan penjualan web belum terimplementasi — operator `sale` pada backend web saat ini mengembalikan 501. §13.11 menetapkan kontrak target F3-EXT; tidak ada klaim endpoint ini sudah berjalan.
 
 13.9 Data mutation dan otorisasi
 
@@ -1002,5 +1021,41 @@ Seluruh operasi mutasi wajib menggunakan autentikasi cookie + CSRF + pemeriksaan
 | FR-EXT-INV-004 | EP-006 | Pengurangan stok sesuai mode |
 | FR-EXT-SHIFT-001 | EP-004, EP-007, EP-008 | Audit inventori per produk |
 | FR-EXT-HIST-001 | EP-005 action=list/detail | Riwayat KRM |
+| FR-EXT-POS-001 | EP-006 (§13.11) | POS sederhana: keranjang campuran, subtotal/total, histori via state/report |
+| FR-EXT-DISC-001 | EP-004/EP-007/EP-008, EP-NEW-007 (§13.5a) | safe_available, projected_physical, anti double-count |
+| F5 (dependensi) | stock_discrepancy approve/adjustment (§13.12) | Approval+penyesuaian tetap F5; F3-EXT hanya pending+visibilitas+batasan aman |
 
 --- Akhir Addendum F3-EXT API Contract ---
+
+13.11 POS sederhana — POST /api/sale (kontrak target F3-EXT, keputusan final pengguna)
+
+Catatan status: endpoint ini BELUM terimplementasi di backend web saat ini (operator `sale` = 501). Bagian ini mengunci kontrak target F3-EXT, bukan mendeskripsikan perilaku existing.
+
+Request:
+```json
+{
+  "shift": 17,
+  "key": "<idempotency key stabil dari klien, sama untuk seluruh retry transaksi yang sama>",
+  "items": [
+    {"catalog_id": 1, "qty": 2},
+    {"catalog_id": 9, "qty": 1}
+  ]
+}
+```
+
+- Server mengambil harga dari katalog aktif saat checkout (bukan harga dari klien), menyimpan snapshot harga per baris (`sale_item.historical_price`) dan subtotal per baris (`sale_item.subtotal`) dari harga katalog tersebut, menghitung total transaksi, memvalidasi stok per §13.8 (termasuk agregasi komponen dan `safe_available`), lalu menyimpan sale + sale_item + mutasi stok dalam SATU transaksi BEGIN IMMEDIATE. Satu keranjang boleh mencampur shared_pool dan untracked.
+- Nilai yang dihitung server — `book_stock`, `pending_delta`, `projected_physical`, `safe_available`, harga, subtotal, dan total — tidak pernah diterima dari klien. Field harga/total/stok yang dikirim klien bila ada diabaikan server (tidak menjadi sumber perhitungan) atau ditolak bila kontrak baseline mewajibkannya konsisten; klien hanya mengirim input transaksi (`shift`, `key`, `items[].catalog_id/qty`) dan jumlah fisik pada pemeriksaan stok.
+- Idempotency mengikuti mekanisme replay baseline EP-006: `key` yang sama dengan fingerprint payload identik mengembalikan hasil transaksi sebelumnya tanpa mutasi baru; `key` sama dengan fingerprint berbeda ditolak konflik (409). Field pembayaran baseline (`method`, `received`, `cash_amount`, `qr_amount`, `confirmed`) tidak diaktifkan pada kontrak ini sampai OD-EXT-1 diputuskan (§13.8).
+- Produk ditolak bila tidak aktif, tidak ditemukan, `is_internal=1`, atau kuantitas bukan integer positif. Baris untracked tidak pernah menghasilkan stock_movement.
+- Response sukses memuat id sale, daftar baris dengan harga/total per baris, dan total transaksi. Histori penjualan dibaca melalui mekanisme existing (`/api/state`, `/api/report`) — tidak ada endpoint histori baru pada kontrak ini.
+- Metode dan kebijakan pembayaran (field pembayaran mana yang wajib, tunai/QRIS/kombinasi, uang diterima/kembalian) adalah OPEN DECISION OD-EXT-1 (PRD §26.10). Sampai keputusan itu disetujui, implementasi POS tidak boleh mengasumsikan kebijakan pembayaran; field pembayaran baseline existing hanya referensi.
+
+13.12 Dependensi F5 — verifikasi discrepancy dan koreksi stok
+
+Mengikuti roadmap existing (DATABASE_DESIGN baseline: "Approval selisih stok dan penyesuaian stok tetap F5"; `backend/schema.py` mencatat hal yang sama):
+
+- F3-EXT: pembuatan `stock_discrepancy` pending per item pada buka/tutup shift, daftar pending yang terlihat Owner, perhitungan §13.5a.
+- F5: keputusan approve/reject Owner yang menerapkan koreksi — mutasi `penyesuaian` tercatat, penyelesaian `pending_delta`, dan penyesuaian basis banding berikutnya. Tidak ada penyesuaian otomatis di F3-EXT.
+- Stale protection (kontrak F5 yang mengikat desainnya sejak EXT): approval wajib membawa `case_version` yang dilihat Owner pada halaman approval. Server menolak dengan 409 (tanpa movement) bila versi/anchor berubah sejak itu atau kasus tidak lagi berstatus `pending`; Owner wajib melihat ulang `pending_delta`/`projected_physical` terbaru sebelum mengajukan kembali. Approve sukses: tepat satu movement penyesuaian sebesar `pending_delta` efektif terbaru + status `approved` dalam satu transaksi; `book_stock` menjadi sama dengan `projected_physical` sebelum approval. Dua approval bersamaan: hanya yang pertama berhasil, berikutnya 409.
+- Reject F5: tanpa movement; status -> `recount_required` dengan identitas Owner, waktu, dan alasan tercatat; `safe_available` tidak meningkat. Recount berikutnya: fisik == book_stock -> `reconciled_without_adjustment` (tertutup, tanpa movement); fisik == projected_physical -> kembali `pending` untuk diajukan ulang; berbeda dari keduanya -> anchor diperbarui dan kembali `pending`. Histori audit (`duty_inventory_count`) tidak pernah diubah oleh transisi mana pun.
+- Selama F5 belum diterapkan, discrepancy pending terus dibatasi melalui `safe_available`; penjualan dan penerimaan tetap berjalan normal dalam batas itu.

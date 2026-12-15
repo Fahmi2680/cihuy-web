@@ -674,6 +674,8 @@ Klasifikasi existing yang diharapkan:
 - catalog ID 5 (Stok Gabungan Dimsum): stock_mode=independent, is_internal=1.
 - Produk dimsum yang mempunyai komposisi kanonik ke ID 5 sebanyak 8: stock_mode=shared_pool, is_internal=0.
 - Produk existing lain wajib diklasifikasikan dari konfigurasi dan histori aktual; jangan otomatis menetapkan untracked bila statusnya tidak diketahui. Migrasi harus berhenti jika ada produk aktif yang belum terklasifikasi.
+- Keputusan final pengguna (15 Des 2026): aturan default produk jual non-dimsum (mie ayam chili oil, kopi, chili oil cocolan, air mineral, produk kemasan/prepared lainnya) adalah `untracked` — termasuk Air Mineral, yang pada contoh lama sempat digambarkan independent. `independent` untuk produk jual hanya bila Owner menetapkannya secara eksplisit untuk produk yang dikelola stoknya sendiri.
+- Strategi kolom SQLite: `stock_mode` ditambahkan nullable, diisi klasifikasi eksplisit, lalu divalidasi startup menolak null/di luar enum untuk produk aktif. Target NOT NULL+CHECK hanya dicapai melalui rebuild tabel yang dinyatakan eksplisit di §15.6; ADD COLUMN NOT NULL tanpa DEFAULT non-null tidak valid di SQLite dan dilarang.
 
 **15.2.3 package_composition — aturan relasi**
 
@@ -684,6 +686,7 @@ Struktur kunci (package_id, component_id) dan quantity tetap dipertahankan. Untu
 - Komposisi tidak boleh mengarah ke produk untracked, komposisi diri sendiri, atau paket lain.
 - Produk shared_pool harus memiliki minimal satu komponen valid sebelum dapat diaktifkan.
 - Konfigurasi existing dimsum tetap menggunakan komponen ID 5 dengan quantity 8.
+- Validasi canonical existing dipertahankan: handler katalog/komposisi saat ini menolak komponen selain ID 5 dan quantity selain 8 untuk paket dimsum (SHARED_STOCK_ID/QTY di backend/server.py). Generalisasi multi-komponen pada F3-EXT hanya melalui perubahan handler yang dinyatakan eksplisit; tanpa perubahan itu aturan canonical tetap berlaku dan rumus available untuk satu komponen tetap benar.
 
 **15.2.4 delivery_legacy — arsip tabel lama**
 
@@ -744,8 +747,13 @@ Unique: (duty_id, catalog_id, stage). Audit hanya mencakup stock holder independ
 Pertahankan seluruh kolom existing. Tambahkan:
 - catalog_id INTEGER REFERENCES catalog(id), diisi ID 5 untuk seluruh row historis.
 - inventory_count_id INTEGER REFERENCES duty_inventory_count(id), nullable untuk row historis yang belum dapat dipetakan.
+- anchor_physical INTEGER, anchor_book_stock INTEGER: jangkar kasus aktif (observasi fisik terakhir dan book_stock saat itu); diperbarui hanya oleh pemeriksaan baru, bukan oleh penjualan/penerimaan.
+- case_version INTEGER NOT NULL DEFAULT 1: versi anchor untuk stale protection approval F5 (§15.8); naik setiap anchor atau status kasus berubah.
+- resolved_by TEXT, resolved_at TEXT, resolution_reason TEXT: identitas/waktu/alasan keputusan Owner (approve/reject/recount) untuk audit trail; nullable selama kasus aktif.
 
-Setiap temuan selisih baru harus mengidentifikasi catalog_id dan catatan audit sumber. Beberapa produk yang berselisih pada satu penutupan shift menghasilkan satu temuan per produk. Approval owner tetap menggunakan mekanisme existing dan tidak boleh membuat mutasi stok ganda.
+Satu kasus aktif per katalog dijamin database (model A final D1): `CREATE UNIQUE INDEX one_active_discrepancy_per_catalog ON stock_discrepancy(catalog_id) WHERE check_status IN ('pending','recount_required')`. Transisi status untuk kasus EXT: `pending` <-> `recount_required`, lalu tertutup sebagai `approved` atau `reconciled_without_adjustment`; nilai legacy `rejected` tetap terbaca untuk row historis tetapi tidak dipakai untuk kasus EXT baru. Validator v5/F3-EXT wajib menerima status lifecycle ini untuk row bermarker EXT (daftar status lama pending/approved/rejected tetap diterima untuk row historis).
+
+Setiap temuan selisih baru harus mengidentifikasi catalog_id dan catatan audit sumber. Beberapa produk yang berselisih pada satu penutupan shift menghasilkan satu temuan per produk. Approval owner tetap menggunakan mekanisme existing dan tidak boleh membuat mutasi stok ganda. Untuk row EXT, `sys_stock_at_audit` disimpan sebagai basis banding auditnya (`projected_physical` saat pemeriksaan, §15.3a) sehingga invariant existing `diff = phys_stock_at_audit - sys_stock_at_audit` tetap berlaku persis; `book_stock` saat itu tidak disimpan pada row discrepancy (dapat diturunkan dari ledger + `pending_delta` sebelum/sesudah sesuai kebutuhan inspeksi F5).
 
 Karena validator v5 saat ini memeriksa himpunan kolom stock_discrepancy secara exact, implementasi F3-EXT wajib memperbarui _validate_v5 secara eksplisit berdasarkan marker revisi. Jangan menambahkan kolom lalu membiarkan validator lama menolak database pada startup.
 
@@ -758,13 +766,33 @@ Karena validator v5 saat ini memeriksa himpunan kolom stock_discrepancy secara e
 
 **inventory_balance (view baru)**
 - Satu row per catalog dengan stock_mode=independent.
-- system_quantity = SUM(stock_movement) dengan aturan tanda yang sama seperti ledger existing: awal/masuk menambah; keluar/penyesuaian mengikuti arah mutasi yang dicatat.
+- system_quantity = SUM(stock_movement) dengan aturan tanda yang sama persis seperti ledger/view existing: tipe `awal`/`masuk` menambah, tipe selainnya (`keluar`, `penyesuaian`) mengurangi sebesar quantity yang tercatat (CASE yang sama dengan view `stock` existing — jangan menafsirkan ulang tanda `penyesuaian` secara berbeda).
 - Item tanpa mutasi memiliki saldo 0.
 - View ini mencakup item internal dan produk Independent yang dapat dijual.
 
+15.3a Stok aman saat discrepancy pending (keputusan final pengguna)
+
+Dihitung server per stock holder independent dari ledger dan `stock_discrepancy`:
+
+```
+book_stock          = inventory_balance.system_quantity
+anchor_physical     = observasi fisik terakhir pada kasus aktif katalog ini
+anchor_book_stock   = book_stock saat anchor dibuat
+projected_physical  = anchor_physical + (book_stock - anchor_book_stock)
+pending_delta       = projected_physical - book_stock
+                      (= anchor_physical - anchor_book_stock)
+safe_available      = max(0, min(book_stock, projected_physical))
+```
+Tanpa kasus aktif: projected_physical = book_stock dan pending_delta = 0.
+
+- Penjualan independent divalidasi terhadap `safe_available`; shared_pool memakai `safe_available` komponen (kebutuhan diagregasi per transaksi). `available_quantity` pada EP-NEW-007 untuk holder independent yang dapat dijual adalah `safe_available`, bersama field informasional `book_stock`, `pending_delta`, `projected_physical`.
+- Penerimaan KRM/penjualan mengubah `book_stock` via ledger dan tidak mengubah anchor maupun `pending_delta` (projected bergerak sebesar mutasi yang sama). `pending_delta` berubah hanya pada pemeriksaan (anchor diperbarui) atau penyelesaian kasus (§15.8).
+- Pemeriksaan fisik berikutnya (buka atau tutup) membandingkan fisik terhadap `projected_physical` dan memperbarui anchor kasus aktif yang sama; `duty_inventory_count.system_quantity` menyimpan projected_physical pada saat audit itu; `difference = physical_quantity - system_quantity` untuk observasi tersebut. Tidak ada kasus kedua dibuat selama kasus aktif. Fisik == book_stock menutup kasus sebagai `reconciled_without_adjustment`; fisik == projected mempertahankan kasus pending dengan anchor baru; berbeda dari keduanya memperbarui anchor. Dengan demikian discrepancy lama tidak pernah terhitung dua kali. Backfill historis memakai snapshot `duty.sys_open/phys_open/sys_close/phys_close` existing sebagai observasi awal kasusnya.
+- Invariant stok tidak negatif berlaku pada `book_stock` hasil ledger untuk insert baru; `safe_available` tidak pernah negatif karena di-clamp max(0, ...).
+
 **available quantity**
-- Independent yang dapat dijual: sama dengan system_quantity.
-- Shared Pool: minimum dari floor(system_quantity komponen / quantity komposisi) untuk seluruh komponen.
+- Independent yang dapat dijual: `safe_available` (§15.3a) — sama dengan system_quantity bila tidak ada discrepancy pending.
+- Shared Pool: minimum dari floor(safe_available komponen / quantity komposisi) untuk seluruh komponen.
 - Untracked: null/tidak ditampilkan.
 - Item internal: tidak dapat dijual walaupun memiliki system_quantity.
 
@@ -793,7 +821,7 @@ erDiagram
     delivery_reference_allocation ||--o| delivery : allocates
     delivery ||--|{ delivery_item : contains
     catalog ||--o{ delivery_item : received_product
-    stock_movement ||--o| delivery_item : linked_movement
+    stock_movement o|..o| delivery_item : linked_movement
 
     catalog ||--o{ stock_movement : has_balance
     catalog ||--o{ sale_item : sold_as
@@ -803,11 +831,14 @@ erDiagram
     catalog ||--o{ package_composition : component
 
     catalog ||--o{ duty_inventory_count : counted
-    duty_inventory_count ||--o| stock_discrepancy : may_create
+    duty_inventory_count o|..o| stock_discrepancy : may_create
     catalog ||--o{ stock_discrepancy : identifies
 ```
 
 Catatan ERD:
+- Mode inventori adalah atribut `catalog.stock_mode` (independent/shared_pool/untracked), bukan entitas/tabel terpisah. Relasi product->inventory mode dengan demikian adalah atribut produk itu sendiri, dan `package_composition` menghubungkan produk shared_pool ke stock holder independent-nya.
+- Relasi penjualan tergambar melalui `sale ||--|{ sale_item` dan `catalog ||--o{ sale_item`: satu transaksi keranjang dapat mencampur baris shared_pool dan untracked; dampak stok ditentukan `stock_mode` tiap katalog, bukan tabel baru.
+- Relasi stock_movement ke delivery_item bersifat opsional (o|..o|): hanya detail penerimaan baru yang wajib memiliki movement; movement lain (awal/keluar/penyesuaian) tidak memiliki delivery_item. Serupa, satu `duty_inventory_count` hanya menghasilkan `stock_discrepancy` bila selisihnya bukan nol.
 - delivery_legacy adalah arsip tabel lama, bukan bagian alur tulis baru.
 - Relasi stock_movement ke delivery_item boleh null hanya untuk data historis yang tidak dapat dipetakan secara pasti; detail penerimaan baru wajib memiliki movement.
 - delivery_reference_allocation tetap menyimpan urutan nomor KRM dan consumed_at.
@@ -827,20 +858,21 @@ Catatan ERD:
 10. Sale untracked tidak menghasilkan stock_movement.
 11. Stok tidak disesuaikan otomatis oleh proses audit fisik.
 12. Stock_discrepancy baru harus menunjuk catalog_id dan audit item yang sesuai.
+13. Maksimal satu kasus discrepancy aktif (`pending`/`recount_required`) per catalog_id, ditegakkan unique partial index (§15.2.8); pemeriksaan selama kasus aktif hanya memperbarui anchor kasus yang sama.
 
 15.6 Rencana migrasi aditif
 
 Migrasi dilakukan dalam satu transaksi yang dapat rollback; backup database wajib tersedia sebelum cutover.
 
 1. Preflight: inventarisasi semua catalog, package_composition, delivery, stock_movement, duty, dan stock_discrepancy. Pastikan seluruh produk aktif dapat diklasifikasikan.
-2. Tambahkan product_category dan kolom catalog.category_id, stock_mode, is_internal. Klasifikasikan ID 5 sebagai internal independent; produk dimsum dengan komposisi kanonik ID 5 x 8 sebagai shared_pool. Produk lain harus mendapat pemetaan eksplisit.
-3. Rename tabel delivery lama menjadi delivery_legacy; pertahankan semua row dan constraint historis.
-4. Buat tabel delivery header baru dan delivery_item.
-5. Backfill setiap row delivery_legacy menjadi satu header dan satu detail catalog ID 5 dengan quantity = qty lama. Jangan membuat stock_movement baru karena ledger lama sudah ada.
+2. Tambahkan product_category dan kolom catalog.category_id, stock_mode (nullable), is_internal. Klasifikasikan ID 5 sebagai internal independent; produk dimsum dengan komposisi kanonik ID 5 x 8 sebagai shared_pool; produk jual non-dimsum lain sebagai untracked (keputusan final §15.2.2). Produk lain yang dimaksudkan tracked harus mendapat penetapan Owner eksplisit. Validasi startup menolak stock_mode null/di luar enum untuk produk aktif. NOT NULL+CHECK hanya melalui rebuild yang dinyatakan terpisah — ADD COLUMN NOT NULL tanpa DEFAULT dilarang.
+3. Rename tabel delivery lama menjadi delivery_legacy; pertahankan semua row dan constraint historis. CATATAN URUTAN TRIGGER (terbukti pada simulasi SQLite): trigger `delivery_guard` ikut berpindah ke `delivery_legacy` pada rename, dan namanya tidak dapat dipakai dua kali. Karena itu langkah 4-5 wajib dikerjakan sebelum guard baru dipasang (lihat langkah 9).
+4. Buat tabel delivery header baru dan delivery_item TANPA trigger delivery_guard terlebih dahulu.
+5. Backfill setiap row delivery_legacy menjadi satu header dan satu detail catalog ID 5 dengan quantity = qty lama. Jangan membuat stock_movement baru karena ledger lama sudah ada. Untuk row era ENH-01 yang allocation-nya consumed dan cocok (ref+receiver+duty), isi `operation_id` header dari allocation tersebut; fingerprint tetap null untuk legacy. Header `@open` hasil backfill ber-operation_id null + detail ID 5 — dan setelah cutover, proses `@open` pada buka shift menghasilkan bentuk header+detail yang sama. Memasang `delivery_guard` sebelum backfill selesai dilarang: insert histori untuk duty yang sudah tutup akan ABORT.
 6. Hubungkan stock_movement_id historis hanya bila relasi dapat dibuktikan unik; selain itu biarkan null dan pertahankan arsip.
 7. Buat duty_inventory_count. Backfill audit ID 5 dari sys_open/phys_open dan sys_close/phys_close yang tersedia pada duty lama.
 8. Tambahkan catalog_id dan inventory_count_id ke stock_discrepancy. Backfill catalog_id=5; tautkan audit jika cocok.
-9. Buat inventory_balance, perbarui trigger stok non-negatif, delivery_guard, endpoint, dan validator _validate_v5.
+9. Buat inventory_balance, perbarui trigger stok non-negatif menjadi berbasis catalog stock holder (bukan nama katalog), pasang `delivery_guard` baru pada delivery header SETELAH backfill selesai (guard lama telah ikut ter-rename ke delivery_legacy pada langkah 3 dan harus dibuang/diganti secara sadar), endpoint, dan validator _validate_v5 (required tables kini mencakup delivery_legacy, product_category, delivery_item, duty_inventory_count, f3_ext_marker; query consumed-allocation-vs-delivery membaca header baru).
 10. Buat marker f3_ext_marker revision=1. user_version tetap 5.
 11. Jalankan foreign_key_check, integrity_check, validasi marker, verifikasi jumlah header/detail, serta rekonsiliasi saldo per catalog_id.
 12. Cutover hanya jika seluruh pemeriksaan lulus. Kegagalan harus rollback utuh dan backend fail-closed.
@@ -864,3 +896,12 @@ Migrasi tidak boleh:
 - Database v5 pra-F3-EXT dapat di-upgrade; database v5 dengan marker tidak valid harus ditolak fail-closed.
 
 --- Akhir Addendum F3-EXT DATABASE DESIGN ---
+
+15.8 Dependensi F5 (keputusan final pengguna)
+
+Baseline dan `backend/schema.py` telah menetapkan approval selisih stok dan penyesuaian stok tetap F5. F3-EXT tidak memindahkannya secara diam-diam:
+
+- F3-EXT menyediakan: `duty_inventory_count` per holder pada buka/tutup, `stock_discrepancy` per item berstatus pending, perhitungan `pending_delta`/`projected_physical`/`safe_available` (§15.3a), dan visibilitas pending bagi Owner.
+- F5 menyediakan: keputusan verifikasi Owner yang menerapkan koreksi (stock_movement `penyesuaian` yang tercatat sebagai histori), penyelesaian `pending_delta` pada saat koreksi diterapkan, dan inspeksi lanjutan. Tidak ada mutasi penyesuaian otomatis di F3-EXT.
+- Konsekuensi ledger penyelesaian F5 (model A final D1-D3, per holder): `pending_delta` adalah delta turunan dari satu kasus aktif (§15.3a). APPROVE (hanya dari `pending`, mengikat `case_version` yang dilihat Owner; versi usang -> 409 stale tanpa movement): tepat satu movement `penyesuaian` yang efek ledgernya = `pending_delta` efektif terbaru, bersama status `approved` (+ resolved_by/at/reason, case_version naik) dalam satu transaksi; `book_stock` menjadi sama dengan `projected_physical` sebelum approval dan `pending_delta` menjadi 0. Dua Owner bersamaan: yang pertama menang, berikutnya 409. REJECT: tidak ada movement; status -> `recount_required` (resolved_by/at/reason tercatat sebagai keputusan penolakan), kasus TIDAK ditutup, anchor/`pending_delta`/`safe_available` tidak meningkat. Recount sesudah reject: fisik == book_stock -> tutup `reconciled_without_adjustment` tanpa movement; fisik == projected_physical -> kembali `pending` dengan anchor baru untuk diajukan ulang; berbeda dari keduanya -> anchor diperbarui, kembali `pending`; histori audit lama immutable dalam semua jalur. Contoh: book 100, fisik 90 -> kasus pending -10 (anchor 90/100), projected 90, safe 90. Jual 10 -> book 90, anchor tetap, projected 80, safe 80 (fisik aktual 80). Audit fisik 85 -> anchor baru 85/90, pending_delta -5, projected 85. Approve -> movement -5, book 85, kasus approved, projected tetap 85.
+- Selama koreksi belum diterapkan F5, `safe_available` terus membatasi penjualan secara konservatif (§15.3a); penjualan tidak berhenti hanya karena discrepancy pending.

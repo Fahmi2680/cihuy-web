@@ -6,6 +6,8 @@ Responsive Web POS & Inventory Management System for a single-branch culinary bu
 
 Tahap 7 — F2 diterima pengguna (12 temuan manual ditutup). **F3 MANUAL UAT FUNCTIONAL FLOWS PASSED — TARGETED CORRECTIONS PENDING USER RETEST AND FINAL ACCEPTANCE**. UAT manual pengguna: 36 PASS, 0 FAIL, 4 NOT TESTED; koreksi F3-UAT-01..04 dan residual R03 selesai dengan regresi akhir E2E 106/106, backend 100/100, F1 59/59, Vitest 105/105, typecheck/lint/build 0. Rincian: `docs/F3_MANUAL_UAT_REPORT.md` dan `docs/F3_RESIDUAL_AUDIT_REPORT.md`. F4–F8 tidak diizinkan. BUG-10 kebijakan operasional tetap menunggu approval mitra; bukan persetujuan produksi.
 
+Rancangan F3-EXT (inventori multiproduk, KRM multi-item, POS sederhana, stok aman saat discrepancy pending) telah difinalisasi pada dokumen `docs/PRD.md` §26, `docs/DATABASE_DESIGN.md` §15, dan `docs/API_CONTRACT.md` §13 berdasarkan keputusan bisnis 15 Des 2026 — statusnya masih rancangan yang menunggu persetujuan pengguna; belum ada kode F3-EXT yang terimplementasi. Approval+penyesuaian stok discrepancy tetap F5; model discrepancy finalnya satu kasus aktif per produk dengan anchor pemeriksaan terbaru (PRD §26.11).
+
 Semua kredensial di kandidat checkpoint adalah fixture sintetis `..._pass_test_fixture_2026` untuk login dev/test; tidak ada kredensial produksi, dan akun uji ini tidak boleh dipakai di produksi. `frontend/.env`, database lokal, log, arsip, dan artefak build/dependensi diabaikan oleh `.gitignore`.
 
 Lihat `docs/F3_COMPLETION_REPORT.md` untuk hasil aktual, pemetaan F1, dan syarat membuka kembali gate. Jangan gunakan server atau database development untuk regresi otomatis.

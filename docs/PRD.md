@@ -1190,6 +1190,13 @@ Atribut type yang sudah ada (eceran/paket) tetap digunakan untuk klasifikasi car
 
 Atribut is_internal menandai item stok internal yang bukan produk jual POS. Contoh: catalog ID 5, Stok Gabungan Dimsum, menjadi stock holder internal dengan stock_mode=independent dan is_internal=1. Produk varian dimsum yang memakai komponen tersebut menggunakan stock_mode=shared_pool dan komposisi 8 buah per paket sesuai konfigurasi yang telah ada.
 
+Keputusan final pengguna (15 Des 2026) — klasifikasi produk jual:
+
+- Produk dimsum paket dengan komposisi canonical ke ID 5: `shared_pool`.
+- Semua produk jual non-dimsum (mie ayam chili oil, kopi, chili oil cocolan, air mineral, dan produk kemasan/prepared lainnya): `untracked` secara default. Produk ini tetap masuk katalog dan laporan omzet, tidak membutuhkan komposisi/resep, tidak masuk KRM, tidak mengurangi stok, dan tidak masuk pemeriksaan stok fisik/discrepancy.
+- `independent` pada produk jual hanya dipakai bila Owner secara eksplisit menetapkan produk kemasan yang memang dikelola stoknya sendiri (termasuk item internal ID 5). Penetapan ini adalah keputusan konfigurasi Owner, bukan default.
+- Contoh API/inventori sebelumnya yang menempatkan Air Mineral sebagai independent digantikan keputusan ini: Air Mineral adalah `untracked`.
+
 Aturan penting:
 - Kategori produk hanya untuk pengelompokan tampilan/laporan; kategori tidak menentukan stock_mode.
 - Item internal tidak ditampilkan sebagai produk yang dapat dibeli pelanggan.
@@ -1232,13 +1239,48 @@ Aturan penting:
 - Untracked: penjualan tidak membuat stock_movement dan tidak memerlukan validasi stok.
 - Validasi stok dilakukan di backend dalam transaksi yang sama dengan penyimpanan penjualan.
 - Transaksi gagal, batal, atau duplikat tidak boleh menghasilkan mutasi stok ganda.
+- Bila terdapat discrepancy pending pada komponen/holder, validasi memakai `safe_available` konservatif (FR-EXT-DISC-001), bukan `book_stock` mentah. Penjualan tetap boleh berjalan selama kebutuhan tidak melebihi stok aman.
+
+**FR-EXT-POS-001 — POS sederhana (keputusan final pengguna)**
+
+- F3-EXT mencakup POS web sederhana: pemilihan produk aktif, input kuantitas per baris, keranjang belanja, perhitungan subtotal dan total, penyelesaian transaksi (checkout), dan histori penjualan yang dapat dibaca kembali.
+- Satu transaksi/keranjang dapat berisi produk `shared_pool` (dimsum) dan produk `untracked` (mis. kopi, mie ayam) sekaligus; dampak stok per baris mengikuti `stock_mode` baris tersebut dalam satu transaksi penjualan atomik.
+- Produk `untracked` wajib dapat dijual tanpa komposisi dan tanpa mutasi stok; produk `is_internal=1` tidak pernah dapat dipilih/dijual.
+- Metode pembayaran dan kebijakan pembayaran (pilihan metode yang diizinkan, uang diterima/kembalian, aturan kombinasi) adalah OPEN DECISION OD-EXT-1 — belum diputuskan dan tidak boleh diasumsikan dalam implementasi; field pembayaran baseline existing hanya boleh dipakai ulang setelah keputusan itu disetujui.
+- Pencatatan penjualan web (`POST /api/sale`) saat ini belum terimplementasi di backend web (operator sale mengembalikan 501); FR ini menetapkan kontrak target F3-EXT, bukan klaim kondisi existing.
 
 **FR-EXT-SHIFT-001 — Audit stok per produk**
-- Audit pembukaan dan penutupan shift mencatat stok sistem dan stok fisik untuk setiap stock holder independent, termasuk item internal.
+- Audit pembukaan dan penutupan shift mencatat stok sistem dan stok fisik untuk setiap stock holder independent, termasuk item internal. Pemeriksaan fisik pada BUKA shift wajib sama seperti tutup shift (keputusan final pengguna): sistem menampilkan stok aplikasi, operator menghitung fisik dan memasukkan hasil, sistem membandingkan; sama = shift berjalan normal, berbeda = discrepancy `pending` untuk Owner.
 - Produk shared_pool tidak dihitung fisik secara terpisah karena stoknya berasal dari komponen bersama.
 - Produk untracked tidak masuk audit inventori.
 - Kolom legacy duty.sys_open, duty.phys_open, duty.sys_close, dan duty.phys_close tetap merepresentasikan item stok gabungan dimsum ID 5 selama masa kompatibilitas.
 - Selisih tidak otomatis mengubah saldo. Selisih penutupan dicatat sebagai stock_discrepancy per item dan mengikuti alur pemeriksaan owner yang sudah ditetapkan.
+- Data discrepancy minimal: stok aplikasi (`book_stock`/`projected_physical` sesuai FR-EXT-DISC-001), stok fisik, selisih, operator, shift, waktu pemeriksaan, alasan bila tersedia, dan status verifikasi.
+
+**FR-EXT-DISC-001 — Penjualan saat discrepancy pending (keputusan final pengguna)**
+
+Kasir tetap boleh membuka shift dan menjual dimsum meskipun ada discrepancy `pending`. Yang dilarang hanya perubahan stok aplikasi otomatis oleh sistem karena discrepancy. Model final D1-D3 (disetujui pengguna 15 Des 2026): satu discrepancy case aktif per produk/stock holder; pemeriksaan berikutnya memperbarui anchor case yang sama (histori pemeriksaan immutable); tidak ada dua pending case untuk produk yang sama. Definisi per holder (dihitung server):
+
+```
+book_stock          = saldo ledger stock_movement saat ini
+anchor_physical     = hasil pemeriksaan fisik terakhir pada kasus aktif
+anchor_book_stock   = book_stock pada saat anchor dibuat
+projected_physical  = anchor_physical + (book_stock - anchor_book_stock)
+pending_delta       = projected_physical - book_stock
+                      (= anchor_physical - anchor_book_stock; konstan di antara pemeriksaan,
+                       tidak berubah oleh penjualan/penerimaan)
+safe_available      = max(0, min(book_stock, projected_physical))
+sys_stock_at_audit  = projected_physical saat pemeriksaan yang menciptakan discrepancy
+```
+
+Bila tidak ada kasus aktif: `projected_physical = book_stock`, `pending_delta = 0`, `safe_available = book_stock` (clamp >= 0).
+
+- Penerimaan KRM dan penjualan tetap mengurangi/menambah `book_stock` melalui ledger seperti biasa; keduanya TIDAK mengubah anchor maupun `pending_delta` — karena itu discrepancy tidak pernah terhitung dua kali: projected ikut bergerak sebesar mutasi yang sama dengan book.
+- Pemeriksaan berikutnya membandingkan hasil hitung terhadap `projected_physical` dan memperbarui anchor case yang sama: sama dengan projected -> kasus tetap pending (D3); sama dengan `book_stock` -> kasus dapat ditutup `reconciled_without_adjustment` tanpa movement; berbeda dari keduanya -> anchor diperbarui ke observasi terbaru, kasus tetap aktif. Tidak ada discrepancy baru dibuat selama kasus lama aktif.
+- REJECT oleh Owner (F5, §26.9) TIDAK menutup kasus dan TIDAK membuat movement: status menjadi `recount_required`, tercatat identitas Owner/waktu/alasan, dan `safe_available` TIDAK meningkat hanya karena penolakan. Pemeriksaan fisik ulang (recount) wajib sebelum kasus ditutup atau diajukan kembali — aturan D2 di §26.9.
+- APPROVE oleh Owner (F5) mengikat versi anchor: approval membawa `case_version` yang dilihat Owner; bila anchor berubah sejak itu, approval ditolak 409 (stale) dan Owner wajib melihat nilai terbaru. Approve membuat tepat satu movement penyesuaian sebesar `pending_delta` efektif terbaru dan menutup kasus dalam satu transaksi atomik.
+- Validasi stok dan penyimpanan penjualan dilakukan atomik di backend dalam transaksi yang sama; penjualan yang melampaui `safe_available` ditolak tanpa mutasi parsial.
+- Owner dapat melihat jumlah/detail discrepancy pending (mekanisme existing `stock_discrepancy` list); koreksi saldo hanya melalui verifikasi dan persetujuan Owner.
 
 **FR-EXT-HIST-001 — Riwayat KRM**
 - Owner dapat melihat seluruh penerimaan cabang.
@@ -1275,6 +1317,23 @@ Aturan penting:
 | AC-EXT-08 | Penjualan Independent, Shared Pool, dan Untracked menghasilkan dampak stok sesuai stock_mode. |
 | AC-EXT-09 | Audit shift mencatat semua stock holder independent dan tidak menghitung produk Untracked/Shared Pool sebagai saldo mandiri. |
 | AC-EXT-10 | Data penerimaan, saldo stok, dan histori sebelum migrasi tetap konsisten setelah migrasi. |
+| AC-EXT-11 | Penjualan satu paket dimsum mengurangi Stok Gabungan sejumlah komposisinya (canonical 8) tepat satu kali. |
+| AC-EXT-12 | Penjualan kopi (untracked) tercatat di histori/omzet tanpa stock_movement dan tanpa komposisi. |
+| AC-EXT-13 | Penjualan mie ayam (untracked) tidak membutuhkan komposisi dan tidak mengurangi stok apa pun. |
+| AC-EXT-14 | Satu keranjang/transaksi berisi dimsum (shared_pool) dan kopi/mie ayam (untracked) tersimpan sebagai satu transaksi sah dengan dampak stok per mode barisnya. |
+| AC-EXT-15 | Satu KRM berhasil menyimpan beberapa detail produk inventory-tracked dalam satu penerimaan. |
+| AC-EXT-16 | Kegagalan satu detail KRM membatalkan seluruh penerimaan (tidak ada header/detail/movement parsial, alokasi tidak terkonsumsi). |
+| AC-EXT-17 | Pemeriksaan stok buka/tutup dengan hasil sama tidak menghasilkan discrepancy baru. |
+| AC-EXT-18 | Pemeriksaan stok berbeda menghasilkan discrepancy `pending` berisi stok aplikasi, stok fisik, selisih, operator, shift, waktu, alasan bila ada, status verifikasi. |
+| AC-EXT-19 | Kasir tetap dapat menjual dimsum saat discrepancy komponen berstatus pending. |
+| AC-EXT-20 | Penjualan dibatasi `safe_available`: kebutuhan melebihi stok aman ditolak atomik tanpa mutasi; kebutuhan dalam stok aman diterima. |
+| AC-EXT-21 | Pemeriksaan berikutnya membandingkan terhadap `projected_physical` sehingga discrepancy pending yang sama tidak terhitung dua kali. |
+| AC-EXT-22 | Persistensi persetujuan Owner atas discrepancy tercatat (F3-EXT); penerapan koreksi sebagai mutasi penyesuaian tercatat di histori adalah tanggung jawab F5 (AC-EXT-22b/F5, §26.9). |
+| AC-EXT-23 | Penjualan dan penerimaan konkuren tidak menghasilkan stok negatif dan tidak menggandakan mutasi. |
+| AC-EXT-24 | Produk untracked tidak pernah muncul di stock_movement, KRM, maupun audit stok fisik/discrepancy. |
+| AC-EXT-25 | Hanya satu kasus discrepancy aktif per produk; audit berikutnya saat kasus aktif memperbarui anchor kasus yang sama dan tidak membuat kasus kedua (tercakup di matriks §26.11). |
+| AC-EXT-26 | Reject Owner mencatat identitas/waktu/alasan, status menjadi `recount_required`, dan `safe_available` tidak meningkat; recount sama dengan book menutup kasus sebagai `reconciled_without_adjustment` tanpa movement. |
+| AC-EXT-27 | Approval dengan `case_version` usang ditolak 409 tanpa movement; approval versi terbaru membuat tepat satu movement penyesuaian dan menutup kasus secara atomik. |
 
 26.6 Batasan F3-EXT
 
@@ -1291,7 +1350,59 @@ Aturan penting:
 - Setiap delivery lama dipetakan menjadi satu header dan satu detail item stok gabungan dimsum (catalog ID 5). Tabel arsip delivery_legacy dipertahankan read-only sebagai bukti sumber.
 - Migrasi tidak membuat stock_movement baru untuk histori yang sudah memiliki mutasi; hal itu akan menggandakan stok.
 - Jika relasi detail historis ke stock_movement tidak dapat dipastikan secara unik, stock_movement_id historis boleh null dan sumber audit tetap delivery_legacy + stock_movement asli.
-- Semua produk existing harus diklasifikasikan secara eksplisit. Migrasi diblokir jika ada produk aktif yang belum memiliki stock_mode yang dapat diverifikasi.
+- Semua produk existing harus diklasifikasikan secara eksplisit. Migrasi diblokir jika ada produk aktif yang belum memiliki stock_mode yang dapat diverifikasi. Aturan klasifikasi default keputusan final: paket dimsum canonical -> `shared_pool`, ID 5 -> internal `independent`, produk jual non-dimsum lain -> `untracked`; `independent` untuk produk jual hanya bila Owner menetapkannya secara eksplisit.
+- Kolom `stock_mode` ditambahkan sebagai nullable, diisi oleh klasifikasi eksplisit di atas, lalu divalidasi startup (menolak null/di luar enum untuk produk aktif); NOT NULL+CHECK pada target hanya melalui strategi rebuild yang dinyatakan eksplisit dalam DATABASE_DESIGN §15.6 — bukan ADD COLUMN NOT NULL tanpa default.
+- Urutan trigger migrasi wajib: rename `delivery` -> `delivery_legacy` (trigger `delivery_guard` ikut pindah ke tabel arsip), buat tabel delivery/delivery_item baru TANPA guard, backfill header+detail, baru pasang `delivery_guard` baru — memasang guard sebelum backfill terbukti menolak histori duty tertutup.
 - Jalankan foreign_key_check, integrity_check, verifikasi saldo per catalog_id, verifikasi jumlah header/detail, serta regression seluruh fitur F3 sebelum acceptance.
 
 --- Akhir Addendum F3-EXT PRD ---
+
+26.8 POS sederhana (ringkasan kontrak; detail di API_CONTRACT §13.11)
+
+POS web F3-EXT adalah pencatatan penjualan sederhana satu cabang: pilih produk aktif yang dapat dijual (shared_pool/untracked/independent-penjualan, bukan internal), atur kuantitas, tampilkan subtotal per baris dan total, selesaikan transaksi secara atomik di backend (`POST /api/sale`), dan tampilkan histori penjualan. Validasi stok, perhitungan dampak per mode, dan penyimpanan sale+sale_item+mutasi terjadi dalam satu transaksi backend; kegagalan satu baris membatalkan seluruh transaksi. Metode dan kebijakan pembayaran belum diputuskan (OD-EXT-1).
+
+26.9 Owner verification dan dependensi F5 (keputusan final pengguna)
+
+Roadmap existing menempatkan approval dan penyesuaian stok (stock adjustment) di F5: DATABASE_DESIGN baseline menyatakan "Approval selisih stok dan penyesuaian stok tetap F5" dan `backend/schema.py` mencatat hal yang sama. Pembagian scope yang konsisten dan tidak memindahkan alokasi F5 secara diam-diam:
+
+- F3-EXT: pencatatan discrepancy per item pada pemeriksaan buka/tutup, visibilitas Owner atas discrepancy pending (list existing digeneralisasi per item), perhitungan `pending_delta`/`projected_physical`/`safe_available`, dan penolakan penjualan melebihi stok aman.
+- F5: keputusan verifikasi Owner (approve/reject) yang menerapkan koreksi — pembuatan stock_movement penyesuaian yang tercatat dalam histori, penyelesaian `pending_delta`, dan efeknya pada `projected_physical`. AC-EXT-22 dipecah: 22 (pencatatan keputusan Owner) menjadi prasyarat F5; 22b (koreksi tercatat di histori) adalah kriteria F5. Semantik final D1-D3:
+  - APPROVE: hanya dari status `pending`, mengikat `case_version` yang dilihat Owner; anchor berubah sejak halaman dibuka -> 409 stale, Owner wajib melihat ulang nilai terbaru. Sukses: tepat satu movement penyesuaian sebesar `pending_delta` efektif terbaru + status `approved` + `book_stock` menjadi sama dengan `projected_physical` sebelum approval, dalam satu transaksi atomik. Dua Owner bersamaan: yang pertama menang; yang kedua menerima 409 (kasus sudah berubah status/versi).
+  - REJECT: tidak ada movement; status -> `recount_required` (tercatat Owner, waktu, alasan); kasus TIDAK ditutup; `safe_available` tidak meningkat karena penolakan. Dua Owner bersamaan: hanya transisi pertama yang berlaku, berikutnya 409.
+  - RECOUNT (pemeriksaan fisik ulang sesudah reject): (1) fisik == `book_stock` -> tutup `reconciled_without_adjustment`, tanpa movement; (2) fisik == `projected_physical` (≠ book) -> kasus kembali `pending` dengan anchor diperbarui, perbedaan terkonfirmasi untuk diajukan ulang; (3) fisik berbeda dari keduanya -> anchor diperbarui ke observasi terbaru, status kembali `pending`, histori audit lama immutable; (4) hasil recount masih ≠ book -> Owner dapat mengajukan kembali approval berdasarkan `pending_delta` efektif terbaru (dengan `case_version` baru).
+- Selama koreksi belum diterapkan F5, discrepancy berstatus pending terus masuk `pending_delta`; tidak ada penyesuaian otomatis oleh F3-EXT dalam bentuk apa pun.
+
+26.10 Open decisions (belum disepakati — jangan diasumsikan)
+
+| ID | Keputusan | Status |
+|---|---|---|
+| OD-EXT-1 | Metode pembayaran yang diizinkan dan kebijakannya (tunai/QRIS/kombinasi, uang diterima & kembalian, pencatatan selisih pembayaran) untuk POS web | Belum diputuskan; field baseline existing tidak mengikat keputusan ini |
+| OD-EXT-2 | Produk kemasan apa saja (jika ada) yang ditetapkan Owner sebagai independent tracked di luar internal ID 5 | Belum ada daftar; default seluruh non-dimsum untracked |
+| OD-EXT-3 | Jadwal penerapan F5 untuk approval+adjustment (AC-EXT-22b) dan perlakuan discrepancy pending yang menumpuk sampai F5 | Mengikuti roadmap F5; `safe_available` berlaku sejak F3-EXT |
+
+--- Akhir keputusan final F3-EXT 15 Des 2026 ---
+
+26.11 Lifecycle kasus discrepancy dan matriks numerik (D1-D3 final)
+
+Status kasus: `pending` -> `approved` (F5, dengan movement) | `pending` -> `recount_required` (F5 reject) -> recount -> `pending` (anchor baru, diajukan ulang) atau `reconciled_without_adjustment` (recount == book, tanpa movement). Status legacy `rejected` pada row historis tetap terbaca sebagai histori dan tidak dipakai untuk kasus EXT baru. Kasus adalah per katalog (bukan per shift) sehingga tetap aktif lintas pergantian shift; setiap observasi terikat duty pemeriksanya di `duty_inventory_count`.
+
+Matriks (awal tiap baris book=100 kecuali disebut lain; anchor ditulis fisik/book-saat-anchor; movement = movement stok yang terjadi):
+
+| # | Skenario | Book | Anchor | pending_delta | Projected | Safe | Movement | Status kasus |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Approve: audit fisik 90 -> kasus; Owner approve versi terkini | 100->90 | 90/100 | -10 -> 0 | 90 | 90 | penyesuaian -10 | approved |
+| 2 | Reject: audit 90; Owner reject (alasan tercatat) | 100 | 90/100 | -10 (tetap) | 90 | 90 (tidak naik) | tidak ada | recount_required |
+| 3 | Recount sesudah reject, fisik 90 (= projected) | 100 | 90/100 (anchor baru tercatat) | -10 | 90 | 90 | tidak ada | pending (diajukan ulang) |
+| 4 | Recount sesudah reject, fisik 100 (= book) | 100 | — | -10 -> 0 | 90 -> 100 | 90 -> 100 | tidak ada | reconciled_without_adjustment |
+| 5 | Recount berbeda keduanya: sesudah kasus2, recount fisik 85 | 100 | 85/100 | -15 | 85 | 85 | tidak ada | pending (anchor 85) |
+| 6 | Audit ulang biasa, fisik == projected: kasus -10 (anchor 90/100), audit fisik 90 | 100 | 90/100 -> 90/100 | -10 | 90 | 90 | tidak ada | pending (anchor diperbarui, histori lama immutable) |
+| 7 | Audit ulang == book: kasus -10, audit fisik 100 | 100 | — | -10 -> 0 | 90 -> 100 | 90 -> 100 | tidak ada | reconciled_without_adjustment |
+| 8 | Penjualan di antara audit: kasus -10 (90/100), jual 10, audit fisik 85 | 90 | 85/90 | -5 | 85 | 85 | keluar 10 (penjualan sah) | pending (anchor 85/90) |
+| 9 | Penerimaan KRM di antara audit: kasus -10 (90/100), terima +20, audit fisik 112 | 120 | 112/120 | -8 | 112 | 112 | masuk 20 (KRM) | pending (anchor 112/120) |
+| 10 | Jual+terima bersamaan sesudah kasus: jual 10 dan terima 20 diserialisasi backend; book 110, anchor tetap 90/100 | 110 | 90/100 | -10 | 100 | 100 | keluar 10 + masuk 20, masing-masing sekali | pending (tidak berubah oleh konkurensi) |
+| 11 | Stale approval: Owner membuka kasus v1 (anchor 90/100); audit baru memperbarui anchor (v2, fisik 85); Owner approve dengan v1 | 100 | 85/100 | -15 | 85 | 85 | tidak ada (approve ditolak) | approval 409 stale; kasus tetap pending v2 |
+| 12 | Dua Owner approve bersamaan (keduanya v terkini): transaksi pertama menang | 100->90 | 90/100 | -10 -> 0 | 90 | 90 | tepat satu penyesuaian -10 | approved; Owner kedua 409 |
+|   | Dua audit bersamaan: diserialisasi BEGIN IMMEDIATE; audit kedua membandingkan terhadap projected sesudah audit pertama dan memperbarui anchor yang sama | 100 | fisik audit kedua | delta terhadap projected terbaru | = fisik terakhir | mengikuti projected | tidak ada movement audit | tepat satu kasus aktif |
+| 13 | Pergantian shift: kasus aktif dari shift sebelumnya; shift berikut dibuka (audit buka wajib) dengan fisik == projected | book shift baru | jangkar diperbarui oleh audit buka shift baru | tetap | = fisik | tetap dibatasi selama kasus aktif | tidak ada oleh pergantian itu sendiri | pending lintas shift (per katalog, bukan per shift) |
+
+--- Akhir §26.11 ---
