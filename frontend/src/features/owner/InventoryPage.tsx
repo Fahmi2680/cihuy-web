@@ -10,6 +10,7 @@ import {
 import { getState, type StateResponse } from '@/api/client'
 import { Button, Alert, LoadingSkeleton, StatusBadge, EmptyState, SummaryCard } from '@/components/ui'
 import { Header } from '@/components/layout/Header'
+import { stockMovementLabel, stockMovementVariant } from '@/features/f3/stockMovement'
 
 const STATUS_LABEL: Record<string, string> = {
   pending: 'Menunggu',
@@ -95,7 +96,7 @@ export function InventoryPage() {
                 {movements.map((m) => (
                   <tr key={m.id} className="border-t border-border-outline-variant">
                     <td className="py-gutter-sm tabular-nums">{m.id}</td>
-                    <td className="py-gutter-sm"><StatusBadge variant={m.type === 'masuk' ? 'success' : 'neutral'}>{m.type}</StatusBadge></td>
+                    <td className="py-gutter-sm"><StatusBadge variant={stockMovementVariant(m.type)}>{stockMovementLabel(m.type)}</StatusBadge></td>
                     <td className="py-gutter-sm tabular-nums">{m.quantity}</td>
                     <td className="py-gutter-sm">#{m.catalog_id}</td>
                     <td className="py-gutter-sm">{m.actor}</td>

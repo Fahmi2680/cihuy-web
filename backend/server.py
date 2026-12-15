@@ -392,7 +392,11 @@ def _handle_session(handler: BaseHTTPRequestHandler) -> None:
         return
     ctx = validate_session(db_path, token)
     if not ctx:
-        _json_response(handler, 401, {"ok": False, "error": "Sesi tidak berlaku"})
+        # Machine-readable signal for the client to re-bootstrap anonymously
+        # instead of mistaking a stale cookie for bad credentials. The stale
+        # cookie is intentionally kept here so the reloaded UI can retry
+        # login in the same browser context without manual cookie deletion.
+        _json_response(handler, 401, {"ok": False, "error": "Sesi tidak berlaku", "code": "bootstrap_stale", "retryable": False})
         return
     csrf = generate_csrf_token(token)
     _json_response(
@@ -424,7 +428,23 @@ def _handle_csrf_token(handler: BaseHTTPRequestHandler) -> None:
         # Authenticated context — return session-bound CSRF token.
         ctx = validate_session(db_path, session_token)
         if not ctx:
-            _json_response(handler, 401, {"ok": False, "error": "Sesi tidak berlaku"})
+            # Stale/expired/revoked/unknown cookie: fall back to anonymous
+            # pre-auth CSRF so login bootstrap can proceed without deleting
+            # the cookie manually. The invalid cookie is cleared explicitly.
+            preauth = generate_preauth_token()
+            _json_response(
+                handler,
+                200,
+                {
+                    "ok": True,
+                    "csrf_token": preauth,
+                    "expires_in": 300,
+                    "preauth": True,
+                    "stale_session": True,
+                },
+                preauth_cookie=preauth,
+                clear_cookie=True,
+            )
             return
         if not _check_session_guard(handler, session_token):
             return

@@ -5,6 +5,7 @@ export interface NumericFieldProps {
   label?: string; value: number | null; onChange: (value: number | null) => void
   placeholder?: string; error?: boolean; required?: boolean; min?: number; max?: number
   currency?: boolean
+  stripLeadingZeros?: boolean
 }
 interface Props extends NumericFieldProps, Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type' | 'max' | 'min'> {
   parse: (text: string) => number | null; format: (value: number) => string
@@ -49,6 +50,13 @@ function isSingleCharacterEdit(previous: string, next: string): boolean {
   return (changedPrevious === 0 && changedNext === 0) ? false : changedPrevious <= 1 && changedNext <= 1
 }
 
+function stripLeadingZeroDraft(raw: string): string {
+  // Integer fields never display leading zeros: "07" -> "7", "00" -> "0".
+  // A single zero remains valid so explicit zero stays distinguishable from empty.
+  if (/^\d+$/.test(raw) && raw.length > 1 && raw.startsWith('0')) return raw.replace(/^0+/, '') || '0'
+  return raw
+}
+
 function parseDigitSequence(text: string): { value: number | null; display: string; empty: boolean; validPattern: boolean } {
   const sign = text.startsWith('-') ? '-' : ''
   const digits = text.replace(/\D/g, '')
@@ -79,7 +87,7 @@ function parseCurrencyText(text: string): { value: number | null; display: strin
   return { value, display: `${match[1]}${groupDigits(digits)}`, empty: false, validPattern: true }
 }
 
-export function NumericField({ label, value, onChange, placeholder, error, required, min, max, currency = false, parse, format, ...rest }: Props) {
+export function NumericField({ label, value, onChange, placeholder, error, required, min, max, currency = false, stripLeadingZeros = false, parse, format, ...rest }: Props) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const pendingCaret = useRef<number | null>(null)
@@ -108,9 +116,10 @@ export function NumericField({ label, value, onChange, placeholder, error, requi
   const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const raw = event.currentTarget.value
     setTouched(true)
+    const normalized = stripLeadingZeros ? stripLeadingZeroDraft(raw) : raw
     if (!currency) {
-      setDraft(raw)
-      onChange(number(raw))
+      setDraft(normalized)
+      onChange(number(normalized))
       return
     }
     const selectionStart = event.currentTarget.selectionStart ?? raw.length

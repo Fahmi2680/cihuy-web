@@ -44,8 +44,10 @@ export function LoginPage({ onAuthenticated, showNetworkError = false }: LoginPa
         } else if (err.type === 'BACKEND_UNAVAILABLE' || err.type === 'NETWORK') {
           setServerError(true);
           setError('Server tidak dapat dijangkau. Periksa jaringan Wi-Fi toko lalu coba masuk kembali.');
+        } else if (err.code === 'bootstrap_stale') {
+          setError('Sesi lama tidak berlaku. Silakan masuk kembali dengan akun Anda.')
         } else if (err.type === 'UNAUTHENTICATED' || err.type === 'INVALID_CREDENTIALS') {
-          setError('Username atau kata sandi tidak sesuai. Pastikan akun Kasir Pagi, Kasir Sore, atau Owner sudah benar.');
+          setError('Username atau kata sandi tidak sesuai. Pastikan akun Kasir Pagi, Kasir Sore, atau Owner sudah benar.')
         } else {
           setError('Gagal masuk ke sistem. Coba lagi.');
         }

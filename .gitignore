@@ -67,3 +67,7 @@ uploads/
 *.swp
 *.swo
 .DS_Store
+
+# F3 UAT local startup configuration and databases
+.f3-uat.config.json
+.local/uat/

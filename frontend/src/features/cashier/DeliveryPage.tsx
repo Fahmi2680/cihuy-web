@@ -24,6 +24,7 @@ import {
   writePendingMutation,
   type PendingMutation,
 } from '@/features/f3/pendingMutation'
+import { stockMovementLabel, stockMovementVariant } from '@/features/f3/stockMovement'
 
 export function DeliveryPage() {
   const navigate = useNavigate()
@@ -301,10 +302,10 @@ export function DeliveryPage() {
               {movements.map((m) => (
                 <li key={m.id} className="flex flex-wrap items-center justify-between gap-gutter-sm rounded border border-border-outline-variant px-gutter-md py-gutter-sm">
                   <span className="font-body text-body-md">
-                    {m.type === 'masuk' ? 'Masuk' : 'Keluar'} · {m.quantity} pcs · {m.actor}
+                    {stockMovementLabel(m.type)} · {m.quantity} pcs · {m.actor}
                     {m.reference_id ? ` · ref ${m.reference_id}` : ''}
                   </span>
-                  <StatusBadge variant={m.type === 'masuk' ? 'success' : 'neutral'}>{m.reason ?? m.type}</StatusBadge>
+                  <StatusBadge variant={stockMovementVariant(m.type)}>{m.reason ?? stockMovementLabel(m.type)}</StatusBadge>
                 </li>
               ))}
             </ul>

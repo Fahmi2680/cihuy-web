@@ -98,7 +98,9 @@ Direktori baru `docs/evidence/f3-manual-uat/corrections/` (bukti historis tidak 
 
 Frontend: `components/ui/NumericField.tsx`, `CurrencyInput.tsx`, `FormField.tsx`, `features/f3/pendingMutation.ts`, `PendingMutationPanel.tsx`, `features/shifts/OpenShiftPage.tsx`, `features/cashier/DeliveryPage.tsx`, `features/cashier/CloseShiftPage.tsx`, `features/owner/CatalogPage.tsx`. Tes: `tests/unit/angka.test.tsx`, `features/f3/pendingMutation.test.ts`, `tests/e2e/f3-manual-uat.spec.ts`, penyesuaian assertion nilai currency/nama komposisi pada `f3-evidence-flow.spec.ts` dan `f3-recovery.spec.ts`.
 
-Tidak ada perubahan backend, skema, autentikasi, atau endpoint pada koreksi ini.
+Tidak ada perubahan backend, skema, autentikasi, atau endpoint pada koreksi putaran ini.
+
+Koreksi F3-FINAL pada Bagian 9 terpisah dari putaran ini: `backend/server.py`, `backend/database.py`, `frontend/src/api/client.ts`, `frontend/src/components/ui/IntegerInput.tsx`, `frontend/src/components/ui/NumericField.tsx`, `frontend/src/features/auth/LoginPage.tsx`, `frontend/src/features/cashier/DeliveryPage.tsx`, `frontend/src/features/owner/InventoryPage.tsx`, `frontend/src/features/f3/stockMovement.ts`, `start-backend.ps1`, `start-frontend.ps1`, `start-uat.ps1`, `.gitignore`, `README.md`, dan tes baru. Bukti screenshot historis di `docs/evidence/` dipertahankan; jalankan bukti baru ke `docs/evidence/f3-final/`.
 
 ## 8. Regresi otomatis
 
@@ -110,15 +112,48 @@ Dijalankan pada DB sintetis terisolasi dan server uji milik tes (bukan port UAT 
 | F1 integration runner | `python backend/f1_integration_test.py` | 0 | **Total: 59, Failures: 0 — ALL TESTS PASSED** |
 | TypeScript | `npm run typecheck` | 0 | PASS |
 | ESLint | `npm run lint` | 0 | PASS |
-| Vitest | `npm test -- --run` | 0 | **105/105** (11 berkas) |
+| Vitest | `npm test -- --run` | 0 | **113/113** (12 berkas, termasuk `f3-stale-session.test.ts` dan `angka.test.tsx` baru) |
 | Production build | `npm run build` | 0 | PASS |
-| Playwright penuh | `CIHUY_E2E_PORT=54174 npx playwright test --workers=1 --retries=0` | 0 | **106/106 passed** |
+| Playwright penuh | `npx playwright test --retries=0` | 0 | **111/111 passed** (termasuk `f3-integer-zero.spec.ts` dan `f3-stale-session-ui.spec.ts` baru; assertion label inventori pada `f3-evidence-flow.spec.ts` diselaraskan ke label F3-UAT-07) |
 
 Tidak ada tes yang di-skip. Status pada tabel ini adalah status otomatis dan terpisah dari status manual pengguna pada Bagian 1 dan 5.
 
-## 9. Sisa dan tindak lanjut
+## 9. Temuan F3-UAT-05..07 dan DEV-01 (koreksi terpasang, menunggu retest manual)
+
+Koreksi berikut diterapkan setelah hasil retest 13/14 pada Bagian 1. Status otomatis dan bukti sumber disebutkan; status manual pengguna tetap belakangan sampai pengguna melakukan retest.
+
+### F3-UAT-05 — Pemulihan login sesi lama
+
+- `backend/server.py`: `/api/csrf-token` kini memperlihatkan bootstrap anonim (`200`, `preauth: true`, cookie `csrf_preauth` baru, cookie sesi tidak valid dibersihkan) bila cookie sesi sudah kedaluwarsa/dicabut/tidak diketahui, alih-alih `401`. `/api/session` tetap `401` dengan `code: "bootstrap_stale"` agar klien tidak menamai kenyataan ini sebagai kata sandi salah.
+- `frontend/src/api/client.ts`: `login()` melakukan satu kali bootstrap anonim lalu ulang kredensial yang sama bila respons `401` beraksi `bootstrap_stale`; tidak ada retry mutasi ambigu. `classifyApiError` membedakan `bootstrap_stale` dari sesi biasa.
+- `frontend/src/features/auth/LoginPage.tsx`: pesan "Sesi lama tidak berlaku..." hanya muncul bila kode server `bootstrap_stale`; kegagalan kredensial yang sebenarnya tetap menampilkan "Username atau kata sandi tidak sesuai...".
+- `frontend/src/tests/unit/f3-stale-session.test.ts` dan `tests/e2e/f3-stale-session-ui.spec.ts`: menyediakan sesi kedaluwarsa, dicabut, tidak diketahui, dan lintas-basis data; UI memastikan login berhasil tanpa menghapus cookie manual.
+- Perilaku dipertahankan: guard sesi, generasi auth, cek Origin, RBAC, HttpOnly/SameSite/Secure, CSRF terikat sesi untuk mutasi terautentikasi, dan penyimpanan mutasi pending. Tidak ada kata sandi fixture diubah dan database tidak direset.
+
+### F3-UAT-06 — Nol depan input integer
+
+- `frontend/src/components/ui/NumericField.tsx` + `IntegerInput.tsx`: `stripLeadingZeros` menormalkan draf integer saat mengetik (0 → 1, 0 → 25, 0 → 100) tanpa mengubah caret; nol tunggal tetap valid dan tetap berbeda dari input kosong.
+- Diterapkan ke jumlah incoming stock, stok fisik buka/tutup, jumlah pengiriman, dan komposisi paket. Kurangan, fraksi, karakter tidak sah, dan integer tak aman ditolak tanpa koersi; validasi min/max/required per bidang tetap.
+- `tests/e2e/f3-integer-zero.spec.ts` menguji pengetikan nyata (bukan `fill()`) pada 1440/768/390/320, termasuk Backspace, Ctrl+A, paste, dan penolakan "2.5".
+
+### F3-UAT-07 — Label gerakan stok
+
+- `frontend/src/features/f3/stockMovement.ts` memetakan `awal` → "Stok awal", `masuk` → "Masuk", `keluar` → "Keluar", `penyesuaian` → "Penyesuaian"; tipe tak dikenal menjadi "Tidak diketahui" (bukan "Keluar").
+- Diterapkan pada Delivery dan Owner Inventory. Rekaman stok, kuantitas, riwayat, dan perhitungan stok tidak diubah.
+
+### DEV-01 — Otomasi startup UAT
+
+- `start-uat.ps1` (perintah utama), `start-backend.ps1`, `start-frontend.ps1`. Konfigurasi UAT: backend 8781/CIHUY_DEV_MODE=true/CIHUY_TEST_MODE=false/allowed origins 5174, frontend 5174 menuju `http://127.0.0.1:8781`.
+- Skrip memecahkan path relatif terhadap lokasi skrip, bekerja di PowerShell 5.1, membuka terminal terpisah, memverifikasi kesiapan backend sebelum frontend, memeriksa port 8781/5174 tanpa mematikan proses lain, dan melaporkan dependensi Python/Node/npm yang hilang.
+- Database: pilihan eksplisit via `-Database`, pembuatan baru hanya lewat `-InitDatabase`, pemilihan eksplisit bila ada lebih dari satu database UAT, jalur di bawah `.local/uat/` (disetujui backend), dan tidak pernah reset/menghapus/menimpa database. Pilihan disimpan di `.f3-uat.config.json` yang diabaikan Git. `-Stop` mematikan proses yang dilacak. `.local/uat` ditambahkan ke akar database yang disetujui.
+- Dokumentasi penggunaan di README.md dan laporan ini. Pengujian skrip: syntax parse PowerShell, `-CheckMode`, dan hidup-matikan UAT pada port terisolasi 8791/5177 (backend dan frontend terjaga, login owner berhasil dengan fixture uji). Port UAT default 8781/5174 tidak diuji live karena backend pengguna sedang berjalan di 8781 dan skrip diminta tidak mengganggu proses pengguna.
+
+Keterbatasan yang tetap: pemulihan F3 scope tab browser yang sama melalui sessionStorage; pemulihan lintas browser tidak dijamin. UAT-05..07 dan DEV-01 belum punya retest manual pengguna.
+
+## 10. Sisa dan tindak lanjut
 
 1. Retest manual pengguna atas F3-UAT-01..04, residual R03, dan UAT-NT-01..04.
-2. Keterbatasan sessionStorage lintas tab/browser tetap dinyatakan di atas.
-3. BUG-10 tetap pending approval mitra. SEC-03 tetap hardening produksi F7.
-4. F3 belum dinyatakan diterima; F4 tidak dimulai.
+2. Retest manual pengguna atas UAT-05, UAT-06, UAT-07, dan DEV-01 (termasuk `.\start-uat.ps1` dengan port default 8781/5174 setelah backend berjalan di 8781 dihentikan).
+3. Keterbatasan sessionStorage lintas tab/browser tetap dinyatakan di atas.
+4. BUG-10 tetap pending approval mitra. SEC-03 tetap hardening produksi F7.
+5. F3 belum dinyatakan diterima; F4 tidak dimulai.

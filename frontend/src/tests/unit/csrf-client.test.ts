@@ -411,4 +411,40 @@ describe('R05 klasifikasi CSRF client', () => {
   it('hanya memakai origin fixture pada handler lokal', () => {
     expect(ORIGIN).toContain('localhost')
   })
+
+  it('login dengan sesi stale bootstrap_stale merebootstrap anonim sekali dan tidak mengubah payload', async () => {
+    const attempts: Array<{ csrf: string | undefined; guard: string | undefined; body: unknown }> = []
+    install((call) => {
+      if (call.url === '/api/csrf-token') {
+        if (call.token === undefined && !call.guard) {
+          return json({ ok: true, csrf_token: 'preauth-anonim', preauth: true, stale_session: true })
+        }
+        return json({ ok: true, csrf_token: 'token-sesi', session_guard: 'guard-sesi', expires_in: 600 })
+      }
+      if (call.url === '/api/login') {
+        attempts.push({ csrf: call.token, guard: call.guard, body: call.body })
+        if (attempts.length === 1) {
+          return json({ ok: false, code: 'bootstrap_stale', retryable: false, error: 'Sesi tidak berlaku' }, 401)
+        }
+        return json({ ok: true, user: 'kasir.fixture', role: 'kasir' })
+      }
+      throw new Error(`route fixture tak terduga: ${call.method} ${call.url}`)
+    })
+
+    await expect(client.login('kasir.fixture', 'synthetic-password')).resolves.toMatchObject({ user: 'kasir.fixture', role: 'kasir' })
+    expect(attempts).toHaveLength(2)
+    expect(attempts[0]).toMatchObject({ csrf: 'preauth-anonim', guard: undefined, body: { user: 'kasir.fixture', password: 'synthetic-password' } })
+    expect(attempts[1]).toMatchObject({ csrf: 'preauth-anonim', guard: undefined, body: { user: 'kasir.fixture', password: 'synthetic-password' } })
+    expect(count('/api/login', 'POST')).toBe(2)
+  })
+
+  it('login dengan bad credentials tetap satu percobaan tanpa merebootstrap', async () => {
+    install((call) => {
+      if (call.url === '/api/csrf-token') return json({ ok: true, csrf_token: 'preauth-anonim', preauth: true })
+      if (call.url === '/api/login') return json({ ok: false, error: 'Nama akun atau kata sandi salah' }, 401)
+      throw new Error(`route fixture tak terduga: ${call.method} ${call.url}`)
+    })
+    await expect(client.login('kasir.fixture', 'synthetic-password')).rejects.toMatchObject({ type: 'INVALID_CREDENTIALS' })
+    expect(count('/api/login', 'POST')).toBe(1)
+  })
 })

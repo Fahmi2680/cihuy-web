@@ -5,6 +5,7 @@ import { formatCurrency, parseCurrency, parseStockQuantity } from '@/types/index
 import { CurrencyInput } from '@/components/ui/CurrencyInput'
 import { IntegerInput } from '@/components/ui/IntegerInput'
 import { FormField } from '@/components/ui/FormField'
+import { stockMovementLabel, stockMovementVariant } from '@/features/f3/stockMovement'
 
 describe('Nominal rupiah dan stok', () => {
   it.each([[0,'Rp0'],[1000,'Rp1.000'],[48000,'Rp48.000'],[150000,'Rp150.000'],[-85000,'-Rp85.000']] as const)('format dan baca %i', (n, text) => {expect(formatCurrency(n)).toBe(text);expect(parseCurrency(text)).toBe(n)})
@@ -46,5 +47,34 @@ describe('Nominal rupiah dan stok', () => {
     expect(container.textContent).not.toContain('*')
     expect(screen.getByLabelText('Fisik')).toBeRequired()
   })
+  it('memetakan tipe mutasi stok dengan benar', () => {
+    expect(stockMovementLabel('awal')).toBe('Stok awal')
+    expect(stockMovementLabel('masuk')).toBe('Masuk')
+    expect(stockMovementLabel('keluar')).toBe('Keluar')
+    expect(stockMovementLabel('penyesuaian')).toBe('Penyesuaian')
+    expect(stockMovementLabel('unknown')).toBe('Tidak diketahui')
+    expect(stockMovementVariant('awal')).toBe('warning')
+    expect(stockMovementVariant('masuk')).toBe('success')
+    expect(stockMovementVariant('keluar')).toBe('neutral')
+    expect(stockMovementVariant('unknown')).toBe('neutral')
+  })
   it('meneruskan nol stok tetapi bukan pecahan',()=> { const changed=vi.fn();render(<IntegerInput value={null} label="Fisik" onChange={changed} required/>);const field=screen.getByLabelText(/Fisik/);fireEvent.change(field,{target:{value:'0'}});expect(changed).toHaveBeenLastCalledWith(0);fireEvent.change(field,{target:{value:'2.5'}});expect(changed).toHaveBeenLastCalledWith(null);expect(field).toBeInvalid() })
+  it('menggantikan nol awal saat mengetik, termasuk Ctrl+A dan paste', () => {
+    function Form(){const [n,setN]=useState<number|null>(0); return <IntegerInput value={n} onChange={setN} label="Jumlah" min={1} required/>}
+    render(<Form/>)
+    const field=screen.getByLabelText(/Jumlah/) as HTMLInputElement
+    expect(field.value).toBe('0')
+    fireEvent.change(field,{target:{value:'1'}}); expect(field).toHaveValue('1')
+    fireEvent.change(field,{target:{value:'25'}}); expect(field).toHaveValue('25')
+    fireEvent.change(field,{target:{value:'100'}}); expect(field).toHaveValue('100')
+    fireEvent.change(field,{target:{value:'0'}}); expect(field).toHaveValue('0')
+    fireEvent.change(field,{target:{value:'07'}}); expect(field).toHaveValue('7')
+    fireEvent.change(field,{target:{value:'00'}}); expect(field).toHaveValue('0')
+  })
+  it('tidak mengubah input non-integer dan tetap menolak nilai tidak valid', () => {
+    const changed=vi.fn();render(<IntegerInput value={null} label="Fisik" onChange={changed} required min={1}/>);const field=screen.getByLabelText(/Fisik/);
+    fireEvent.change(field,{target:{value:'2.5'}});expect(changed).toHaveBeenLastCalledWith(null);expect(field).toBeInvalid()
+    fireEvent.change(field,{target:{value:'-3'}});expect(changed).toHaveBeenLastCalledWith(null);expect(field).toBeInvalid()
+    fireEvent.change(field,{target:{value:'9007199254740992'}});expect(changed).toHaveBeenLastCalledWith(null);expect(field).toBeInvalid()
+  })
 })

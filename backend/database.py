@@ -7,6 +7,8 @@ ensure:
 * The Android operational database is never used.
 * Paths targeting the Android repository or operational data are rejected.
 * Development and test databases are strictly separated.
+* UAT databases live under the ignored `<repo>/.local/uat/` root for the
+  Windows startup scripts (never operational or Android data).
 * Synthetic fixtures only — no operational data is copied.
 * Fail-closed: no implicit fallback to any database.
 
@@ -34,6 +36,7 @@ ANDROID_OPERATIONAL_DB = (ANDROID_REPO / ".local/plaju-central.sqlite").resolve(
 
 DEFAULT_DEV_DB = REPO_ROOT / ".local/dev/cihuy-web.sqlite"
 DEFAULT_TEST_DIR = REPO_ROOT / ".local/test"
+DEFAULT_UAT_DIR = REPO_ROOT / ".local/uat"
 
 # Sensitive path fragments that must never appear in a resolved database path.
 FORBIDDEN_PATH_FRAGMENTS = (
@@ -47,6 +50,7 @@ FORBIDDEN_PATH_FRAGMENTS = (
 APPROVED_ROOTS = (
     str(DEFAULT_DEV_DB.parent).lower(),
     str(DEFAULT_TEST_DIR).lower(),
+    str(DEFAULT_UAT_DIR).lower(),
 )
 
 

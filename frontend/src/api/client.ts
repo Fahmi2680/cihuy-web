@@ -34,7 +34,18 @@ export function classifyApiError(status: number, body: unknown): ClassifiedApiEr
   const code = record(body) && typeof body.code === 'string' ? body.code : ''
   const serverRetryable = record(body) && typeof body.retryable === 'boolean' ? body.retryable : undefined
   if (!status || status >= 500 && status !== 501) return { type: 'BACKEND_UNAVAILABLE', message: 'Server tidak dapat dijangkau', retryable: true, status }
-  if (status === 401) return { type: 'UNAUTHENTICATED', message: 'Sesi tidak berlaku', retryable: false, status }
+  if (status === 401) {
+    if (code === 'bootstrap_stale') {
+      return {
+        type: 'UNAUTHENTICATED',
+        message: 'Sesi lama tidak berlaku; silakan masuk lagi',
+        retryable: false,
+        status,
+        code,
+      }
+    }
+    return { type: 'UNAUTHENTICATED', message: 'Sesi tidak berlaku', retryable: false, status }
+  }
   if (status === 403) {
     if (code === 'csrf_failed') {
       return {
@@ -115,7 +126,10 @@ async function request(path: string, init: RequestInit = {}) {
     if (!response.ok) {
       const error = classifyApiError(response.status, body)
       if (path === '/login' && response.status === 401) {
-        throw { ...error, type: 'INVALID_CREDENTIALS', message: 'Username atau kata sandi tidak sesuai.' }
+        const stale = body && record(body) && body.code === 'bootstrap_stale'
+        throw stale
+          ? { ...error, type: 'UNAUTHENTICATED', message: 'Sesi lama tidak berlaku; silakan masuk lagi.' }
+          : { ...error, type: 'INVALID_CREDENTIALS', message: 'Username atau kata sandi tidak sesuai.' }
       }
       throw error
     }
@@ -221,10 +235,29 @@ async function post(path: string, payload: unknown, options: { freshCsrf?: boole
 }
 
 export async function login(username: string, password: string): Promise<LoginResponse> {
-  const { body, status } = await post('/login', { user: username, password }, { freshCsrf: true })
-  // A server-established identity supersedes every in-flight old binding.
-  clearAuthState()
-  return identity(body, status)
+  let lastError: unknown = null
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const generationAtStart = authGeneration
+    try {
+      const { body, status } = await post('/login', { user: username, password }, { freshCsrf: true })
+      // A server-established identity supersedes every in-flight old binding.
+      clearAuthState()
+      return identity(body, status)
+    } catch (error) {
+      lastError = error
+      if (isApiError(error)
+        && error.status === 401
+        && error.code === 'bootstrap_stale'
+        && generationAtStart === authGeneration) {
+        // Stale session cookie on /api/login: re-bootstrap anonymously and
+        // retry the same credentials once. No mutation is ever retried here.
+        clearAuthState()
+        continue
+      }
+      throw error
+    }
+  }
+  throw lastError
 }
 
 export async function getSession(csrfToken?: string): Promise<SessionResponse | null> {

@@ -104,7 +104,26 @@ cd cihuy-web/frontend
 CIHUY_BACKEND_TARGET=http://127.0.0.1:8780 npm run dev
 ```
 
-Buka `http://localhost:5173/login` dan gunakan akun development di atas. Jika sandi lengkap tetap ditolak, coba di jendela InPrivate baru. Di DevTools → Network, `401` pada `GET /api/csrf-token` tanpa `POST /api/login` berarti sandi belum diperiksa. Hal ini terjadi bila browser masih mengirim cookie sesi yang sudah tidak berlaku. Hapus hanya cookie `session_token` untuk `localhost`, lalu muat ulang halaman. `401` pada `GET /api/session` sebelum login saja adalah normal.
+Buka `http://localhost:5173/login` dan gunakan akun development di atas. Jika sesi lama terdeteksi, halaman login kini melakukan bootstrap anonim otomatis sehingga login berjalan tanpa menghapus cookie manual; cookie `session_token` yang tidak valid dibersihkan oleh server. `401` pada `GET /api/session` sebelum login saja adalah normal. Hapus manual hanya bila perlu memaksa state browser bersih.
+
+## UAT Startup Otomatis (DEV-01)
+
+Satu perintah membuka backend UAT dan frontend UAT di terminal terpisah:
+
+```powershell
+.\start-uat.ps1
+```
+
+Konfigurasi UAT: backend `CIHUY_BACKEND_PORT=8781`, `CIHUY_DEV_MODE=true`, `CIHUY_TEST_MODE=false`, allowed origins `http://localhost:5174,http://127.0.0.1:5174`; frontend `http://127.0.0.1:8781` pada port `5174`. Port pengembangan 5173/8780 tidak berubah.
+
+Opsi:
+
+- `.\start-uat.ps1 -InitDatabase` — membuat database UAT sintetis baru secara eksplisit.
+- `.\start-uat.ps1 -Database <path>` — memakai database UAT tertentu.
+- `.\start-uat.ps1 -CheckMode` — memverifikasi dependensi, port, dan database tanpa membuka server.
+- `.\start-uat.ps1 -Stop` — menghentikan proses UAT yang dilacak skrip ini.
+
+Skrip memilih database secara eksplisit: memakai database yang disimpan di `.f3-uat.config.json`, atau bila ada lebih dari satu database UAT, meminta nomor pilihan. Skrip tidak memilih yang terbaru otomatis, tidak me-reset/menghapus/menimpa database, dan tidak menginstal dependensi. Database disimpan di bawah `.local/uat/` dan file konfigurasi serta database tersebut diabaikan Git. Jalankan `.\start-uat.ps1` lagi untuk melanjutkan database UAT yang sama; `-Stop` menutup kedua server dengan aman. Skrip tidak mengubah execution policy sistem dan tidak mematikan proses lain. Dokumentasi mode pemakaian dan keterbatasan ada di `docs/F3_MANUAL_UAT_REPORT.md` Bagian 9.
 
 ### Manual Browser Testing Checklist
 - [ ] Login page renders at `/login`
