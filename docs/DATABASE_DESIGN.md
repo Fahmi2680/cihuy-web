@@ -1,4 +1,4 @@
-# DATABASE_DESIGN.md — Versi 1.0 Draft
+# DATABASE_DESIGN.md — Versi 1.2 Draft (F3-EXT)
 
 # STAGE 4 — DATABASE DESIGN
 Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
@@ -10,8 +10,8 @@ Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
 | Atribut | Nilai |
 |---------|-------|
 | Nama dokumen | DATABASE_DESIGN — Dimsum Mentai Cihuy Web POS & Inventory |
-| Versi | 1.1 Draft |
-| Status | Draft untuk review |
+| Versi | 1.2 Draft |
+| Status | Draft teknis F3-EXT — belum diimplementasikan |
 | Tanggal | 11 Des 2026 |
 | Repository target | C:\capstone\cihuy-web |
 | File output | C:\capstone\cihuy-web\docs\DATABASE_DESIGN.md |
@@ -22,6 +22,7 @@ Histori revisi:
 | Versi | Tanggal | Perubahan | Penulis | Status |
 |-------|---------|-----------|---------|--------|
 | 1.0 Draft | 11 Des 2026 | Dokumen desain database awal STAGE 4 berdasarkan MIGRATION_AUDIT.md v1.1 dan SYSTEM_ARCHITECTURE.md | Hermes Agent | Draft untuk review |
+| 1.2 Draft | 15 Des 2026 | Addendum F3-EXT: kategori, stock_mode, delivery header/detail, audit stok per produk, inventory_balance, marker migrasi, dan ERD target multiproduk | Tim pengembang proyek | Proposed / Not Implemented |
 
 Keterangan status:
 | Label | Arti |
@@ -624,4 +625,242 @@ Revisi aditif dan transaksional (`BEGIN IMMEDIATE`), tanpa reset atau perubahan 
 
 Aturan: tanggal bisnis Asia/Jakarta dari jam server; branch PLAJU; mulai 01 setiap hari bisnis baru; pergantian shift/restart server tidak me-reset urutan; seq > 99 berlanjut 100, 101, ... Referensi manual historis dan `@open` (stok masuk saat buka shift) tidak diubah dan tidak diikutkan penomoran KRM. Alokasi yang belum dikonsumsi boleh diperbarui ke tanggal bisnis baru; alokasi terkonsumsi tidak pernah berubah. Validasi startup v5 kini juga memeriksa marker ENH01, kolom persis kedua tabel baru, tidak ada referensi/seq ganda, counter tidak tertinggal dari alokasi, dan setiap alokasi terkonsumsi memiliki record delivery yang cocok; pelanggaran ditolak fail-closed. Upgrade dari database v5 pra-ENH01, v4 bermarker, dan inisialisasi baru semuanya menerapkan revisi yang sama secara idempoten.
 
---- Akhir dokumen DATABASE_DESIGN.md versi 1.0 Draft ---
+--- Akhir baseline DATABASE_DESIGN.md v1.1; Addendum F3-EXT v1.0 ditambahkan setelah baseline ---
+
+================================================================================
+15. TARGET SCHEMA F3-EXT — INVENTORI MULTIPRODUK DAN DELIVERY MULTI-ITEM
+================================================================================
+
+Status: PROPOSED / NOT IMPLEMENTED. Bagian ini memperbarui target proposed ERD pada §4 dan data dictionary delivery pada §5.9. Existing schema inventory dan catatan F3-ENH-01 tetap menjadi catatan struktur sebelum F3-EXT.
+
+15.1 Prinsip kompatibilitas
+
+1. stock_movement tetap menjadi ledger utama perubahan stok; saldo tidak disimpan sebagai angka yang diedit langsung.
+2. View stock yang sekarang mengembalikan satu nilai remaining untuk catalog ID 5 dipertahankan sementara sebagai compatibility view untuk fitur lama.
+3. F3-EXT menambahkan inventory_balance untuk saldo semua stock holder independent. Ketersediaan produk shared_pool dihitung dari saldo komponen dan package_composition.
+4. delivery_reference_counter dan delivery_reference_allocation F3-ENH-01 tetap digunakan. F3-EXT tidak mengganti format atau mekanisme alokasi KRM.
+5. delivery lama yang berisi satu qty tidak dihapus. Tabel lama diarsipkan sebagai delivery_legacy, sedangkan delivery baru menjadi header penerimaan.
+6. user_version tetap 5 selama F3. Revisi F3-EXT memakai marker aditif tersendiri. user_version=6 tetap dicadangkan untuk F4 sesuai baseline saat ini.
+
+15.2 Target data dictionary
+
+**15.2.1 product_category — tabel baru**
+
+| Kolom | Tipe | Null | Keterangan |
+|---|---|---|---|
+| id | INTEGER PK | Tidak | ID kategori |
+| name | TEXT | Tidak | Nama kategori, unik setelah normalisasi |
+| is_active | INTEGER | Tidak | 1 aktif, 0 nonaktif |
+| created_at | TEXT | Tidak | Waktu dibuat |
+
+Kategori hanya mengelompokkan produk. Kategori tidak menentukan stock_mode. category_id pada catalog boleh null untuk data historis yang belum diklasifikasikan; produk baru wajib memilih kategori aktif.
+
+**15.2.2 catalog — kolom tambahan**
+
+| Kolom | Tipe target | Null | Keterangan |
+|---|---|---|---|
+| category_id | INTEGER FK | Ya untuk legacy | FK ke product_category |
+| stock_mode | TEXT | Tidak pada target | independent/shared_pool/untracked |
+| is_internal | INTEGER | Tidak | 1 untuk item stok internal yang tidak dijual; default 0 |
+
+Aturan stock_mode:
+- independent: catalog memiliki saldo sendiri dari stock_movement.
+- shared_pool: produk jual mengambil stok dari komponen package_composition; tidak memiliki saldo mandiri.
+- untracked: tidak memiliki saldo dan tidak membuat mutasi ketika dijual.
+- is_internal=1: item stock holder internal; tidak ditampilkan sebagai produk POS, tetapi dapat dipilih sebagai detail penerimaan stok.
+- Atribut type eceran/paket dipertahankan dan tidak menggantikan stock_mode.
+
+Klasifikasi existing yang diharapkan:
+- catalog ID 5 (Stok Gabungan Dimsum): stock_mode=independent, is_internal=1.
+- Produk dimsum yang mempunyai komposisi kanonik ke ID 5 sebanyak 8: stock_mode=shared_pool, is_internal=0.
+- Produk existing lain wajib diklasifikasikan dari konfigurasi dan histori aktual; jangan otomatis menetapkan untracked bila statusnya tidak diketahui. Migrasi harus berhenti jika ada produk aktif yang belum terklasifikasi.
+
+**15.2.3 package_composition — aturan relasi**
+
+Struktur kunci (package_id, component_id) dan quantity tetap dipertahankan. Untuk F3-EXT:
+- package_id harus merupakan produk jual stock_mode=shared_pool.
+- component_id harus merupakan stock holder stock_mode=independent.
+- quantity harus integer positif.
+- Komposisi tidak boleh mengarah ke produk untracked, komposisi diri sendiri, atau paket lain.
+- Produk shared_pool harus memiliki minimal satu komponen valid sebelum dapat diaktifkan.
+- Konfigurasi existing dimsum tetap menggunakan komponen ID 5 dengan quantity 8.
+
+**15.2.4 delivery_legacy — arsip tabel lama**
+
+Tabel ini merupakan hasil rename dari tabel delivery lama yang memiliki kolom qty tunggal. Semua row lama dipertahankan read-only untuk audit/migrasi. Tabel ini tidak digunakan untuk penerimaan baru dan tidak dihitung sebagai ledger stok; saldo tetap berasal dari stock_movement.
+
+**15.2.5 delivery — header penerimaan baru**
+
+Primary key tetap (duty_id, ref) untuk mempertahankan identitas shift dan nomor referensi.
+
+| Kolom | Tipe | Null | Keterangan |
+|---|---|---|---|
+| duty_id | INTEGER FK | Tidak | FK ke duty |
+| ref | TEXT | Tidak | Nomor KRM; PK komposit bersama duty_id |
+| receiver | TEXT FK | Tidak | Operator penerima |
+| source | TEXT | Ya | Sumber kiriman |
+| received_at | TEXT | Tidak | Waktu penerimaan |
+| operation_id | TEXT FK/UNIQUE | Ya untuk legacy | FK ke delivery_reference_allocation.operation_id; null hanya untuk data historis atau @open legacy |
+| payload_fingerprint | TEXT | Ya untuk legacy | Fingerprint kanonis payload penerimaan; wajib untuk KRM baru |
+| note | TEXT | Ya | Catatan penerimaan |
+
+Satu allocation hanya boleh menghasilkan maksimal satu delivery. KRM baru wajib memiliki operation_id dan payload_fingerprint. Header legacy hasil backfill boleh memiliki operation_id null.
+
+**15.2.6 delivery_item — detail penerimaan baru**
+
+Primary key: (duty_id, ref, catalog_id). Foreign key komposit (duty_id, ref) menuju delivery.
+
+| Kolom | Tipe | Null | Keterangan |
+|---|---|---|---|
+| duty_id | INTEGER | Tidak | Bagian FK komposit ke delivery |
+| ref | TEXT | Tidak | Bagian FK komposit ke delivery |
+| catalog_id | INTEGER FK | Tidak | Item stock holder independent yang diterima |
+| quantity | INTEGER | Tidak | Jumlah positif dalam satuan katalog |
+| historical_name | TEXT | Tidak | Snapshot nama saat diterima |
+| unit_snapshot | TEXT | Tidak | Snapshot satuan saat diterima |
+| stock_movement_id | INTEGER FK/UNIQUE | Ya untuk histori | Mutasi masuk yang dihasilkan; wajib pada penerimaan baru |
+
+Satu produk hanya boleh muncul sekali pada satu KRM. Duplikasi catalog_id pada payload ditolak backend; UI menggabungkan baris produk yang sama sebelum submit. Untuk row historis, stock_movement_id boleh null jika hubungan satu-ke-satu tidak dapat dibuktikan secara unik. Untuk row baru, aplikasi wajib membuat dan menghubungkan tepat satu stock_movement bertipe masuk.
+
+**15.2.7 duty_inventory_count — audit stok per item**
+
+| Kolom | Tipe | Null | Keterangan |
+|---|---|---|---|
+| id | INTEGER PK | Tidak | ID audit |
+| duty_id | INTEGER FK | Tidak | Shift yang diaudit |
+| catalog_id | INTEGER FK | Tidak | Stock holder independent |
+| stage | TEXT | Tidak | open atau close |
+| system_quantity | INTEGER | Tidak | Snapshot saldo sistem |
+| physical_quantity | INTEGER | Tidak | Hasil hitung fisik |
+| difference | INTEGER | Tidak | physical_quantity - system_quantity |
+| reason | TEXT | Ya | Alasan selisih |
+| counted_by | TEXT FK | Tidak | Operator penghitung |
+| counted_at | TEXT | Tidak | Waktu hitung |
+
+Unique: (duty_id, catalog_id, stage). Audit hanya mencakup stock holder independent, termasuk item internal ID 5. Produk shared_pool dihitung melalui komponen dan tidak diaudit sebagai saldo mandiri; untracked dikecualikan.
+
+**15.2.8 stock_discrepancy — perluasan untuk audit multi-item**
+
+Pertahankan seluruh kolom existing. Tambahkan:
+- catalog_id INTEGER REFERENCES catalog(id), diisi ID 5 untuk seluruh row historis.
+- inventory_count_id INTEGER REFERENCES duty_inventory_count(id), nullable untuk row historis yang belum dapat dipetakan.
+
+Setiap temuan selisih baru harus mengidentifikasi catalog_id dan catatan audit sumber. Beberapa produk yang berselisih pada satu penutupan shift menghasilkan satu temuan per produk. Approval owner tetap menggunakan mekanisme existing dan tidak boleh membuat mutasi stok ganda.
+
+Karena validator v5 saat ini memeriksa himpunan kolom stock_discrepancy secara exact, implementasi F3-EXT wajib memperbarui _validate_v5 secara eksplisit berdasarkan marker revisi. Jangan menambahkan kolom lalu membiarkan validator lama menolak database pada startup.
+
+15.3 View dan perhitungan inventori
+
+**stock (legacy compatibility view)**
+- Tetap menghasilkan satu row remaining untuk catalog ID 5 selama masa transisi.
+- Dipakai hanya oleh kode/halaman yang belum dimigrasikan.
+- Tidak menjadi sumber saldo umum setelah seluruh alur menggunakan inventory_balance.
+
+**inventory_balance (view baru)**
+- Satu row per catalog dengan stock_mode=independent.
+- system_quantity = SUM(stock_movement) dengan aturan tanda yang sama seperti ledger existing: awal/masuk menambah; keluar/penyesuaian mengikuti arah mutasi yang dicatat.
+- Item tanpa mutasi memiliki saldo 0.
+- View ini mencakup item internal dan produk Independent yang dapat dijual.
+
+**available quantity**
+- Independent yang dapat dijual: sama dengan system_quantity.
+- Shared Pool: minimum dari floor(system_quantity komponen / quantity komposisi) untuk seluruh komponen.
+- Untracked: null/tidak ditampilkan.
+- Item internal: tidak dapat dijual walaupun memiliki system_quantity.
+
+Perhitungan shared_pool dilakukan dari inventory_balance + package_composition pada backend agar validasi POS dan tampilan inventori menggunakan rumus yang sama.
+
+15.4 Target ERD F3-EXT
+
+```mermaid
+erDiagram
+    branch ||--o{ duty : has
+    branch ||--o{ catalog : owns
+    branch ||--o{ sale : records
+    branch ||--o{ stock_movement : records
+
+    product_category ||--o{ catalog : groups
+
+    cashier ||--o{ duty : operates
+    cashier ||--o{ sale : sells
+    cashier ||--o{ delivery : receives
+    cashier ||--o{ stock_movement : performs
+
+    duty ||--o{ sale : contains
+    duty ||--o{ delivery : receives
+    duty ||--o{ duty_inventory_count : audits
+
+    delivery_reference_allocation ||--o| delivery : allocates
+    delivery ||--|{ delivery_item : contains
+    catalog ||--o{ delivery_item : received_product
+    stock_movement ||--o| delivery_item : linked_movement
+
+    catalog ||--o{ stock_movement : has_balance
+    catalog ||--o{ sale_item : sold_as
+    sale ||--|{ sale_item : contains
+
+    catalog ||--o{ package_composition : package
+    catalog ||--o{ package_composition : component
+
+    catalog ||--o{ duty_inventory_count : counted
+    duty_inventory_count ||--o| stock_discrepancy : may_create
+    catalog ||--o{ stock_discrepancy : identifies
+```
+
+Catatan ERD:
+- delivery_legacy adalah arsip tabel lama, bukan bagian alur tulis baru.
+- Relasi stock_movement ke delivery_item boleh null hanya untuk data historis yang tidak dapat dipetakan secara pasti; detail penerimaan baru wajib memiliki movement.
+- delivery_reference_allocation tetap menyimpan urutan nomor KRM dan consumed_at.
+- package_composition menghubungkan produk jual shared_pool dengan komponen stock holder independent.
+
+15.5 Invariant database dan transaksi
+
+1. Satu KRM mempunyai minimal satu detail.
+2. Setiap detail KRM menunjuk catalog yang stock_mode=independent.
+3. Satu delivery_item baru menghasilkan tepat satu stock_movement masuk.
+4. Satu stock_movement penerimaan baru ditautkan ke maksimal satu delivery_item.
+5. Header, detail, stock_movement, dan consumed_at alokasi disimpan dalam satu BEGIN IMMEDIATE.
+6. Kegagalan satu detail me-rollback seluruh penerimaan.
+7. operation_id unik; payload_fingerprint dihitung server dari payload kanonis, bukan dipercaya dari klien.
+8. Stok tidak boleh negatif untuk setiap stock holder independent.
+9. Sale shared_pool menghasilkan mutasi keluar pada seluruh komponen sesuai quantity komposisi.
+10. Sale untracked tidak menghasilkan stock_movement.
+11. Stok tidak disesuaikan otomatis oleh proses audit fisik.
+12. Stock_discrepancy baru harus menunjuk catalog_id dan audit item yang sesuai.
+
+15.6 Rencana migrasi aditif
+
+Migrasi dilakukan dalam satu transaksi yang dapat rollback; backup database wajib tersedia sebelum cutover.
+
+1. Preflight: inventarisasi semua catalog, package_composition, delivery, stock_movement, duty, dan stock_discrepancy. Pastikan seluruh produk aktif dapat diklasifikasikan.
+2. Tambahkan product_category dan kolom catalog.category_id, stock_mode, is_internal. Klasifikasikan ID 5 sebagai internal independent; produk dimsum dengan komposisi kanonik ID 5 x 8 sebagai shared_pool. Produk lain harus mendapat pemetaan eksplisit.
+3. Rename tabel delivery lama menjadi delivery_legacy; pertahankan semua row dan constraint historis.
+4. Buat tabel delivery header baru dan delivery_item.
+5. Backfill setiap row delivery_legacy menjadi satu header dan satu detail catalog ID 5 dengan quantity = qty lama. Jangan membuat stock_movement baru karena ledger lama sudah ada.
+6. Hubungkan stock_movement_id historis hanya bila relasi dapat dibuktikan unik; selain itu biarkan null dan pertahankan arsip.
+7. Buat duty_inventory_count. Backfill audit ID 5 dari sys_open/phys_open dan sys_close/phys_close yang tersedia pada duty lama.
+8. Tambahkan catalog_id dan inventory_count_id ke stock_discrepancy. Backfill catalog_id=5; tautkan audit jika cocok.
+9. Buat inventory_balance, perbarui trigger stok non-negatif, delivery_guard, endpoint, dan validator _validate_v5.
+10. Buat marker f3_ext_marker revision=1. user_version tetap 5.
+11. Jalankan foreign_key_check, integrity_check, validasi marker, verifikasi jumlah header/detail, serta rekonsiliasi saldo per catalog_id.
+12. Cutover hanya jika seluruh pemeriksaan lulus. Kegagalan harus rollback utuh dan backend fail-closed.
+
+Migrasi tidak boleh:
+- Menghapus delivery_legacy atau referensi @open.
+- Mengubah nomor KRM historis.
+- Menambah stock_movement untuk row historis yang sudah tercatat.
+- Mengubah saldo hanya karena perubahan bentuk tabel.
+- Mengklasifikasikan produk yang tidak diketahui secara diam-diam sebagai untracked.
+
+15.7 Regression gate
+
+- Saldo catalog ID 5 sebelum dan sesudah migrasi identik.
+- Jumlah delivery lama sama dengan jumlah header hasil backfill.
+- Jumlah detail hasil backfill sama dengan jumlah delivery_legacy.
+- Tidak ada detail baru tanpa movement.
+- Tidak ada movement historis yang digandakan.
+- Penjualan paket dimsum tetap mengurangi 8 pcs per paket.
+- Fitur transaksi, QRIS, shift, laporan, koreksi, foto produk, dan nomor KRM F3-ENH-01 tetap lulus regression.
+- Database v5 pra-F3-EXT dapat di-upgrade; database v5 dengan marker tidak valid harus ditolak fail-closed.
+
+--- Akhir Addendum F3-EXT DATABASE DESIGN ---
