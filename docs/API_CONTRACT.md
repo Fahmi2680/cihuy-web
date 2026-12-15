@@ -1,4 +1,4 @@
-# API_CONTRACT.md — Versi 1.1 Draft
+# API_CONTRACT.md — Versi 1.2 Draft (F3-EXT)
 
 # STAGE 4 — API CONTRACT
 Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
@@ -10,12 +10,12 @@ Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
 | Atribut | Nilai |
 |---------|-------|
 | Nama dokumen | API_CONTRACT — Dimsum Mentai Cihuy Web POS & Inventory |
-| Versi | 1.1 Draft |
+| Versi | 1.2 Draft |
 | Status | Draft untuk review |
 | Tanggal | 11 Des 2026 |
 | Repository target | C:\capstone\cihuy-web |
 | File output | C:\capstone\cihuy-web\docs\API_CONTRACT.md |
-| Referensi wajib | PROJECT_SCOPE.md (v1.0 Draft), MIGRATION_AUDIT.md (v1.1), PRD.md (v1.2.1), SYSTEM_ARCHITECTURE.md, DATABASE_DESIGN.md |
+| Referensi wajib | PROJECT_SCOPE.md (v1.0 Draft), MIGRATION_AUDIT.md (v1.1), PRD.md (v1.3 Draft), SYSTEM_ARCHITECTURE.md, DATABASE_DESIGN.md (v1.2 Draft) |
 | Sumber audit | central/service.py (read-only), migration_v4.py (read-only), app/src/main/assets/*.sql (read-only) |
 | Pemilik dokumen | Tim pengembang capstone |
 
@@ -111,9 +111,13 @@ Total: 20 endpoint logis (sudah diverifikasi terhadap source aktual).
 | EP-NEW-001 | Session validation | /api/session | GET | Ya | Semua | Validasi sesi saat browser refresh | Proposed new |
 | EP-NEW-002 | CSRF token | /api/csrf-token | GET | Ya | Semua | Ambil token CSRF untuk proteksi cookie | Proposed new |
 | EP-NEW-003 | List stock discrepancies | /api/stock-discrepancy | POST | Ya | Owner only | Daftar temuan selisih stok (BUG-10) | Proposed new |
-| EP-NEW-004 | Detail, approve, reject stock discrepancy | /api/stock-discrepancy/:id | POST | Ya | Owner only | Detail/approve/reject temuan selisih stok via action enum | Proposed new |
+| EP-NEW-004 | Detail stock discrepancy | /api/stock-discrepancy/:id | POST | Ya | Owner only | Detail temuan selisih stok | Proposed new |
+| EP-NEW-005 | Approve stock discrepancy | /api/stock-discrepancy/:id | POST | Ya | Owner only | Persetujuan temuan selisih stok | Proposed new |
+| EP-NEW-006 | Reject stock discrepancy | /api/stock-discrepancy/:id | POST | Ya | Owner only | Penolakan temuan selisih stok | Proposed new |
+| EP-NEW-007 | Inventory list | /api/inventory | POST | Ya | Owner/Kasir | Saldo stock holder dan available quantity sesuai stock_mode | Proposed F3-EXT |
+| EP-NEW-008 | Product category | /api/product-category | POST | Ya | List: semua; add/update: Owner | Pengelolaan master kategori produk | Proposed F3-EXT |
 
-Total existing: 20. Total proposed new: 4. Grand total: 24 endpoint logis.
+Total existing: 20. Total proposed new: 8. Grand total: 28 operasi logis. EP-005A adalah sub-operasi alokasi KRM F3-ENH-01.
 
 ================================================================================
 5. REQUEST AND RESPONSE SCHEMA (PER ENDPOINT)
@@ -724,4 +728,279 @@ Semua endpoint existing dirujuk ke central/service.py:
 | EP-NEW-001 | REBUILD | Endpoint baru untuk session validation web |
 | EP-NEW-002 | REBUILD | Endpoint baru untuk CSRF token |
 
---- Akhir dokumen API_CONTRACT.md versi 1.1 Draft ---
+--- Akhir baseline API_CONTRACT.md versi 1.1; Addendum F3-EXT v1.0 ditambahkan setelah baseline ---
+
+
+================================================================================
+13. ADDENDUM API F3-EXT — KATALOG, INVENTORI, DAN PENERIMAAN MULTI-ITEM
+================================================================================
+
+Status: PROPOSED — NOT IMPLEMENTED. Addendum ini memperbarui kontrak web untuk F3-EXT. Ia tidak mengubah API Android lama secara retroaktif. Untuk web, kontrak baru di bawah menggantikan request delivery satu qty pada §5.5.
+
+13.1 Koreksi daftar proposed endpoint
+
+Bagian §4 sebelumnya merangkum EP-NEW-001 s.d. EP-NEW-004, sementara detail approve/reject sudah ditulis sebagai EP-NEW-005 dan EP-NEW-006 pada §5.23–5.24. Dengan demikian, baseline proposed endpoint sebelum F3-EXT berjumlah 6, bukan 4.
+
+F3-EXT menambahkan:
+| Endpoint ID | Operasi | Path | Method | Auth | Role | Deskripsi | Status |
+|---|---|---|---|---|---|---|---|
+| EP-NEW-007 | Inventory list | /api/inventory | POST | Ya | Owner/Kasir | Saldo stock holder dan available quantity produk berdasarkan stock_mode | Proposed F3-EXT |
+| EP-NEW-008 | Product category | /api/product-category | POST | Ya | List: semua; add/update: Owner | Daftar dan pengelolaan master kategori produk | Proposed F3-EXT |
+
+Jumlah kontrak: 20 endpoint existing + 8 proposed endpoint (EP-NEW-001 s.d. EP-NEW-008) = 28 operasi logis. EP-005A tetap sub-operasi alokasi KRM F3-ENH-01 dan tidak dihitung sebagai endpoint proposed baru.
+
+13.2 EP-005 — Delivery multi-item (kontrak web F3-EXT)
+
+POST /api/delivery — action=receive
+
+Request:
+```json
+{
+  "action": "receive",
+  "shift": 17,
+  "ref": "KRM-15122026-01",
+  "operation_id": "UUID-operasi-yang-sama-dengan-alokasi",
+  "source": "Kiriman owner",
+  "note": "Catatan opsional",
+  "items": [
+    {"catalog_id": 5, "quantity": 100},
+    {"catalog_id": 6, "quantity": 24},
+    {"catalog_id": 8, "quantity": 10}
+  ]
+}
+```
+
+Ketentuan:
+- ref harus berasal dari POST /api/delivery-reference dan cocok dengan operation_id, operator, dan shift aktif.
+- items wajib array non-kosong. Setiap elemen berisi catalog_id dan quantity integer positif.
+- catalog_id harus unik dalam satu payload. UI menggabungkan baris produk yang sama; backend menolak duplikat.
+- Produk yang diterima harus stock_mode=independent dan berada pada cabang yang sama. Item internal boleh diterima. Produk shared_pool dan untracked ditolak.
+- Satuan mengikuti catalog.unit; server menyimpan unit_snapshot dan historical_name.
+- Backend membuat satu delivery header, seluruh delivery_item, satu stock_movement masuk per detail, lalu mengisi consumed_at pada alokasi.
+- Seluruh langkah di atas satu transaksi BEGIN IMMEDIATE. Tidak boleh ada header/detail/movement parsial.
+- payload_fingerprint dihitung server dari payload kanonis (shift, ref, source/note, dan daftar item terurut berdasarkan catalog_id). Klien tidak menentukan fingerprint otoritatif.
+
+Response sukses:
+```json
+{
+  "ok": true,
+  "ref": "KRM-15122026-01",
+  "duplicate": false,
+  "stock": 100,
+  "items": [
+    {"catalog_id": 5, "quantity": 100, "system_quantity": 100},
+    {"catalog_id": 6, "quantity": 24, "system_quantity": 24},
+    {"catalog_id": 8, "quantity": 10, "system_quantity": 10}
+  ]
+}
+```
+
+Field stock dipertahankan sebagai compatibility alias saldo stok gabungan dimsum ID 5. Frontend F3-EXT menggunakan items/system_quantity atau EP-NEW-007 sebagai sumber inventori multiproduk.
+
+Idempotency:
+- operation_id + fingerprint sama: kembalikan hasil penerimaan sebelumnya dengan duplicate=true; jangan membuat mutasi baru.
+- operation_id sama + fingerprint berbeda: HTTP 409.
+- Alokasi sudah consumed tetapi header/detail tidak ditemukan: integrity conflict; jangan mencoba membuat mutasi baru.
+- Kegagalan validasi atau database tidak boleh mengonsumsi allocation.
+- Retry harus memakai operation_id, ref, dan payload asli yang sama.
+
+POST /api/delivery — action=status
+
+Request baru:
+```json
+{
+  "action": "status",
+  "shift": 17,
+  "ref": "KRM-15122026-01",
+  "operation_id": "UUID-operasi-yang-sama-dengan-alokasi"
+}
+```
+
+Response:
+```json
+{
+  "ok": true,
+  "action": "status",
+  "state": "recorded|not_recorded|conflict",
+  "ref": "KRM-15122026-01",
+  "items": []
+}
+```
+
+Status hanya read-only. Request status lama yang membawa qty tetap dapat digunakan untuk membaca delivery historis satu-produk selama masa kompatibilitas; request qty lama tidak boleh dipakai untuk membuat penerimaan baru setelah cutover F3-EXT.
+
+POST /api/delivery — action=list/detail (F3-EXT)
+
+- list: daftar header dan ringkasan jumlah detail, dengan scope owner seluruh cabang dan kasir hanya shift miliknya.
+- detail: satu header beserta seluruh delivery_item, snapshot nama/satuan, dan waktu penerimaan.
+- Aksi list/detail read-only dan tidak mengubah saldo.
+
+13.3 EP-005A — Delivery reference
+
+Kontrak alokasi F3-ENH-01 tetap berlaku tanpa perubahan format:
+- operation_id dibuat stabil di klien sebelum alokasi.
+- POST /api/delivery-reference mengembalikan ref KRM-DDMMYYYY-NN.
+- Satu allocation hanya dapat dikonsumsi satu kali oleh satu delivery header.
+- @open dan referensi historis tidak ikut urutan KRM.
+- Nomor yang sudah dikonsumsi tidak berubah.
+
+13.4 EP-009 — Catalog extension
+
+Request action=add menambahkan field:
+```json
+{
+  "action": "add",
+  "name": "Air Mineral",
+  "price": 5000,
+  "type": "eceran",
+  "unit": "botol",
+  "branch_id": "PLAJU",
+  "category_id": 2,
+  "stock_mode": "independent"
+}
+```
+
+Response/list harus menyertakan category_id, category_name, stock_mode, dan is_internal selain field katalog existing.
+
+Aturan:
+- category_id wajib dan harus aktif untuk produk baru.
+- stock_mode wajib salah satu independent/shared_pool/untracked.
+- is_internal ditetapkan oleh sistem dan tidak dapat diaktifkan melalui form katalog umum.
+- Produk shared_pool wajib memiliki package_composition valid sebelum diaktifkan.
+- Produk internal tidak dapat dijual.
+- Perubahan stock_mode untuk produk yang telah memiliki sale_item atau stock_movement ditolak melalui update biasa.
+- Kategori tidak menentukan metode stok.
+
+13.5 EP-NEW-007 — Inventory list
+
+POST /api/inventory
+
+Request:
+```json
+{"action": "list"}
+```
+
+Response:
+```json
+{
+  "ok": true,
+  "inventory": [
+    {
+      "catalog_id": 5,
+      "name": "Stok Gabungan Dimsum",
+      "unit": "buah",
+      "stock_mode": "independent",
+      "is_internal": true,
+      "system_quantity": 100,
+      "available_quantity": null,
+      "can_receive": true,
+      "can_sell": false
+    },
+    {
+      "catalog_id": 6,
+      "name": "Air Mineral",
+      "unit": "botol",
+      "stock_mode": "independent",
+      "is_internal": false,
+      "system_quantity": 24,
+      "available_quantity": 24,
+      "can_receive": true,
+      "can_sell": true
+    },
+    {
+      "catalog_id": 1,
+      "name": "Dimsum Mentai",
+      "unit": "paket",
+      "stock_mode": "shared_pool",
+      "is_internal": false,
+      "system_quantity": null,
+      "available_quantity": 12,
+      "can_receive": false,
+      "can_sell": true
+    },
+    {
+      "catalog_id": 9,
+      "name": "Kopi",
+      "unit": "cup",
+      "stock_mode": "untracked",
+      "is_internal": false,
+      "system_quantity": null,
+      "available_quantity": null,
+      "can_receive": false,
+      "can_sell": true
+    }
+  ]
+}
+```
+
+system_quantity adalah saldo ledger untuk stock holder independent. available_quantity untuk shared_pool dihitung dari komposisi. Nilai null berarti tidak ada saldo mandiri yang relevan, bukan stok 0. Endpoint ini read-only.
+
+13.6 EP-NEW-008 — Product category
+
+POST /api/product-category
+
+- action=list: semua pengguna terautentikasi dapat melihat kategori aktif yang diperlukan untuk katalog/POS.
+- action=add: owner only, request {action, name}.
+- action=update: owner only, request {action, id, name, is_active}.
+- Nama kategori wajib non-kosong dan unik setelah trim/normalisasi.
+- Kategori yang masih digunakan produk tidak dihapus; kategori dapat dinonaktifkan. Produk lama tetap menyimpan category_id historis.
+
+13.7 EP-004 / EP-007 / EP-008 — Audit stok multiproduk
+
+EP-004 POST /api/open:
+- Kontrak F3-EXT menambahkan inventory_counts: [{catalog_id, physical_quantity}] untuk seluruh stock holder independent yang wajib diaudit.
+- Server mengambil system_quantity dari ledger setelah proses incoming legacy ID 5 (jika field incoming lama masih digunakan), lalu menyimpan stage=open pada duty_inventory_count.
+- physical dan incoming scalar lama hanya dipertahankan sebagai compatibility alias catalog ID 5 selama transisi.
+- Produk shared_pool dan untracked tidak dikirim dalam inventory_counts.
+
+EP-008 POST /api/preview-close:
+- Response menambahkan inventory: [{catalog_id, system_quantity, unit}].
+- Snapshot harus memuat seluruh stock holder independent yang masuk audit shift.
+
+EP-007 POST /api/close:
+- Request menambahkan inventory_counts: [{catalog_id, physical_quantity}] dan preview_inventory: [{catalog_id, system_quantity}].
+- Server menghitung ulang saldo dan membandingkan snapshot seluruh item di dalam BEGIN IMMEDIATE.
+- Jika satu saldo berubah sejak preview, respons 409 dan shift tetap aktif.
+- Simpan stage=close untuk setiap item. Jika ada selisih, buat stock_discrepancy per catalog_id.
+- reason wajib bila ada selisih kas atau minimal satu selisih stok.
+- Tidak ada penyesuaian saldo otomatis. Approval owner mengikuti alur discrepancy existing.
+- physical dan preview_stock lama hanya menjadi compatibility alias untuk catalog ID 5 selama transisi.
+
+13.8 EP-006 — Sale stock-mode rules
+
+Request penjualan tetap menggunakan items yang sudah ada. Perilaku stok ditentukan oleh catalog.stock_mode:
+- independent: validasi dan kurangi catalog_id produk itu sendiri.
+- shared_pool: validasi dan kurangi semua component_id pada package_composition dengan quantity × jumlah terjual.
+- untracked: tidak melakukan validasi saldo dan tidak membuat stock_movement.
+- is_internal=1: produk ditolak sebagai item penjualan.
+- Semua validasi dan mutasi terjadi dalam transaksi yang sama dengan sale. Kegagalan tidak boleh menyisakan mutasi parsial.
+
+13.9 Data mutation dan otorisasi
+
+| Operasi | Tabel | Mutasi |
+|---|---|---|
+| Catalog add/update | catalog | Insert/update |
+| Category add/update | product_category | Insert/update |
+| Inventory list | inventory_balance / catalog / package_composition | Read only |
+| Delivery receive | delivery, delivery_item, stock_movement, delivery_reference_allocation | Insert + consume allocation |
+| Delivery list/detail/status | delivery, delivery_item, delivery_legacy | Read only |
+| Open shift | duty, duty_inventory_count, stock_movement, delivery (khusus compatibility @open bila digunakan) | Insert |
+| Preview close | duty, sale, inventory_balance | Read only |
+| Close shift | duty, duty_inventory_count, stock_discrepancy | Insert/update |
+| Sale | sale, sale_item, stock_movement, replay | Insert |
+
+Seluruh operasi mutasi wajib menggunakan autentikasi cookie + CSRF + pemeriksaan role/ownership. Otorisasi dilakukan di backend, bukan hanya menyembunyikan kontrol frontend.
+
+13.10 Traceability F3-EXT
+
+| Requirement | Endpoint | Keterangan |
+|---|---|---|
+| FR-EXT-INV-001 | EP-009, EP-NEW-008 | Kategori produk |
+| FR-EXT-INV-002 | EP-009 | stock_mode dan internal flag |
+| FR-EXT-INV-003 | EP-NEW-007 | Saldo dan available quantity |
+| FR-EXT-DEL-001 | EP-005, EP-005A | Penerimaan KRM multi-item |
+| FR-EXT-INV-004 | EP-006 | Pengurangan stok sesuai mode |
+| FR-EXT-SHIFT-001 | EP-004, EP-007, EP-008 | Audit inventori per produk |
+| FR-EXT-HIST-001 | EP-005 action=list/detail | Riwayat KRM |
+
+--- Akhir Addendum F3-EXT API Contract ---
