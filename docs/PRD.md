@@ -1,4 +1,4 @@
-# PRD.md — Versi 1.1 Draft
+# PRD.md — Versi 1.3 Draft
 
 # STAGE 3.1 — PRODUCT REQUIREMENTS DOCUMENT (PRD)
 Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
@@ -10,8 +10,8 @@ Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
 | Atribut | Nilai |
 |---------|-------|
 | Nama dokumen | PRD — Dimsum Mentai Cihuy Responsive Web POS & Inventory |
-| Versi | 1.2.1 |
-| Status | TECHNICAL BASELINE APPROVED — PENDING BUSINESS AND ACADEMIC APPROVAL |
+| Versi | 1.3 Draft |
+| Status | TECHNICAL BASELINE UPDATED (F3-EXT DESIGN) — PENDING BUSINESS AND ACADEMIC APPROVAL |
 | Tanggal | 11 Des 2026 |
 | Repository sumber | C:\capstone\cihuy-android |
 | Repository target | C:\capstone\cihuy-web |
@@ -26,6 +26,7 @@ Histori revisi:
 | 1.0 Draft | 11 Des 2026 | Dokumen awal disusun berdasarkan PROJECT_SCOPE.md dan MIGRATION_AUDIT.md v1.1 | Hermes Agent | Awaiting Review and Approval |
 | 1.1 Draft | 11 Des 2026 | Revisi STAGE 3.1: koreksi jumlah requirement (FR 27, NFR 18, BR 18, SEC 10), klarifikasi shift (satu aktif per cabang), payment rules (QRIS konfirmasi merchant, bukti terkait sale_id), pending transaction idempotency (6 kondisi), global rupiah standard (Rp0, Rp1.000, -Rp85.000), scope alignment (laporan P0, PDF P1, foto P1), BUG-10 proposed business rule, regression prevention matrix, visual acceptance, non-functional acceptance, status labels terpisah | Hermes Agent | Awaiting Final Review and Approval |
 | 1.2 | 11 Des 2026 | Finalisasi STAGE 3.2: baseline teknis disetujui oleh pengembang proyek (APPROVED BY PROJECT DEVELOPER): role Owner+Kasir, tidak ada Admin, HttpOnly Cookie, Same-origin + Reverse Proxy, SQLite, file system server, BUG-10 handling; status TECHNICAL BASELINE APPROVED, bisnis dan akademik tetap PENDING | Hermes Agent | TECHNICAL BASELINE APPROVED — PENDING BUSINESS AND ACADEMIC APPROVAL |
+| 1.3 Draft | 15 Des 2026 | Addendum F3-EXT: metode stok independent/shared_pool/untracked, penerimaan KRM multi-item, audit stok per item, aturan POS, acceptance criteria, dan ketentuan migrasi | Tim pengembang proyek | Draft teknis; persetujuan mitra dan akademik tetap PENDING |
 
 Keputusan teknis yang disetujui eksplisit oleh pengembang proyek (APPROVED BY PROJECT DEVELOPER):
 | # | Keputusan | Nilai disetujui | Sumber |
@@ -1156,4 +1157,141 @@ Matriks berikut memetakan setiap temuan bug/UI dari project Android ke requireme
 
 Catatan: Semua status implementasi web di atas adalah NOT IMPLEMENTED karena aplikasi web belum dibangun pada tahap ini.
 
---- Akhir dokumen PRD versi 1.2.1 ---
+--- Akhir baseline PRD versi 1.2.1; Addendum F3-EXT v1.0 ditambahkan setelah baseline ---
+
+================================================================================
+26. ADDENDUM F3-EXT — INVENTORI MULTIPRODUK DAN PENERIMAAN KIRIMAN MULTI-ITEM
+================================================================================
+
+Status: DRAFT — keputusan desain teknis F3-EXT telah dikunci oleh pengembang proyek. Belum diklaim sebagai persetujuan mitra UMKM atau dosen pembimbing.
+Berlaku untuk: implementasi web pada satu cabang PLAJU.
+Dokumen ini memperinci S02 (Master Produk), S05 (Manajemen Inventori), dan S06 (Manajemen Shift). Jika uraian baseline sebelumnya masih menyebut satu qty per delivery atau satu angka stok untuk seluruh inventori, addendum ini menjadi acuan F3-EXT.
+
+26.1 Keputusan desain yang dikunci
+
+1. Satu nomor KRM mewakili tepat satu dokumen penerimaan kiriman.
+2. Satu KRM memiliki satu atau lebih detail produk; setiap detail menyimpan produk, kuantitas, dan satuan.
+3. Nomor KRM dibuat otomatis melalui alokasi F3-ENH-01. Pengguna tidak mengetik atau mengubah nomor KRM.
+4. Satu KRM boleh berisi beberapa produk Independent dan/atau komponen stok Shared Pool.
+5. Produk Untracked tidak dapat dimasukkan ke KRM dan tidak menghasilkan mutasi stok.
+6. Penerimaan satu KRM dan seluruh mutasi stok detailnya harus berhasil atau gagal sebagai satu transaksi database.
+7. Pengulangan operasi dengan operation_id dan payload identik bersifat idempoten. Payload berbeda dengan operation_id yang sama ditolak sebagai konflik.
+8. Nomor khusus historis @open tetap menjadi referensi internal pembukaan shift dan tidak masuk urutan nomor KRM.
+
+26.2 Model produk dan metode stok
+
+Atribut type yang sudah ada (eceran/paket) tetap digunakan untuk klasifikasi cara produk dijual. Atribut tersebut tidak lagi menjadi penentu tunggal perilaku inventori. Perilaku inventori ditentukan oleh stock_mode.
+
+| stock_mode | Arti | Penerimaan KRM | Penjualan |
+|---|---|---|---|
+| independent | Produk memiliki saldo stok sendiri | Diizinkan | Mengurangi saldo produk itu sendiri |
+| shared_pool | Produk jual mengambil stok dari satu atau lebih komponen bersama | Produk jual tidak diterima langsung; komponen stoknya yang diterima | Mengurangi komponen berdasarkan package_composition |
+| untracked | Produk tidak dikelola kuantitas stoknya | Ditolak | Tidak membuat mutasi dan tidak menjalankan validasi ketersediaan stok |
+
+Atribut is_internal menandai item stok internal yang bukan produk jual POS. Contoh: catalog ID 5, Stok Gabungan Dimsum, menjadi stock holder internal dengan stock_mode=independent dan is_internal=1. Produk varian dimsum yang memakai komponen tersebut menggunakan stock_mode=shared_pool dan komposisi 8 buah per paket sesuai konfigurasi yang telah ada.
+
+Aturan penting:
+- Kategori produk hanya untuk pengelompokan tampilan/laporan; kategori tidak menentukan stock_mode.
+- Item internal tidak ditampilkan sebagai produk yang dapat dibeli pelanggan.
+- Produk shared_pool wajib memiliki komposisi yang valid dan mengarah ke item stock holder.
+- Produk untracked tidak boleh memiliki saldo inventori yang ditampilkan seolah-olah 0; saldo/available quantity untuk mode ini bernilai null atau tidak ditampilkan.
+- Untuk produk baru, owner wajib menentukan kategori dan stock_mode. Perubahan stock_mode setelah terdapat histori penjualan atau mutasi tidak diperbolehkan melalui edit katalog biasa; diperlukan prosedur migrasi/koreksi terkontrol.
+
+26.3 Functional requirements F3-EXT
+
+**FR-EXT-INV-001 — Kategori produk**
+- Owner dapat memilih kategori ketika membuat atau mengubah produk.
+- Kategori disimpan sebagai master data dan dapat dipilih ulang.
+- Kategori tidak mengubah perhitungan stok.
+- Produk historis boleh memiliki category_id null sampai dilakukan klasifikasi; produk baru wajib memiliki kategori aktif.
+
+**FR-EXT-INV-002 — Konfigurasi metode stok**
+- Owner menentukan stock_mode: independent, shared_pool, atau untracked.
+- Sistem memvalidasi aturan komposisi dan status internal.
+- Produk internal tidak dapat ditambahkan ke keranjang POS.
+- Perubahan metode stok yang berpotensi mengubah histori ditolak oleh API katalog biasa.
+
+**FR-EXT-INV-003 — Saldo dan ketersediaan inventori**
+- Saldo dasar dihitung dari stock_movement untuk setiap item stock holder independent.
+- Saldo bukan angka yang diedit langsung; setiap perubahan harus memiliki stock_movement.
+- Ketersediaan produk shared_pool dihitung dari saldo komponen dan kuantitas komposisinya. Untuk satu komponen, available quantity = floor(saldo komponen / quantity komposisi). Untuk beberapa komponen, gunakan nilai minimum hasil pembagian seluruh komponen.
+- Produk untracked tidak memiliki saldo stok dan tidak mengurangi stok saat dijual.
+
+**FR-EXT-DEL-001 — Penerimaan kiriman multi-item**
+- Kasir atau owner dengan shift aktif dapat menerima satu KRM yang berisi beberapa produk.
+- Setiap detail memiliki catalog_id, quantity, dan snapshot nama/satuan saat penerimaan.
+- Item yang boleh diterima adalah stock holder independent, termasuk item internal seperti Stok Gabungan Dimsum.
+- Produk shared_pool yang merupakan produk jual dan produk untracked tidak boleh menjadi detail penerimaan.
+- Produk yang sama hanya boleh muncul satu kali dalam satu KRM. UI menggabungkan penambahan kuantitas produk yang sama; backend menolak catalog_id duplikat pada payload mentah.
+- Setiap detail menghasilkan satu stock_movement bertipe masuk.
+- Semua insert header, detail, mutasi, dan konsumsi alokasi KRM berada dalam satu transaksi BEGIN IMMEDIATE.
+
+**FR-EXT-INV-004 — Integrasi penjualan**
+- Independent: penjualan mengurangi stok produk itu sendiri.
+- Shared Pool: penjualan mengurangi komponen berdasarkan package_composition.
+- Untracked: penjualan tidak membuat stock_movement dan tidak memerlukan validasi stok.
+- Validasi stok dilakukan di backend dalam transaksi yang sama dengan penyimpanan penjualan.
+- Transaksi gagal, batal, atau duplikat tidak boleh menghasilkan mutasi stok ganda.
+
+**FR-EXT-SHIFT-001 — Audit stok per produk**
+- Audit pembukaan dan penutupan shift mencatat stok sistem dan stok fisik untuk setiap stock holder independent, termasuk item internal.
+- Produk shared_pool tidak dihitung fisik secara terpisah karena stoknya berasal dari komponen bersama.
+- Produk untracked tidak masuk audit inventori.
+- Kolom legacy duty.sys_open, duty.phys_open, duty.sys_close, dan duty.phys_close tetap merepresentasikan item stok gabungan dimsum ID 5 selama masa kompatibilitas.
+- Selisih tidak otomatis mengubah saldo. Selisih penutupan dicatat sebagai stock_discrepancy per item dan mengikuti alur pemeriksaan owner yang sudah ditetapkan.
+
+**FR-EXT-HIST-001 — Riwayat KRM**
+- Owner dapat melihat seluruh penerimaan cabang.
+- Kasir hanya dapat melihat penerimaan pada shift yang menjadi kewenangannya.
+- Daftar/detail menampilkan nomor KRM, tanggal, penerima, sumber/catatan, dan seluruh detail produk.
+- Riwayat historis satu-produk tetap dapat ditampilkan setelah migrasi.
+
+26.4 Business rules
+
+| ID | Aturan |
+|---|---|
+| BR-EXT-001 | Satu KRM = satu header delivery dan minimal satu delivery_item. |
+| BR-EXT-002 | Nomor KRM harus berasal dari delivery_reference_allocation yang cocok dengan operator, shift, dan operation_id. |
+| BR-EXT-003 | KRM hanya menerima item stock_mode=independent. |
+| BR-EXT-004 | is_internal=1 boleh diterima sebagai item stok, tetapi tidak boleh dijual di POS. |
+| BR-EXT-005 | shared_pool mengambil stok dari komponen; produk jual shared_pool tidak boleh diterima sebagai stok langsung. |
+| BR-EXT-006 | untracked tidak dapat diterima melalui KRM dan tidak membuat mutasi stok. |
+| BR-EXT-007 | Quantity setiap detail adalah integer positif dalam satuan katalog; tidak boleh dijumlahkan lintas satuan pada header. |
+| BR-EXT-008 | operation_id yang sama + fingerprint payload identik mengembalikan hasil sebelumnya; fingerprint berbeda menghasilkan HTTP 409. |
+| BR-EXT-009 | Kegagalan satu detail membatalkan seluruh penerimaan dan tidak mengonsumsi alokasi KRM. |
+| BR-EXT-010 | Riwayat delivery lama dan stock_movement lama tidak dihapus atau dihitung ulang saat migrasi. |
+
+26.5 Acceptance criteria
+
+| ID | Kriteria penerimaan |
+|---|---|
+| AC-EXT-01 | Owner dapat membuat produk Independent, Shared Pool, dan Untracked dengan konfigurasi valid. |
+| AC-EXT-02 | Produk Untracked tidak muncul sebagai pilihan item penerimaan KRM. |
+| AC-EXT-03 | Satu KRM dapat menerima item stok gabungan dimsum dan beberapa produk Independent dalam satu submit. |
+| AC-EXT-04 | Satu submit menghasilkan satu header KRM, beberapa detail, dan satu mutasi masuk per detail. |
+| AC-EXT-05 | Retry payload identik tidak menambah saldo untuk kedua kalinya. |
+| AC-EXT-06 | Retry operation_id yang sama dengan isi berbeda ditolak 409 tanpa mutasi. |
+| AC-EXT-07 | Jika satu item tidak valid atau gagal disimpan, tidak ada header/detail/mutasi parsial dan alokasi tidak dikonsumsi. |
+| AC-EXT-08 | Penjualan Independent, Shared Pool, dan Untracked menghasilkan dampak stok sesuai stock_mode. |
+| AC-EXT-09 | Audit shift mencatat semua stock holder independent dan tidak menghitung produk Untracked/Shared Pool sebagai saldo mandiri. |
+| AC-EXT-10 | Data penerimaan, saldo stok, dan histori sebelum migrasi tetap konsisten setelah migrasi. |
+
+26.6 Batasan F3-EXT
+
+- Tetap satu cabang PLAJU; tidak menambahkan konsolidasi multi-cabang.
+- Tidak mencakup purchase order, pembayaran supplier, hutang supplier, atau modul akuntansi pembelian.
+- Tidak mencakup produksi/recipe management umum di luar komposisi stok yang dibutuhkan untuk Shared Pool.
+- Tidak mengubah integrasi pembayaran QRIS.
+- Tidak melakukan penyesuaian stok otomatis hanya karena hasil hitung fisik berbeda.
+- Kategori awal belum dikunci namanya; master kategori harus dapat dikonfigurasi Owner dan tidak boleh mengasumsikan daftar kategori yang belum dikonfirmasi mitra.
+
+26.7 Ketentuan migrasi dan regresi
+
+- Migrasi harus mempertahankan seluruh row delivery historis, nomor ref, penerima, sumber, waktu, dan qty asal.
+- Setiap delivery lama dipetakan menjadi satu header dan satu detail item stok gabungan dimsum (catalog ID 5). Tabel arsip delivery_legacy dipertahankan read-only sebagai bukti sumber.
+- Migrasi tidak membuat stock_movement baru untuk histori yang sudah memiliki mutasi; hal itu akan menggandakan stok.
+- Jika relasi detail historis ke stock_movement tidak dapat dipastikan secara unik, stock_movement_id historis boleh null dan sumber audit tetap delivery_legacy + stock_movement asli.
+- Semua produk existing harus diklasifikasikan secara eksplisit. Migrasi diblokir jika ada produk aktif yang belum memiliki stock_mode yang dapat diverifikasi.
+- Jalankan foreign_key_check, integrity_check, verifikasi saldo per catalog_id, verifikasi jumlah header/detail, serta regression seluruh fitur F3 sebelum acceptance.
+
+--- Akhir Addendum F3-EXT PRD ---
