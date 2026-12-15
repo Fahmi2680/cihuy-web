@@ -8,6 +8,7 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ConfigPath = Join-Path $RepoRoot '.f3-uat.config.json'
 $DatabaseDir = Join-Path $RepoRoot '.local\uat'
+$TestDatabaseDir = Join-Path $RepoRoot '.local\test'
 
 function Write-Info($message) { Write-Host $message -ForegroundColor Cyan }
 function Write-Warn($message) { Write-Host $message -ForegroundColor Yellow }
@@ -99,9 +100,21 @@ if (-not $database) {
 }
 
 $resolved = [System.IO.Path]::GetFullPath($database)
-$approvedRoot = [System.IO.Path]::GetFullPath($DatabaseDir)
-if (-not $resolved.StartsWith($approvedRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
-  Write-Err "Path database harus berada di bawah $approvedRoot"
+$leaf = [System.IO.Path]::GetFileName($resolved)
+$approved = $false
+foreach ($root in @($DatabaseDir, $TestDatabaseDir)) {
+  $rootFull = [System.IO.Path]::GetFullPath($root).TrimEnd('\', '/') + '\'
+  if ($resolved.StartsWith($rootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+    if ($root -eq $TestDatabaseDir) {
+      $approved = (($leaf -like 'f3-uat-*.sqlite') -or ($leaf -like 'f3-uat-*.db'))
+    } else {
+      $approved = (($leaf -like '*.sqlite') -or ($leaf -like '*.db'))
+    }
+    break
+  }
+}
+if (-not $approved) {
+  Write-Err "Path database harus berada di .local/uat/*.sqlite atau database UAT manual .local/test/f3-uat-*.sqlite: $resolved"
   exit 1
 }
 

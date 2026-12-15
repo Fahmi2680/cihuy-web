@@ -157,3 +157,12 @@ Keterbatasan yang tetap: pemulihan F3 scope tab browser yang sama melalui sessio
 3. Keterbatasan sessionStorage lintas tab/browser tetap dinyatakan di atas.
 4. BUG-10 tetap pending approval mitra. SEC-03 tetap hardening produksi F7.
 5. F3 belum dinyatakan diterima; F4 tidak dimulai.
+
+## 11. F3-ENH-01 dan residual DEV-01 (menunggu retest manual)
+
+Hasil manual sebelumnya dipertahankan persis (initial 36/40 PASS; final targeted 13/14 PASS; 0 FAIL; NT-01 tetap manual NOT TESTED; UAT-01..04 dan NT-02..04/R03-A/B tetap closed/PASS). Koreksi berikut terpasang setelah baseline `147ddf1` dengan bukti otomatis terpisah:
+
+- **F3-ENH-01 nomor kiriman otomatis**: `POST /api/delivery-reference` mengalokasikan `KRM-DDMMYYYY-NN` (Asia/Jakarta, per branch PLAJU per hari, lintas shift, 01→99→100) secara atomik dan idempoten per `operation_id` yang terikat operator+shift asli. DeliveryPage menampilkan nomor read-only ("Nomor kiriman dibuat otomatis oleh sistem."), memblokir submit saat alokasi gagal, dan hanya mengambil nomor berikutnya setelah kiriman sebelumnya selesai. Draf belum diserahkan mengikuti tanggal bisnis baru; tuple pending uncertain mempertahankan referensi asli lintas tengah malam. Referensi historis dan `@open` tidak diubah. Detail: `docs/F3_DELIVERY_REFERENCE_REPORT.md`.
+- **DEV-01 residual startup**: resume eksplisit database UAT manual `.local/test/f3-uat-*.sqlite` via `-Database`, atau impor aman via `-ImportDatabase` (online backup read-only + integrity_check, asli tidak diubah); urutan backend→frontend→proxy dengan allowed origins/proxy turunan port terpilih; `-Stop` hanya mematikan pohon proses terverifikasi identitas (PID+nama+waktu mulai) dan memverifikasi port bebas. Ctrl+C pada orkestrator hanya menghentikan pemantauan dan mempertahankan file PID untuk `-Stop` berikutnya.
+
+Regresi ENH-01: backend **108/108**, F1 **59/59**, Vitest **118/118**, typecheck/lint/build **0**, Playwright penuh retries=0 **113/113**. Bukti screenshot baru di `docs/evidence/f3-enh01/`; bukti historis tidak ditimpa. Keterbatasan sessionStorage lintas tab/browser tetap berlaku dan tidak dinyatakan selesai hanya karena nomor kini persisten di server. Retest manual ENH-01/DEV-01 residual tetap pending pengguna.

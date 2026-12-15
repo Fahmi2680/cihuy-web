@@ -61,13 +61,14 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
       await route.abort('failed')
     })
 
-    await page.getByTestId('delivery-ref').fill('R03-DEL-1')
+    await expect(page.getByTestId('delivery-ref')).toHaveValue(/^KRM-\d{8}-\d{2,}$/)
+    const ref1 = await page.getByTestId('delivery-ref').inputValue()
     await page.getByTestId('delivery-qty').fill('40')
     await page.getByRole('button', { name: 'Terima Kiriman', exact: true }).click()
 
     await expect(page.getByText('Hasil kiriman belum pasti')).toBeVisible()
-    await expect(page.getByText(/Shift #42 · ref R03-DEL-1 · qty 40 pcs/)).toBeVisible()
-    await expect(page.getByTestId('delivery-ref')).toHaveValue('R03-DEL-1')
+    await expect(page.getByText(new RegExp(`Shift #42 · ref ${ref1} · qty 40 pcs`))).toBeVisible()
+    await expect(page.getByTestId('delivery-ref')).toHaveValue(ref1)
     await expect(page.getByTestId('delivery-ref')).toBeDisabled()
     await expect(page.getByTestId('delivery-qty')).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Terima Kiriman', exact: true })).toBeDisabled()
@@ -76,7 +77,7 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
 
     await page.reload()
     await expect(page.getByText('Hasil kiriman belum pasti')).toBeVisible()
-    await expect(page.getByTestId('delivery-ref')).toHaveValue('R03-DEL-1')
+    await expect(page.getByTestId('delivery-ref')).toHaveValue(ref1)
     await expect(page.getByTestId('delivery-ref')).toBeDisabled()
     await dispatchFirstSubmit(page)
     expect(mutations).toBe(1)
@@ -84,13 +85,14 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
 
     await page.getByRole('button', { name: 'Periksa status kiriman asli' }).click()
     await expect(page.getByText(/Kiriman asli tercatat di server/)).toBeVisible()
-    expect(statusBodies).toEqual([{ action: 'status', shift: 42, ref: 'R03-DEL-1', qty: 40 }])
+    expect(statusBodies).toEqual([{ action: 'status', shift: 42, ref: ref1, qty: 40 }])
     await page.getByRole('button', { name: 'Selesai — kiriman asli tercatat' }).click()
 
-    await expect(page.getByTestId('delivery-ref')).toHaveValue('')
+    await expect(page.getByTestId('delivery-ref')).toHaveValue(/^KRM-\d{8}-\d{2,}$/)
+    await expect(page.getByTestId('delivery-ref')).not.toHaveValue(ref1)
     await expect(page.getByTestId('delivery-qty')).toHaveValue('0')
     await expect(page.getByRole('button', { name: 'Terima Kiriman', exact: true })).toBeEnabled()
-    await expect(page.getByText(/40 pcs · e2e\.kasir · ref R03-DEL-1/)).toHaveCount(1)
+    await expect(page.getByText(new RegExp(`40 pcs · e2e\\.kasir · ref ${ref1}`))).toHaveCount(1)
     expect(mutations).toBe(1)
   })
 
@@ -110,7 +112,8 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
       await route.continue()
     })
 
-    await page.getByTestId('delivery-ref').fill('R03-DEL-2')
+    await expect(page.getByTestId('delivery-ref')).toHaveValue(/^KRM-\d{8}-\d{2,}$/)
+    const ref2 = await page.getByTestId('delivery-ref').inputValue()
     await page.getByTestId('delivery-qty').fill('25')
     await page.getByRole('button', { name: 'Terima Kiriman', exact: true }).click()
     await expect(page.getByText('Hasil kiriman belum pasti')).toBeVisible()
@@ -124,7 +127,7 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
     await expect(page.getByTestId('delivery-ref')).toBeDisabled()
     await dispatchFirstSubmit(page)
     expect(mutations).toBe(1)
-    await expect(page.getByText(/25 pcs · e2e\.kasir · ref R03-DEL-2/)).toHaveCount(0)
+    await expect(page.getByText(new RegExp(`25 pcs · e2e\\.kasir · ref ${ref2}`))).toHaveCount(0)
   })
 
   test('status malformed tidak menyelesaikan; pemeriksaan berikutnya yang recorded menyelesaikan', async ({ page }) => {
@@ -152,7 +155,7 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
       await route.continue()
     })
 
-    await page.getByTestId('delivery-ref').fill('R03-DEL-3')
+    await expect(page.getByTestId('delivery-ref')).toHaveValue(/^KRM-\d{8}-\d{2,}$/)
     await page.getByTestId('delivery-qty').fill('10')
     await page.getByRole('button', { name: 'Terima Kiriman', exact: true }).click()
     await expect(page.getByText('Hasil kiriman belum pasti')).toBeVisible()
@@ -187,7 +190,7 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) })
     })
 
-    await page.getByTestId('delivery-ref').fill('R03-DEL-4')
+    await expect(page.getByTestId('delivery-ref')).toHaveValue(/^KRM-\d{8}-\d{2,}$/)
     await page.getByTestId('delivery-qty').fill('10')
     await page.getByRole('button', { name: 'Terima Kiriman', exact: true }).click()
     await expect(page.getByText(/Data kiriman ditolak server uji/)).toBeVisible()
@@ -215,7 +218,8 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
       await route.continue()
     })
 
-    await page.getByTestId('delivery-ref').fill('R03-DEL-X')
+    await expect(page.getByTestId('delivery-ref')).toHaveValue(/^KRM-\d{8}-\d{2,}$/)
+    const refX = await page.getByTestId('delivery-ref').inputValue()
     await page.getByTestId('delivery-qty').fill('15')
     await page.getByRole('button', { name: 'Terima Kiriman', exact: true }).click()
     await expect(page.getByText('Hasil kiriman belum pasti')).toBeVisible()
@@ -241,12 +245,12 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
 
     await page.goto('/inventory/delivery')
     await expect(page.getByText('Hasil kiriman belum pasti')).toBeVisible()
-    await expect(page.getByText(/Shift #42 · ref R03-DEL-X · qty 15 pcs/)).toBeVisible()
-    await expect(page.getByTestId('delivery-ref')).toHaveValue('R03-DEL-X')
+    await expect(page.getByText(new RegExp(`Shift #42 · ref ${refX} · qty 15 pcs`))).toBeVisible()
+    await expect(page.getByTestId('delivery-ref')).toHaveValue(refX)
     await expect(page.getByTestId('delivery-qty')).toBeDisabled()
     await page.getByRole('button', { name: 'Periksa status kiriman asli' }).click()
     await expect(page.getByText(/Kiriman asli tercatat di server/)).toBeVisible()
-    expect(statusBodies).toEqual([{ action: 'status', shift: 42, ref: 'R03-DEL-X', qty: 15 }])
+    expect(statusBodies).toEqual([{ action: 'status', shift: 42, ref: refX, qty: 15 }])
   })
 })
 

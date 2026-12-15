@@ -6,12 +6,15 @@ required for F1 authentication and session management is applied:
 
 * catalog, cashier, session, duty, sale, sale_item, stock_movement,
   delivery, replay, rejected_uuid, correction, qr_reconciliation,
-  central_migration_v4, central_migration_sale
+  central_migration_v4, central_migration_sale,
+  delivery_reference_counter, delivery_reference_allocation,
+  delivery_reference_marker
 * Views: stock, receipt, summary
 * Triggers: one_open, check_stock_non_negative, check_sale_item_active,
   revoke_inactive_cashier, snapshot_sale_item_name
 * Schema version marker: user_version=5 (v4.1 stock_discrepancy + revisi F3/R02
-  duty.cash_diff_reason bertanda duty_f3_r02_marker revision 1)
+  duty.cash_diff_reason bertanda duty_f3_r02_marker revision 1 + revisi
+  F3-ENH01 nomor kiriman otomatis bertanda delivery_reference_marker revision 1)
 
 Migrasi penolakan definitif (v4.2) dicadangkan sebagai versi teknis 6 untuk
 F4 dan TIDAK diterapkan di sini; user_version tetap 5 selama F3.
@@ -36,8 +39,11 @@ ASSETS_DIR = Path(__file__).resolve().parents[1] / "backend" / "schema_assets"
 # Revisi F3 (R02) di dalam user_version 5: kolom alasan selisih kas pada duty.
 # Marker eksplisit membedakan v5 lama (pra-R02, tanpa kolom) dari v5 kini,
 # sehingga migrasi aditif dapat idempoten tanpa menyamarkan perubahan sebagai
-# no-op. Versi teknis 6 tetap dicadangkan untuk rejected_uuid F4 (v4.2).
+# Versi teknis 6 tetap dicadangkan untuk rejected_uuid F4 (v4.2).
 F3_R02_REVISION = 1
+# Revisi F3-ENH01 di dalam user_version 5: alokasi nomor kiriman otomatis.
+# Marker eksplisit membedakan v5 tanpa alokasi dari v5 kini. Versi 6 tetap F4.
+F3_ENH01_REVISION = 1
 _ONE_OPEN_SQL = (
     "CREATE TRIGGER one_open BEFORE INSERT ON duty "
     "WHEN EXISTS(SELECT 1 FROM duty WHERE closed IS NULL) "
@@ -65,6 +71,20 @@ def _f3_r02_marker_revision(d):
     rows = d.execute("select revision from duty_f3_r02_marker").fetchall()
     if len(rows) != 1:
         raise MigrationError("duty_f3_r02_marker revision tidak valid")
+    return rows[0][0]
+
+
+def _delivery_reference_marker_revision(d):
+    """None bila marker ENH01 belum ada; selain itu revision tersimpan."""
+    exists = scalar(
+        d,
+        "select count(*) from sqlite_master where type='table' and name='delivery_reference_marker'",
+    )
+    if not exists:
+        return None
+    rows = d.execute("select revision from delivery_reference_marker").fetchall()
+    if len(rows) != 1:
+        raise MigrationError("delivery_reference_marker revision tidak valid")
     return rows[0][0]
 
 CENTRAL = (
@@ -158,6 +178,12 @@ def upgrade(d, assets):
                 _apply_f3_r02(d)
             elif revision != F3_R02_REVISION:
                 raise MigrationError("Unknown F3 R02 marker revision")
+            enh01_revision = _delivery_reference_marker_revision(d)
+            if enh01_revision is None:
+                # v5 pra-ENH01: terapkan revisi nomor kiriman secara aditif + atomik.
+                _apply_f3_enh01(d)
+            elif enh01_revision != F3_ENH01_REVISION:
+                raise MigrationError("Unknown F3 ENH01 marker revision")
             _validate_v5(d)
             return  # user_version tetap 5; F4 berikutnya memakai versi 6.
         if version not in range(5):
@@ -177,6 +203,7 @@ def upgrade(d, assets):
             # Tidak merusak data historis; hanya menambahkan tabel pencatatan.
             _apply_v41(d)
             _apply_f3_r02(d)
+            _apply_f3_enh01(d)
             _validate_v5(d)
             d.execute("pragma user_version=5")
             return
@@ -219,6 +246,7 @@ def upgrade(d, assets):
         # v4.1 — stok selisih (discrepancy), disiapkan sebelum F3.
         _apply_v41(d)
         _apply_f3_r02(d)
+        _apply_f3_enh01(d)
         _validate_v5(d)
         d.execute("pragma user_version=5")
 
@@ -253,6 +281,43 @@ def _apply_f3_r02(d):
     d.execute("insert or ignore into duty_f3_r02_marker values(1)")
 
 
+def _apply_f3_enh01(d):
+    """Revisi F3-ENH01 (di dalam v5): alokasi nomor kiriman otomatis.
+
+    Aditif dan idempoten: membuat counter dan tabel alokasi nomor kiriman
+    KRM-DDMMYYYY-NN per branch/tanggal bisnis, lalu mencatat marker revision 1.
+    Record kiriman manual historis dan referensi internal @open tidak diubah
+    dan tidak diikutkan dalam penomoran KRM. Transaksional oleh pemanggil
+    (upgrade memakai BEGIN IMMEDIATE). Versi teknis tetap 5; F4 memakai 6.
+    """
+    d.execute(
+        """create table if not exists delivery_reference_counter(
+            branch_id text not null,
+            business_date text not null,
+            next_seq integer not null check(next_seq >= 1),
+            primary key(branch_id, business_date)
+        )"""
+    )
+    d.execute(
+        """create table if not exists delivery_reference_allocation(
+            operation_id text primary key,
+            branch_id text not null,
+            business_date text not null,
+            seq integer not null check(seq >= 1),
+            reference text not null unique,
+            operator text not null references cashier(user),
+            shift_id integer not null references duty(id),
+            created_at text not null default current_timestamp,
+            consumed_at text,
+            unique(branch_id, business_date, seq)
+        )"""
+    )
+    d.execute(
+        "create table if not exists delivery_reference_marker(revision integer primary key check(revision=1))"
+    )
+    d.execute("insert or ignore into delivery_reference_marker values(1)")
+
+
 def _validate_v5(d):
     """Validate required v5 objects and discrepancy invariants (AUD-13).
 
@@ -263,7 +328,8 @@ def _validate_v5(d):
     required_tables = {
         "branch", "catalog", "cashier", "session", "duty", "sale", "sale_item",
         "stock_movement", "delivery", "package_composition", "stock_discrepancy",
-        "central_migration_v4",
+        "central_migration_v4", "delivery_reference_counter",
+        "delivery_reference_allocation", "delivery_reference_marker",
     }
     missing = sorted(required_tables - tables)
     if missing:
@@ -304,6 +370,41 @@ def _validate_v5(d):
         raise MigrationError("duty.cash_diff_reason must not be blank")
     if _f3_r02_marker_revision(d) != F3_R02_REVISION:
         raise MigrationError("duty_f3_r02_marker revision missing or unknown")
+    if _delivery_reference_marker_revision(d) != F3_ENH01_REVISION:
+        raise MigrationError("delivery_reference_marker revision missing or unknown")
+    alloc_cols = {r[1] for r in d.execute("pragma table_info(delivery_reference_allocation)")}
+    required_alloc = {
+        "operation_id", "branch_id", "business_date", "seq", "reference",
+        "operator", "shift_id", "created_at", "consumed_at",
+    }
+    if alloc_cols != required_alloc:
+        raise MigrationError("delivery_reference_allocation columns do not match v5 ENH01 contract")
+    counter_cols = {r[1] for r in d.execute("pragma table_info(delivery_reference_counter)")}
+    if counter_cols != {"branch_id", "business_date", "next_seq"}:
+        raise MigrationError("delivery_reference_counter columns do not match v5 ENH01 contract")
+    if d.execute(
+        "select count(*) from (select reference from delivery_reference_allocation "
+        "group by reference having count(*) > 1)"
+    ).fetchone()[0]:
+        raise MigrationError("duplicate delivery reference allocation")
+    if d.execute(
+        "select count(*) from (select branch_id, business_date, seq from delivery_reference_allocation "
+        "group by branch_id, business_date, seq having count(*) > 1)"
+    ).fetchone()[0]:
+        raise MigrationError("duplicate delivery reference sequence")
+    if d.execute(
+        """select count(*) from delivery_reference_counter c
+           where c.next_seq < coalesce((select max(seq) from delivery_reference_allocation a
+               where a.branch_id = c.branch_id and a.business_date = c.business_date), 0)"""
+    ).fetchone()[0]:
+        raise MigrationError("delivery reference counter behind allocations")
+    if d.execute(
+        """select count(*) from delivery_reference_allocation a
+           where a.consumed_at is not null and not exists(
+               select 1 from delivery dl where dl.duty_id = a.shift_id
+               and dl.receiver = a.operator and dl.ref = a.reference)"""
+    ).fetchone()[0]:
+        raise MigrationError("consumed delivery allocation without delivery record")
     summary_cols = {r[1] for r in d.execute("pragma table_info(summary)")}
     if "cash_diff_reason" not in summary_cols:
         raise MigrationError("summary.cash_diff_reason missing")

@@ -77,7 +77,8 @@ Sumber: central/service.py, fungsi dispatch(d, op, b, token) di baris 144. Total
 | EP-002 | logout | /api/logout | POST | Ya | Semua | Hapus session | Existing | service.py:167-169 |
 | EP-003 | state | /api/state | POST | Ya | Semua | Dashboard, query transaksi by key, pending recovery | Existing | service.py:219-254 |
 | EP-004 | open | /api/open | POST | Ya | Semua | Buka shift (slot, incoming, physical, float_cash) | Existing | service.py:255-263 |
-| EP-005 | delivery | /api/delivery | POST | Ya | Semua | Terima kiriman stok (action=receive/status; shift, qty, ref) | Existing + F3-R2 status read-only | service.py:264-279 |
+| EP-005 | delivery | /api/delivery | POST | Ya | Semua | Terima kiriman stok (action=receive/status; shift, qty, ref hasil alokasi, operation_id wajib untuk receive) | Existing + F3-R2 status read-only + F3-ENH-01 alokasi wajib | service.py:264-279 |
+| EP-005A | delivery-reference | /api/delivery-reference | POST | Ya | Semua (shift aktif milik sendiri) | Alokasikan nomor kiriman otomatis KRM-DDMMYYYY-NN per branch/tanggal bisnis Asia/Jakarta; idempoten per operation_id (F3-ENH-01) | F3-ENH-01 | backend/server.py _handle_delivery_reference |
 | EP-006 | sale | /api/sale | POST | Ya | Semua | Catat penjualan (shift, key, confirmed, method, received, items) | Existing | service.py:282-412 |
 | EP-007 | close | /api/close | POST | Ya | Semua | Tutup shift (shift, physical, expenses, deposit, reason kondisional, preview_expected, preview_stock) | Existing + F3 snapshot wajib | service.py:413-429 |
 | EP-008 | preview-close | /api/preview-close | POST | Ya | Semua | Pratinjau tutup shift tanpa mengubah data (shift, expenses opsional) | Existing + F3 expenses | service.py:430-443 |
@@ -652,12 +653,21 @@ Validasi: Hanya owner. check_status tidak boleh 'approved' atau 'rejected'. Idem
 | /api/open | duty, delivery, stock_movement | Insert |
 | /api/sale | sale, sale_item, stock_movement, replay | Insert |
 | /api/close | duty | Update |
-| /api/delivery | delivery, stock_movement | Insert |
+| /api/delivery | delivery, stock_movement, delivery_reference_allocation (consumed_at) | Insert (+consume alokasi) |
+| /api/delivery-reference | delivery_reference_counter, delivery_reference_allocation | Insert/Update (alokasi saja, tanpa stok) |
 | /api/correction | correction, stock_movement, sale | Insert/Update |
 | /api/catalog | catalog | Insert/Update |
 | /api/photo-upload | sale | Update (qr_photo_ref) |
 
 Semua mutasi dibungkus dalam transaksi SQLite (BEGIN IMMEDIATE).
+
+### EP-005/EP-005A F3-ENH-01 — nomor kiriman otomatis
+
+Perubahan kontrak yang disengaja: jalur referensi manual bebas pada penerimaan kiriman ditutup. `action=receive` wajib membawa `operation_id` stabil dan `ref` hasil `POST /api/delivery-reference`; server menolak referensi yang tidak terdaftar untuk operasi/operator/shift tersebut (409). `action=status` tetap read-only untuk tuple asli (shift, ref, qty) dan dapat memeriksa referensi historis yang memang tercatat.
+
+- `POST /api/delivery-reference` (cookie + CSRF terikat sesi + Origin): body `{operation_id, shift?}`. Mengembalikan `{ok, ref, business_date, seq, operation_id, reused?, refreshed?, consumed?}`. Format `KRM-DDMMYYYY-NN`, tanggal bisnis Asia/Jakarta dari jam server, urutan per branch (PLAJU) per hari, 01 di awal hari, lanjut 100 setelah 99. Operation_id yang sama mengembalikan referensi yang sama; alokasi belum dikonsumsi yang melewati pergantian tanggal diperbarui (`refreshed: true`), alokasi terkonsumsi tidak pernah berubah. Alokasi tidak mengubah stok dan bukan kiriman selesai; gap akibat alokasi ditinggalkan dapat diterima.
+- Referensi historis manual dan referensi internal `@open` pada pembukaan shift tidak diubah dan tidak masuk penomoran KRM.
+- Recovery F3 tetap sessionStorage per tab: tuple pending asli (owner, shift, ref, qty, operation_id) tidak diganti saat tengah malam dan pengiriman ulang eksplisit memakai tuple persis yang sama. Persistensi nomor di server tidak membuat recovery menjadi durable lintas browser.
 
 ================================================================================
 10. EXISTING SOURCE REFERENCE

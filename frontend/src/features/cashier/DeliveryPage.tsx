@@ -1,8 +1,9 @@
 // F3-B: Terima kiriman stok + riwayat mutasi (AUD-07/AUD-09/AUD-10).
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useOutletContext } from 'react-router-dom'
 import {
   receiveDelivery,
+  allocateDeliveryReference,
   listStockMovements,
   getDeliveryStatus,
   type DeliveryRequest,
@@ -25,6 +26,11 @@ import {
   type PendingMutation,
 } from '@/features/f3/pendingMutation'
 import { stockMovementLabel, stockMovementVariant } from '@/features/f3/stockMovement'
+import {
+  clearDeliveryAllocationDraft,
+  ensureDeliveryAllocationDraft,
+  saveDeliveryAllocationRef,
+} from '@/features/f3/deliveryReference'
 
 export function DeliveryPage() {
   const navigate = useNavigate()
@@ -35,6 +41,9 @@ export function DeliveryPage() {
   const [error, setError] = useState<string | null>(null)
   const [qty, setQty] = useState<number | null>(0)
   const [ref, setRef] = useState('')
+  const [operationId, setOperationId] = useState<string | null>(null)
+  const [refLoading, setRefLoading] = useState(false)
+  const [refError, setRefError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [pending, setPending] = useState<PendingMutation<DeliveryRequest> | null>(null)
   const [checkingStatus, setCheckingStatus] = useState(false)
@@ -46,6 +55,53 @@ export function DeliveryPage() {
   const [movements, setMovements] = useState<StockMovementItem[]>([])
   const locked = pending !== null
 
+  const allocationFlight = useRef<{ key: string; promise: Promise<boolean> } | null>(null)
+  const pageStateRef = useRef<{ kind: ShiftStateKind | 'loading'; shiftId: number | null; pending: PendingMutation<DeliveryRequest> | null }>({
+    kind: 'loading', shiftId: null, pending: null,
+  })
+  pageStateRef.current = { kind, shiftId, pending }
+
+  const ensureReference = useCallback(async (owner: string, activeShiftId: number): Promise<boolean> => {
+    const draft = ensureDeliveryAllocationDraft(owner, activeShiftId)
+    if (draft.storageFailed || !draft.operationId) {
+      setOperationId(null)
+      setRef('')
+      setRefError('Penyimpanan identitas kiriman tidak tersedia, jadi nomor kiriman tidak dapat dibuat. Muat ulang tab lalu coba lagi.')
+      return false
+    }
+    setOperationId(draft.operationId)
+    const flightKey = `${owner}:${activeShiftId}:${draft.operationId}`
+    if (allocationFlight.current?.key === flightKey) return allocationFlight.current.promise
+    const promise = (async (): Promise<boolean> => {
+      setRefLoading(true)
+      setRefError(null)
+      try {
+        const res = await allocateDeliveryReference({ operation_id: draft.operationId as string, shift: activeShiftId })
+        if (!res || res.ok !== true || res.operation_id !== draft.operationId
+          || typeof res.ref !== 'string' || !/^KRM-\d{8}-\d{2,}$/.test(res.ref)
+          || typeof res.business_date !== 'string' || !Number.isSafeInteger(res.seq) || res.seq < 1) {
+          throw new Error('Respons nomor kiriman tidak lengkap dari server.')
+        }
+        setRef(res.ref)
+        setOperationId(draft.operationId)
+        saveDeliveryAllocationRef(owner, activeShiftId, draft.operationId, res.ref, res.business_date)
+        if (res.refreshed) {
+          setNotice(`Nomor kiriman diperbarui untuk tanggal bisnis baru: ${res.ref}. Alokasi lama yang belum diserahkan ditinggalkan.`)
+        }
+        return true
+      } catch (e) {
+        setRef('')
+        setRefError(mutationErrorMessage(e, 'Nomor kiriman gagal dibuat. Kiriman diblokir sampai nomor tersedia.'))
+        return false
+      } finally {
+        setRefLoading(false)
+        if (allocationFlight.current?.key === flightKey) allocationFlight.current = null
+      }
+    })()
+    allocationFlight.current = { key: flightKey, promise }
+    return promise
+  }, [])
+
   const load = useCallback(async () => {
     const owner = currentPendingOwner()
     const existing = owner ? readPendingMutation<DeliveryRequest>(owner, 'delivery') : null
@@ -53,11 +109,16 @@ export function DeliveryPage() {
       setPending(existing)
       setQty(existing.payload.qty)
       setRef(existing.payload.ref)
+      setOperationId(existing.payload.operation_id ?? null)
     }
     setKind('loading')
     const state = await fetchShiftState()
     setKind(state.kind)
-    setShiftId(state.kind === 'own' ? state.active?.id ?? null : null)
+    const activeShiftId = state.kind === 'own' ? state.active?.id ?? null : null
+    setShiftId(activeShiftId)
+    if (!existing && state.kind === 'own' && activeShiftId !== null && owner) {
+      await ensureReference(owner, activeShiftId)
+    }
     // Mutasi stok/riwayat terbaca tidak membuka kunci tuple asli yang belum pasti.
     try {
       const res = await listStockMovements(20)
@@ -65,9 +126,22 @@ export function DeliveryPage() {
     } catch {
       setMovements([])
     }
-  }, [])
+  }, [ensureReference])
 
   useEffect(() => { void load() }, [load])
+
+  // Draf yang belum diserahkan mengikuti tanggal bisnis server saat tab kembali
+  // fokus; tuple yang sudah diserahkan (pending) tidak pernah dialokasikan ulang.
+  useEffect(() => {
+    const onFocus = () => {
+      const state = pageStateRef.current
+      if (state.kind !== 'own' || state.shiftId === null || state.pending) return
+      const owner = currentPendingOwner()
+      if (owner) void ensureReference(owner, state.shiftId)
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [ensureReference])
 
   const clearLockedMutation = () => {
     if (pending) clearPendingMutation(pending.owner, 'delivery')
@@ -104,6 +178,9 @@ export function DeliveryPage() {
 
   const completeRecorded = () => {
     if (!pending || checkingStatus || statusFailed || statusState !== 'recorded' || currentPendingOwner() !== pending.owner) return
+    clearDeliveryAllocationDraft(pending.owner, pending.payload.shift)
+    setOperationId(null)
+    setRefError(null)
     clearLockedMutation()
     setQty(0)
     setRef('')
@@ -135,6 +212,9 @@ export function DeliveryPage() {
       if (!isSafeIntegerValue(res.stock) || res.stock < 0 || ('duplicate' in res && res.duplicate !== undefined && typeof res.duplicate !== 'boolean')) {
         throw new Error('Respons server tidak lengkap untuk pengiriman ulang kiriman.')
       }
+      clearDeliveryAllocationDraft(pending.owner, pending.payload.shift)
+      setOperationId(null)
+      setRefError(null)
       clearLockedMutation()
       setQty(0)
       setRef('')
@@ -164,7 +244,11 @@ export function DeliveryPage() {
     }
     const owner = currentPendingOwner()
     if (!owner) { setError('Sesi tidak berlaku. Silakan masuk kembali.'); return }
-    const payload: DeliveryRequest = { shift: shiftId, qty, ref: ref.trim() }
+    if (refLoading || refError || !ref.trim() || !operationId) {
+      setError('Nomor kiriman belum tersedia. Kiriman diblokir sampai nomor otomatis dibuat server.')
+      return
+    }
+    const payload: DeliveryRequest = { shift: shiftId, qty, ref: ref.trim(), operation_id: operationId }
     const record = writePendingMutation(owner, { kind: 'delivery', owner, payload: freezeExactPayload(payload) })
     if (record.storageFailed) { setError('Penyimpanan pengaman hasil tidak tersedia, jadi kiriman tidak dikirim. Muat ulang tab lalu coba lagi.'); return }
     setPending(record)
@@ -182,6 +266,9 @@ export function DeliveryPage() {
         throw new Error('Respons server tidak lengkap untuk penerimaan kiriman.')
       }
       clearPendingMutation(owner, 'delivery'); setPending(null)
+      clearDeliveryAllocationDraft(owner, shiftId)
+      setOperationId(null)
+      setRefError(null)
       setResult(res)
       setQty(0)
       setRef('')
@@ -260,18 +347,20 @@ export function DeliveryPage() {
               />
             )}
             {error && <Alert title="Gagal menerima kiriman" variant="error" message={error} dismissible onDismiss={() => setError(null)} />}
+            {refError && !error && <Alert title="Nomor kiriman gagal dibuat" variant="error" message={refError} />}
             <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-md">
               <fieldset disabled={locked || submitting} className="contents">
-              <FormField label="Nomor kiriman (ref)" required>
+              <FormField label="Nomor kiriman">
                 <TextInput
                   label=""
                   value={ref}
-                  onChange={(e) => setRef(e.target.value)}
-                  placeholder="Contoh: SUPPLIES-1"
-                  required
+                  readOnly
+                  placeholder={refLoading ? 'Memuat nomor kiriman…' : 'Nomor kiriman tidak tersedia'}
                   aria-label="Nomor kiriman"
-                  maxLength={48} data-testid="delivery-ref"
+                  data-testid="delivery-ref"
                 />
+                <p className="font-body text-body-sm text-on-surface-variant">Nomor kiriman dibuat otomatis oleh sistem.</p>
+                {refLoading && <p role="status" className="font-body text-body-sm text-on-surface-variant">Memuat nomor kiriman…</p>}
               </FormField>
               <FormField label="Jumlah diterima (pcs)" required>
                 <IntegerInput
@@ -286,7 +375,7 @@ export function DeliveryPage() {
                 />
               </FormField>
               <div className="flex gap-gutter-sm">
-                <Button type="submit" variant="primary" loading={submitting} disabled={submitting || locked}>Terima Kiriman</Button>
+                <Button type="submit" variant="primary" loading={submitting} disabled={submitting || locked || refLoading || !!refError || !ref || !operationId}>Terima Kiriman</Button>
                 <Button type="button" variant="ghost" onClick={() => navigate('/dashboard')}>Batal</Button>
               </div>
               </fieldset>

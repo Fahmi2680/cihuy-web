@@ -119,6 +119,11 @@ class ShiftCloseTests(unittest.TestCase):
         with closing(connect_validated(self.db)) as d:
             return d.execute("select remaining from stock").fetchone()[0]
 
+    def allocate_ref(self, auth, operation_id):
+        status, body, _ = self.call(auth, "delivery-reference", {"operation_id": operation_id})
+        self.assertEqual(status, 200, body)
+        return body["ref"]
+
     def test_delivery_increments_stock_once_and_idempotent(self):
         with site(self.db) as httpd:
             self._httpd = httpd
@@ -127,16 +132,17 @@ class ShiftCloseTests(unittest.TestCase):
             duty_id = self._last_duty_id()
             before = self.stock()
             # 85 -> +40 = 125 (contract example)
-            status, body, _ = self.call(auth, "delivery", {"shift": duty_id, "qty": 40, "ref": "SUPPLIES-1"})
+            ref = self.allocate_ref(auth, "op-close-basic-001")
+            status, body, _ = self.call(auth, "delivery", {"shift": duty_id, "qty": 40, "ref": ref, "operation_id": "op-close-basic-001"})
             self.assertEqual(status, 200, body)
             self.assertEqual(body["stock"], before + 40)
             # same ref same qty -> idempotent, no second movement
-            status2, body2, _ = self.call(auth, "delivery", {"shift": duty_id, "qty": 40, "ref": "SUPPLIES-1"})
+            status2, body2, _ = self.call(auth, "delivery", {"shift": duty_id, "qty": 40, "ref": ref, "operation_id": "op-close-basic-001"})
             self.assertEqual(status2, 200, body2)
             self.assertTrue(body2.get("duplicate"))
             self.assertEqual(body2["stock"], before + 40, "duplicate must not add stock")
             # same ref different qty -> 409
-            status3, body3, _ = self.call(auth, "delivery", {"shift": duty_id, "qty": 50, "ref": "SUPPLIES-1"})
+            status3, body3, _ = self.call(auth, "delivery", {"shift": duty_id, "qty": 50, "ref": ref, "operation_id": "op-close-basic-001"})
             self.assertEqual(status3, 409, body3)
             self.assertEqual(self.stock(), before + 40, "stock unchanged after 409")
 
@@ -154,9 +160,10 @@ class ShiftCloseTests(unittest.TestCase):
             for bad_ref in ("", " bad", "a" * 49, "has space", "bad!ref"):
                 status, _, _ = self.call(auth, "delivery", {"shift": duty_id, "qty": 1, "ref": bad_ref})
                 self.assertEqual(status, 400, (bad_ref,))
-            # shift not active / not owned: close first then try delivery on it
+            # shift not active / not owned: allocate, close first, then try delivery on it
+            alloc_ref = self.allocate_ref(auth, "op-close-reject-002")
             self.call(auth, "close", {"shift": duty_id, "physical": self.stock(), "expenses": 0, "deposit": 0, "preview_expected": 0, "preview_stock": self.stock()})
-            status, body, _ = self.call(auth, "delivery", {"shift": duty_id, "qty": 1, "ref": "R2"})
+            status, body, _ = self.call(auth, "delivery", {"shift": duty_id, "qty": 1, "ref": alloc_ref, "operation_id": "op-close-reject-002"})
             self.assertEqual(status, 409, body)
 
     def test_preview_close_expected_cash_excludes_qris_and_no_mutation(self):
@@ -374,9 +381,10 @@ class ShiftCloseTests(unittest.TestCase):
             self.open_shift(auth, float_cash=0)
             duty_id = self._last_duty_id()
             before = self.stock()
+            conc_ref = self.allocate_ref(auth, "op-close-conc-003")
             results = []
             def work():
-                results.append(self.call(auth, "delivery", {"shift": duty_id, "qty": 10, "ref": "CONC-1"})[0])
+                results.append(self.call(auth, "delivery", {"shift": duty_id, "qty": 10, "ref": conc_ref, "operation_id": "op-close-conc-003"})[0])
             threads = [threading.Thread(target=work) for _ in range(8)]
             for t in threads: t.start()
             for t in threads: t.join()
@@ -391,6 +399,7 @@ class ShiftCloseTests(unittest.TestCase):
             self.open_shift(auth, float_cash=50000)
             duty_id = self._last_duty_id()
             self.add_sale(duty_id, "kasir", "Tunai", 48000, 0, "RACE-D1")
+            race_ref = self.allocate_ref(auth, "op-close-race-d1")
             before = self.stock()
             holder = connect_validated(self.db)
             holder.execute("BEGIN IMMEDIATE")
@@ -398,7 +407,7 @@ class ShiftCloseTests(unittest.TestCase):
 
             def do_delivery():
                 results["delivery"] = self.call(auth, "delivery", {
-                    "shift": duty_id, "qty": 10, "ref": "RACE-DELIVERY-1",
+                    "shift": duty_id, "qty": 10, "ref": race_ref, "operation_id": "op-close-race-d1",
                 })
 
             def do_close():
@@ -432,7 +441,7 @@ class ShiftCloseTests(unittest.TestCase):
                 self.assertIsNone(d.execute("select closed from duty where id=?", (duty_id,)).fetchone()[0])
                 self.assertIsNone(d.execute("select sys_close from duty where id=?", (duty_id,)).fetchone()[0])
                 self.assertEqual(
-                    d.execute("select qty from delivery where duty_id=? and ref=?", (duty_id, "RACE-DELIVERY-1")).fetchone()[0],
+                    d.execute("select qty from delivery where duty_id=? and ref=?", (duty_id, race_ref)).fetchone()[0],
                     10,
                 )
 
@@ -444,6 +453,7 @@ class ShiftCloseTests(unittest.TestCase):
             self.open_shift(auth, float_cash=50000)
             duty_id = self._last_duty_id()
             self.add_sale(duty_id, "kasir", "Tunai", 48000, 0, "RACE-C1")
+            race_ref2 = self.allocate_ref(auth, "op-close-race-c1")
             before = self.stock()
             holder = connect_validated(self.db)
             holder.execute("BEGIN IMMEDIATE")
@@ -458,7 +468,7 @@ class ShiftCloseTests(unittest.TestCase):
 
             def do_delivery():
                 results["delivery"] = self.call(auth, "delivery", {
-                    "shift": duty_id, "qty": 10, "ref": "RACE-AFTER-CLOSE",
+                    "shift": duty_id, "qty": 10, "ref": race_ref2, "operation_id": "op-close-race-c1",
                 })
 
             close_worker = threading.Thread(target=do_close)
@@ -486,7 +496,7 @@ class ShiftCloseTests(unittest.TestCase):
                 self.assertEqual(duty[1], before)
                 self.assertIsNotNone(duty[2])
                 self.assertIsNone(
-                    d.execute("select duty_id from delivery where duty_id=? and ref=?", (duty_id, "RACE-AFTER-CLOSE")).fetchone()
+                    d.execute("select duty_id from delivery where duty_id=? and ref=?", (duty_id, race_ref2)).fetchone()
                 )
 
     def test_close_requires_confirmed_preview_and_supports_signed_expected(self):
@@ -527,23 +537,24 @@ class ShiftCloseTests(unittest.TestCase):
                     "shift": bad_shift, "qty": 1, "ref": "BADSHIFT",
                 })
                 self.assertEqual(st, 400, (bad_shift, bd))
+            status_ref = self.allocate_ref(auth, "op-close-status-004")
             st, bd, _ = self.call(auth, "delivery", {
-                "action": "status", "shift": duty_id, "qty": 7, "ref": "STATUS-1",
+                "action": "status", "shift": duty_id, "qty": 7, "ref": status_ref,
             })
             self.assertEqual(st, 200, bd)
             self.assertEqual(bd["state"], "not_recorded")
             self.assertEqual(self.stock(), before)
             st, bd, _ = self.call(auth, "delivery", {
-                "shift": duty_id, "qty": 7, "ref": "STATUS-1",
+                "shift": duty_id, "qty": 7, "ref": status_ref, "operation_id": "op-close-status-004",
             })
             self.assertEqual(st, 200, bd)
             st, bd, _ = self.call(auth, "delivery", {
-                "action": "status", "shift": duty_id, "qty": 7, "ref": "STATUS-1",
+                "action": "status", "shift": duty_id, "qty": 7, "ref": status_ref,
             })
             self.assertEqual(st, 200, bd)
             self.assertEqual(bd["state"], "recorded")
             st, bd, _ = self.call(auth, "delivery", {
-                "action": "status", "shift": duty_id, "qty": 8, "ref": "STATUS-1",
+                "action": "status", "shift": duty_id, "qty": 8, "ref": status_ref,
             })
             self.assertEqual(st, 200, bd)
             self.assertEqual(bd["state"], "conflict")

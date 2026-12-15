@@ -1108,13 +1108,73 @@ paths:
                 ref:
                   type: string
                   pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$'
+                  description: "Untuk action=receive wajib nomor KRM hasil /api/delivery-reference; untuk action=status dapat berupa referensi historis tercatat"
+                operation_id:
+                  type: string
+                  pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{7,63}$'
+                  description: "Wajib untuk action=receive (identitas operasi alokasi F3-ENH-01); tidak dipakai untuk action=status"
       responses:
         '200':
           description: "Stok berhasil ditambahkan, duplikat idempoten, atau status tuple dikembalikan untuk action=status"
         '400':
-          description: Validasi gagal, termasuk shift bukan integer aman JavaScript
+          description: Validasi gagal, termasuk shift bukan integer aman JavaScript atau operation_id hilang untuk receive
         '409':
-          description: Nomor kiriman sudah digunakan atau shift tidak aktif
+          description: Nomor kiriman sudah digunakan, tidak terdaftar untuk operasi ini, atau shift tidak aktif
+
+  /api/delivery-reference:
+    post:
+      summary: Alokasikan nomor kiriman otomatis (F3-ENH-01)
+      operationId: deliveryReference
+      tags: [Inventory]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operation_id]
+              properties:
+                operation_id:
+                  type: string
+                  pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{7,63}$'
+                  description: "Identitas operasi stabil; permintaan ulang operation_id yang sama mengembalikan referensi yang sama"
+                shift:
+                  type: integer
+                  description: "Opsional; bila diisi harus sama dengan shift aktif milik operator"
+      responses:
+        '200':
+          description: "Alokasi dibuat atau dikembalikan (reused/refreshed/consumed)"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, ref, business_date, seq, operation_id]
+                properties:
+                  ok:
+                    type: boolean
+                  ref:
+                    type: string
+                    pattern: '^KRM-\\d{8}-\\d{2,}$'
+                  business_date:
+                    type: string
+                    format: date
+                  seq:
+                    type: integer
+                  operation_id:
+                    type: string
+                  reused:
+                    type: boolean
+                  refreshed:
+                    type: boolean
+                  consumed:
+                    type: boolean
+        '400':
+          description: operation_id tidak valid
+        '409':
+          description: Tidak ada shift aktif milik operator, shift tidak cocok, atau alokasi milik operasi/operator/shift lain
 
   /api/sale:
     post:

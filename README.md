@@ -119,11 +119,12 @@ Konfigurasi UAT: backend `CIHUY_BACKEND_PORT=8781`, `CIHUY_DEV_MODE=true`, `CIHU
 Opsi:
 
 - `.\start-uat.ps1 -InitDatabase` — membuat database UAT sintetis baru secara eksplisit.
-- `.\start-uat.ps1 -Database <path>` — memakai database UAT tertentu.
+- `.\start-uat.ps1 -Database <path>` — memakai database UAT tertentu di `.local/uat/*.sqlite`, atau melanjutkan database UAT manual lama secara eksplisit di `.local/test/f3-uat-*.sqlite` (path divalidasi per batas direktori kanonik; database regresi otomatis tidak dipilih).
+- `.\start-uat.ps1 -ImportDatabase <path>` — mengimpor salinan aman (SQLite online backup, sebagai read-only) dari database UAT manual yang disetujui ke file baru di `.local/uat/`; asli tidak diubah/dipindah/direset, dan hasil impor diverifikasi `integrity_check` sebelum dipakai.
 - `.\start-uat.ps1 -CheckMode` — memverifikasi dependensi, port, dan database tanpa membuka server.
-- `.\start-uat.ps1 -Stop` — menghentikan proses UAT yang dilacak skrip ini.
+- `.\start-uat.ps1 -Stop` — menghentikan hanya pohon proses yang dilacak skrip ini (identitas PID + nama proses + waktu mulai harus cocok; PID basi/terpakai ulang dilewati), lalu memverifikasi port backend/frontend sudah bebas.
 
-Skrip memilih database secara eksplisit: memakai database yang disimpan di `.f3-uat.config.json`, atau bila ada lebih dari satu database UAT, meminta nomor pilihan. Skrip tidak memilih yang terbaru otomatis, tidak me-reset/menghapus/menimpa database, dan tidak menginstal dependensi. Database disimpan di bawah `.local/uat/` dan file konfigurasi serta database tersebut diabaikan Git. Jalankan `.\start-uat.ps1` lagi untuk melanjutkan database UAT yang sama; `-Stop` menutup kedua server dengan aman. Skrip tidak mengubah execution policy sistem dan tidak mematikan proses lain. Dokumentasi mode pemakaian dan keterbatasan ada di `docs/F3_MANUAL_UAT_REPORT.md` Bagian 9.
+Skrip memilih database secara eksplisit: memakai database yang disimpan di `.f3-uat.config.json`, atau bila ada lebih dari satu database UAT di `.local/uat`, meminta nomor pilihan. Skrip tidak memilih yang terbaru otomatis, tidak me-reset/menghapus/menimpa database, dan tidak menginstal dependensi. Database disimpan di bawah `.local/uat/` dan file konfigurasi serta database tersebut diabaikan Git. Urutan startup: cek konfigurasi/dependensi/port → backend → verifikasi kesiapan backend → frontend → verifikasi frontend dan proxy API → tampilkan URL aplikasi. Allowed origins dan target proxy diturunkan dari port yang dipilih (termasuk port kustom). Jalankan `.\start-uat.ps1` lagi untuk melanjutkan database UAT yang sama. Ctrl+C pada terminal orkestrator hanya menghentikan pemantauan dan mempertahankan file PID; jalankan `-Stop` (atau tutup kedua terminal) untuk benar-benar mematikan server. Skrip tidak mengubah execution policy sistem dan tidak mematikan proses lain. Dokumentasi mode pemakaian dan keterbatasan ada di `docs/F3_MANUAL_UAT_REPORT.md` Bagian 9 dan `docs/F3_DELIVERY_REFERENCE_REPORT.md`.
 
 ### Manual Browser Testing Checklist
 - [ ] Login page renders at `/login`

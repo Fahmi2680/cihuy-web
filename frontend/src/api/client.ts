@@ -400,8 +400,19 @@ export interface OpenShiftRequest {
 }
 export interface OpenShiftResponse { ok: true; stock: number }
 
-export interface DeliveryRequest { shift: number; qty: number; ref: string }
+export interface DeliveryRequest { shift: number; qty: number; ref: string; operation_id?: string }
 export interface DeliveryResponse { ok: true; stock: number; duplicate?: boolean }
+export interface DeliveryReferenceRequest { operation_id: string; shift?: number }
+export interface DeliveryReferenceResponse {
+  ok: true
+  ref: string
+  business_date: string
+  seq: number
+  operation_id: string
+  reused?: boolean
+  refreshed?: boolean
+  consumed?: boolean
+}
 
 export interface PreviewCloseResponse {
   ok: true
@@ -479,6 +490,10 @@ export function openShift(request: OpenShiftRequest): Promise<OpenShiftResponse 
 
 export function receiveDelivery(request: DeliveryRequest): Promise<DeliveryResponse | null> {
   return apiPost<DeliveryResponse>('/delivery', request)
+}
+
+export function allocateDeliveryReference(request: DeliveryReferenceRequest): Promise<DeliveryReferenceResponse | null> {
+  return apiPost<DeliveryReferenceResponse>('/delivery-reference', request)
 }
 
 export function previewClose(shift: number, expenses?: number): Promise<PreviewCloseResponse | null> {

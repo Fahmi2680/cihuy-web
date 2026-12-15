@@ -73,6 +73,27 @@ APPROVED_BRANCH = "PLAJU"
 SHARED_STOCK_QTY = 8  # approved baseline: 8 shared units per package
 _SHIFT_MUTATION_LOCK = threading.Lock()  # serializes close/delivery across HTTP threads in this process
 
+from datetime import date, datetime, timedelta, timezone
+
+try:
+    from zoneinfo import ZoneInfo
+
+    _JAKARTA_TZ = ZoneInfo("Asia/Jakarta")
+except Exception:  # Windows tanpa tzdata: WIB tetap UTC+7 (tanpa DST)
+    _JAKARTA_TZ = timezone(timedelta(hours=7), "Asia/Jakarta")
+
+
+def _jakarta_today() -> date:
+    """Tanggal bisnis Asia/Jakarta dari jam server (bukan jam browser)."""
+    return datetime.now(_JAKARTA_TZ).date()
+
+
+def _delivery_reference_for(business_date: date, seq: int) -> str:
+    return f"KRM-{business_date:%d%m%Y}-{seq:02d}"
+
+
+_DELIVERY_OPERATION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{7,63}$")
+
 DEV_MODE = os.environ.get("CIHUY_DEV_MODE", "false").lower() == "true"
 BACKEND_PORT = int(os.environ.get("CIHUY_BACKEND_PORT", str(DEFAULT_BACKEND_PORT)))
 
@@ -669,11 +690,132 @@ def _auth_ctx(handler, need_csrf=True):
     return (db_path, ctx), False
 
 
+
+def _allocate_next_delivery_seq(d, business_date: date) -> tuple[int, str]:
+    """Ambil seq berikutnya secara atomik dari counter (pemanggil memegang BEGIN IMMEDIATE)."""
+    today_str = business_date.isoformat()
+    while True:
+        row = d.execute(
+            "INSERT INTO delivery_reference_counter(branch_id, business_date, next_seq) VALUES(?, ?, 1) "
+            "ON CONFLICT(branch_id, business_date) DO UPDATE SET next_seq = next_seq + 1 RETURNING next_seq",
+            (APPROVED_BRANCH, today_str),
+        ).fetchone()
+        seq = int(row[0])
+        reference = _delivery_reference_for(business_date, seq)
+        taken = d.execute(
+            "SELECT "
+            "(SELECT COUNT(*) FROM delivery WHERE ref = ?) + "
+            "(SELECT COUNT(*) FROM delivery_reference_allocation WHERE reference = ?)",
+            (reference, reference),
+        ).fetchone()[0]
+        if not taken:
+            return seq, reference
+
+
+def _handle_delivery_reference(handler: BaseHTTPRequestHandler) -> None:
+    """POST /api/delivery-reference — alokasikan nomor kiriman otomatis (F3-ENH-01).
+
+    Request: { operation_id: string (identitas operasi stabil dari klien), shift?: int }
+    Response: { ok, ref, business_date, seq, operation_id, reused?, refreshed?, consumed? }
+    Alokasi terikat operator + shift aktif asli. Mengulang operation_id yang sama
+    mengembalikan referensi yang sama. Alokasi yang belum dikonsumsi dan melewati
+    pergantian tanggal bisnis diperbarui ke tanggal bisnis baru; alokasi yang sudah
+    dikonsumsi tidak pernah berubah. Alokasi tidak mengubah stok dan bukan kiriman selesai.
+    """
+    parsed, err = _auth_ctx(handler)
+    if err:
+        return
+    db_path, ctx = parsed
+    try:
+        body = _parse_json(handler)
+    except ValueError as exc:
+        _json_response(handler, 400, {"ok": False, "error": str(exc)})
+        return
+    operation_id = body.get("operation_id")
+    if not isinstance(operation_id, str) or not _DELIVERY_OPERATION_ID_RE.fullmatch(operation_id):
+        _json_response(handler, 400, {"ok": False, "error": "operation_id kiriman tidak valid"})
+        return
+    shift_req = body.get("shift")
+    if shift_req is not None and not _is_safe_int(shift_req, 0):
+        _json_response(handler, 400, {"ok": False, "error": "shift harus bilangan bulat"})
+        return
+    today = _jakarta_today()
+    today_str = today.isoformat()
+    try:
+        with _SHIFT_MUTATION_LOCK, closing(connect_validated(db_path)) as d:
+            d.execute("BEGIN IMMEDIATE")
+            active = d.execute(
+                "select id from duty where user=? and closed is null", (ctx["user"],)
+            ).fetchone()
+            if not active:
+                d.rollback()
+                _json_response(handler, 409, {"ok": False, "error": "Tidak ada shift aktif milik Anda"})
+                return
+            shift_id = int(active[0])
+            if shift_req is not None and shift_req != shift_id:
+                d.rollback()
+                _json_response(handler, 409, {"ok": False, "error": "Shift tidak cocok dengan shift aktif Anda"})
+                return
+            existing = d.execute(
+                "select branch_id, business_date, seq, reference, operator, shift_id, consumed_at "
+                "from delivery_reference_allocation where operation_id=?",
+                (operation_id,),
+            ).fetchone()
+            if existing:
+                if existing[4] != ctx["user"] or int(existing[5]) != shift_id:
+                    d.rollback()
+                    _json_response(handler, 409, {"ok": False, "error": "Alokasi kiriman milik operasi lain"})
+                    return
+                if existing[6] is not None:
+                    d.rollback()
+                    _json_response(handler, 200, {
+                        "ok": True, "ref": existing[3], "business_date": existing[1],
+                        "seq": int(existing[2]), "operation_id": operation_id,
+                        "reused": True, "consumed": True,
+                    })
+                    return
+                if existing[1] == today_str:
+                    d.rollback()
+                    _json_response(handler, 200, {
+                        "ok": True, "ref": existing[3], "business_date": existing[1],
+                        "seq": int(existing[2]), "operation_id": operation_id, "reused": True,
+                    })
+                    return
+                # Draf belum diserahkan melewati pergantian tanggal: perbarui alokasi.
+                seq, reference = _allocate_next_delivery_seq(d, today)
+                d.execute(
+                    "update delivery_reference_allocation set business_date=?, seq=?, reference=? where operation_id=?",
+                    (today_str, seq, reference, operation_id),
+                )
+                d.commit()
+                _json_response(handler, 200, {
+                    "ok": True, "ref": reference, "business_date": today_str,
+                    "seq": seq, "operation_id": operation_id, "refreshed": True,
+                })
+                return
+            seq, reference = _allocate_next_delivery_seq(d, today)
+            d.execute(
+                "INSERT INTO delivery_reference_allocation"
+                "(operation_id, branch_id, business_date, seq, reference, operator, shift_id) "
+                "VALUES(?, ?, ?, ?, ?, ?, ?)",
+                (operation_id, APPROVED_BRANCH, today_str, seq, reference, ctx["user"], shift_id),
+            )
+            d.commit()
+    except sqlite3.Error:
+        _json_response(handler, 503, {"ok": False, "error": "Nomor kiriman gagal dibuat"})
+        return
+    _json_response(handler, 200, {
+        "ok": True, "ref": reference, "business_date": today_str,
+        "seq": seq, "operation_id": operation_id,
+    })
+
+
 def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
     """POST /api/delivery — terima kiriman stok (EP-005).
 
     Request: { shift: int (aktif, milik operator), qty: int 1–1000000,
-              ref: string 1–48 [A-Za-z0-9._-] }
+              ref: string (nomor KRM hasil POST /api/delivery-reference),
+              operation_id: string (wajib untuk action receive; identitas operasi alokasi) }
     Response: { ok: true, stock: int, duplicate?: bool }
     Ref unik per (duty_id, ref): ulangan dengan qty sama idempoten (tidak menambah
     stok kedua kali); qty berbeda 409. Stok hanya berubah sekali.
@@ -726,6 +868,10 @@ def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
     if action != "receive":
         _json_response(handler, 400, {"ok": False, "error": "action kiriman tidak dikenal"})
         return
+    operation_id = body.get("operation_id")
+    if not isinstance(operation_id, str) or not _DELIVERY_OPERATION_ID_RE.fullmatch(operation_id):
+        _json_response(handler, 400, {"ok": False, "error": "operation_id kiriman wajib untuk menerima kiriman"})
+        return
 
     try:
         with _SHIFT_MUTATION_LOCK, closing(connect_validated(db_path)) as d:
@@ -754,6 +900,20 @@ def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
                 d.rollback()
                 _json_response(handler, 409, {"ok": False, "error": "Shift kasir tidak aktif"})
                 return
+            alloc = d.execute(
+                "select operation_id, operator, shift_id, consumed_at from delivery_reference_allocation where reference=?",
+                (ref,),
+            ).fetchone()
+            if (
+                alloc is None
+                or alloc[0] != operation_id
+                or alloc[1] != ctx["user"]
+                or int(alloc[2]) != shift
+                or alloc[3] is not None
+            ):
+                d.rollback()
+                _json_response(handler, 409, {"ok": False, "error": "Nomor kiriman tidak terdaftar untuk operasi ini"})
+                return
             d.execute(
                 "INSERT INTO delivery(duty_id,receiver,ref,qty) VALUES(?,?,?,?)",
                 (shift, ctx["user"], ref, qty),
@@ -763,6 +923,15 @@ def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
                 "VALUES('PLAJU',5,'masuk',?,?,?,?)",
                 (qty, ctx["user"], ref, "Stok masuk kiriman"),
             )
+            consumed = d.execute(
+                "UPDATE delivery_reference_allocation SET consumed_at=current_timestamp "
+                "WHERE operation_id=? AND reference=? AND consumed_at IS NULL",
+                (operation_id, ref),
+            )
+            if consumed.rowcount != 1:
+                d.rollback()
+                _json_response(handler, 409, {"ok": False, "error": "Nomor kiriman tidak terdaftar untuk operasi ini"})
+                return
             final_stock = stock(d)
             d.commit()
     except sqlite3.IntegrityError as exc:
@@ -1436,6 +1605,14 @@ class API(BaseHTTPRequestHandler):
                 self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_delivery(self)
+            return
+
+        if op == "delivery-reference":
+            origin = _get_origin(self)
+            if not _validate_origin(origin):
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
+                return
+            _handle_delivery_reference(self)
             return
 
         if op == "preview-close":

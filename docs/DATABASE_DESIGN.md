@@ -307,10 +307,22 @@ Perbedaan dengan ERD existing: penambahan kolom adjustment_reason (stock_movemen
 | Kolom | Tipe | Nullable | Keterangan | Status |
 |-------|------|----------|------------|--------|
 | duty_id | INTEGER | Tidak | FK ke duty (komposit PK) | Existing |
-| ref | TEXT | Tidak | Referensi kiriman (komposit PK) | Existing |
+| ref | TEXT | Tidak | Referensi kiriman (komposit PK); kiriman baru memakai nomor KRM hasil alokasi F3-ENH-01 | Existing + F3-ENH-01 |
 | receiver | TEXT | Tidak | FK ke cashier | Existing |
 | qty | INTEGER | Tidak | Jumlah stok masuk | Existing |
 | source | TEXT | Ya | Sumber kiriman | Existing |
+
+5.9a delivery_reference_counter / delivery_reference_allocation (F3-ENH-01)
+
+| Tabel/Kolom | Tipe | Keterangan |
+|-------|------|------------|
+| delivery_reference_counter (branch_id, business_date, next_seq) | PK komposit | Seq terakhir terbit per branch/tanggal bisnis; dinaikkan atomik via UPSERT di BEGIN IMMEDIATE (bukan SELECT MAX+1 tanpa proteksi) |
+| delivery_reference_allocation.operation_id | TEXT PK | Identitas operasi stabil dari klien; unik global |
+| delivery_reference_allocation.reference | TEXT UNIQUE | Nomor KRM-DDMMYYYY-NN; unik global |
+| delivery_reference_allocation (branch_id, business_date, seq) | UNIQUE | Urutan per branch/hari tidak pernah ganda |
+| delivery_reference_allocation.operator / shift_id | TEXT / INTEGER FK | Terikat operator terautentikasi dan shift aktif asli saat alokasi |
+| delivery_reference_allocation.consumed_at | TEXT nullable | Diisi hanya dalam transaksi yang sama dengan insert delivery+stock_movement |
+| delivery_reference_marker | revision=1 | Marker revisi F3-ENH-01 di dalam user_version=5 |
 
 5.10 correction
 
@@ -597,5 +609,19 @@ Revisi ini adalah aditif dan transaksional (`BEGIN IMMEDIATE`); nilai historis t
 Versi teknis tetap `user_version=5`. `user_version=6` dicadangkan untuk F4 (`rejected_uuid`/v4.2) dan tidak dipakai pada F3-R2.
 
 Startup backend selalu menjalankan upgrade/validasi database yang terpilih sebelum bind. Database v5 lama tanpa marker direvisi secara aditif; database v5 dengan marker tetapi trigger hilang/dummy atau invariant selisih rusak ditolak `MigrationError` (fail-closed). Kegagalan di tengah upgrade rollback utuh. Approval selisih stok dan penyesuaian stok tetap F5; alasan kas-only tidak membuat record `stock_discrepancy`.
+
+================================================================================
+14. REVISI TERIMPLEMENTASI F3-ENH-01 NOMOR KIRIMAN OTOMATIS (DI DALAM user_version=5)
+================================================================================
+
+Revisi aditif dan transaksional (`BEGIN IMMEDIATE`), tanpa reset atau perubahan record historis. `user_version` tetap 5; `user_version=6` tetap dicadangkan untuk F4.
+
+| Objek | Perubahan |
+|---|---|
+| `delivery_reference_counter` | Counter seq per (branch_id, business_date); alokasi menaikkan via UPSERT atomik `RETURNING`, bukan `SELECT MAX(seq)+1` tanpa proteksi |
+| `delivery_reference_allocation` | Satu baris per `operation_id`; `reference` UNIQUE dan `(branch_id,business_date,seq)` UNIQUE; terikat `operator` + `shift_id`; `consumed_at` hanya terisi bersama insert delivery |
+| `delivery_reference_marker` | Tabel marker satu baris `revision=1` untuk revisi F3-ENH-01 di dalam `user_version=5` |
+
+Aturan: tanggal bisnis Asia/Jakarta dari jam server; branch PLAJU; mulai 01 setiap hari bisnis baru; pergantian shift/restart server tidak me-reset urutan; seq > 99 berlanjut 100, 101, ... Referensi manual historis dan `@open` (stok masuk saat buka shift) tidak diubah dan tidak diikutkan penomoran KRM. Alokasi yang belum dikonsumsi boleh diperbarui ke tanggal bisnis baru; alokasi terkonsumsi tidak pernah berubah. Validasi startup v5 kini juga memeriksa marker ENH01, kolom persis kedua tabel baru, tidak ada referensi/seq ganda, counter tidak tertinggal dari alokasi, dan setiap alokasi terkonsumsi memiliki record delivery yang cocok; pelanggaran ditolak fail-closed. Upgrade dari database v5 pra-ENH01, v4 bermarker, dan inisialisasi baru semuanya menerapkan revisi yang sama secara idempoten.
 
 --- Akhir dokumen DATABASE_DESIGN.md versi 1.0 Draft ---

@@ -2,6 +2,7 @@
 import { fetchShiftState } from '@/features/f3/activeShift'
 import {
   receiveDelivery,
+  allocateDeliveryReference,
   listStockMovements,
   listCatalog,
   addCatalog,
@@ -19,6 +20,8 @@ export type {
   OpenShiftResponse,
   DeliveryRequest,
   DeliveryResponse,
+  DeliveryReferenceRequest,
+  DeliveryReferenceResponse,
   PreviewCloseResponse,
   CloseRequest,
   CloseResponse,
@@ -37,6 +40,7 @@ export type {
 
 export {
   receiveDelivery,
+  allocateDeliveryReference,
   listStockMovements,
   listCatalog,
   addCatalog,
