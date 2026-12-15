@@ -152,7 +152,7 @@ export function CloseShiftPage() {
   }
 
   const completeManualReconciliation = () => {
-    if (!pending || manualOutcome === null || !attested) return
+    if (!pending || checkingEvidence || evidenceFailed || !evidenceText || evidenceOutcome === null || manualOutcome === null || manualOutcome !== evidenceOutcome || !attested) return
     clearLockedMutation()
     setPhysical(0); setExpenses(0); setDeposit(0); setReason('')
     setPreview(null); setPreviewStale(true)
@@ -219,6 +219,7 @@ export function CloseShiftPage() {
       preview: freezeExactPayload(preview),
     }
     const record = writePendingMutation(owner, { kind: 'close-shift', owner, payload: freezeExactPayload(payload) })
+    if (record.storageFailed) { setConfirmOpen(false); setError('Penyimpanan pengaman hasil tidak tersedia, jadi penutupan shift tidak dikirim. Muat ulang tab lalu coba lagi.'); return }
     setPending(record)
     setEvidenceText(null); setEvidenceFailed(false); setManualOutcome(null); setEvidenceOutcome(null); setAttested(false)
     setSubmitting(true)

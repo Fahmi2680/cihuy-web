@@ -244,3 +244,9 @@ Regresi akhir F3-R: E2E **81/81**, backend **73/73**, F1 **59/59**, Vitest **70/
 Review independen atas HEAD `a61bde9` menutup 9/13 temuan lama dan menyisakan R01–R06: aktivasi paket tanpa komposisi, alasan selisih kas tidak persisten, kunci hasil belum pasti pada katalog, konsistensi transaksi close/delivery, klasifikasi CSRF generik, serta validasi integer/snapshot/migrasi yang belum lengkap. Seluruhnya dikoreksi tanpa memulai ulang F0–F3 dan tanpa F4. Detail reproduksi RED, akar masalah, perbaikan, nama tes, dan keterbatasan ada di `docs/F3_RESIDUAL_AUDIT_REPORT.md` bagian Koreksi final F3-R2.
 
 Regresi akhir F3-R2: E2E **98/98**, backend **100/100**, F1 **59/59**, Vitest **99/99**, typecheck/lint/build **0**, OpenAPI valid (retries=0, DB sintetis terisolasi). Status tetap **F3 IMPLEMENTATION COMPLETE — PENDING INDEPENDENT RE-REVIEW AND MANUAL UAT**; F3 tidak dinyatakan diterima dan F4 tidak dimulai.
+
+## 15. Manual UAT pengguna dan koreksi F3-UAT-R
+
+UAT manual pengguna atas baseline F3-R2 melaporkan 36 PASS, 0 FAIL, 4 NOT TESTED. Empat temuan UI (input rupiah, marker wajib ganda, layout komposisi katalog) dan residual pemulihan R03 diperbaiki; insiden login 401 pada satu browser yang kemudian berhasil di browser lain dicatat sebagai insiden lingkungan dengan akar penyebab tidak terkonfirmasi, tanpa perubahan logika autentikasi. Detail lengkap, pemetaan UAT-NT-01..04 ke bukti otomatis (status manual tetap NOT TESTED), dan keterbatasan sessionStorage ada di `docs/F3_MANUAL_UAT_REPORT.md`.
+
+Regresi akhir koreksi ini: E2E **106/106**, backend **100/100**, F1 **59/59**, Vitest **105/105**, typecheck/lint/build **0** (retries=0, DB sintetis terisolasi). Status: **F3 MANUAL UAT FUNCTIONAL FLOWS PASSED — TARGETED CORRECTIONS PENDING USER RETEST AND FINAL ACCEPTANCE**. F3 belum dinyatakan diterima dan F4 tidak dimulai.

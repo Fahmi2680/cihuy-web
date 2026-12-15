@@ -41,7 +41,8 @@ export function PendingMutationPanel({
   expectedOutcome = null,
   note,
 }: PendingMutationPanelProps) {
-  const canComplete = outcome !== null && attested && !completeDisabled && (!expectedOutcome || outcome === expectedOutcome)
+  const evidenceReady = Boolean(evidenceText) && !evidenceFailed && expectedOutcome !== null
+  const canComplete = evidenceReady && outcome !== null && attested && !completeDisabled && outcome === expectedOutcome
   return (
     <section aria-label={title} className="flex flex-col gap-gutter-sm rounded border border-error bg-error-container p-gutter-md text-on-error-container">
       <h2 className="font-title text-title-md">{title}</h2>
@@ -53,6 +54,9 @@ export function PendingMutationPanel({
       </div>
       {evidenceText && (
         <p role="status" className={evidenceFailed ? 'font-body text-body-sm font-semibold' : 'font-body text-body-sm'}>{evidenceText}</p>
+      )}
+      {!evidenceReady && (
+        <p className="font-body text-body-sm">Penyelesaian hanya aktif setelah pemeriksaan bukti berhasil dan hasilnya tidak bertentangan.</p>
       )}
       <fieldset className="flex flex-col gap-gutter-xs">
         <legend className="font-label text-label-md">Hasil pemeriksaan bukti</legend>

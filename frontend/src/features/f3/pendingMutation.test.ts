@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { createElement } from 'react'
+import { PendingMutationPanel } from './PendingMutationPanel'
 import {
   classifyMutationOutcome,
   clearPendingMutation,
@@ -63,5 +66,32 @@ describe('penyimpanan mutasi tertunda R03', () => {
     expect(frozen).toEqual({ shift: 42, preview: { expected: 165000, stock: 136 } })
     expect(Object.isFrozen(frozen)).toBe(true)
     expect(Object.isFrozen(frozen.preview)).toBe(true)
+  })
+
+  it('kegagalan sessionStorage ditandai agar halaman tidak mengirim mutasi', () => {
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('penuh') })
+    try {
+      const record = writePendingMutation('kasir.a', { kind: 'delivery', owner: 'kasir.a', payload: { shift: 42, ref: 'X', qty: 1 } })
+      expect(record.storageFailed).toBe(true)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})
+
+describe('gerbang bukti panel rekonsiliasi', () => {
+  const base = {
+    title: 'Hasil belum pasti', summary: 'Ringkasan', checkLabel: 'Periksa bukti', onCheck: vi.fn(),
+    onOutcomeChange: vi.fn(), onAttestedChange: vi.fn(), onComplete: vi.fn(),
+  }
+  it('tanpa bukti atau bukti gagal, atestasi saja tidak mengaktifkan penyelesaian', () => {
+    const { rerender } = render(createElement(PendingMutationPanel, { ...base, evidenceText: null, outcome: 'recorded' as const, attested: true, expectedOutcome: null }))
+    expect(screen.getByRole('button', { name: /Selesai — mulai dari formulir kosong/ })).toBeDisabled()
+    rerender(createElement(PendingMutationPanel, { ...base, evidenceText: 'Bukti gagal', evidenceFailed: true, outcome: 'recorded' as const, attested: true, expectedOutcome: 'recorded' as const }))
+    expect(screen.getByRole('button', { name: /Selesai — mulai dari formulir kosong/ })).toBeDisabled()
+  })
+  it('bukti berhasil yang cocok dengan pilihan mengaktifkan penyelesaian', () => {
+    render(createElement(PendingMutationPanel, { ...base, evidenceText: 'Bukti cocok', outcome: 'recorded' as const, attested: true, expectedOutcome: 'recorded' as const }))
+    expect(screen.getByRole('button', { name: /Selesai — mulai dari formulir kosong/ })).toBeEnabled()
   })
 })

@@ -102,12 +102,56 @@ export function DeliveryPage() {
   }
 
   const completeRecorded = () => {
-    if (!pending || statusState !== 'recorded') return
+    if (!pending || checkingStatus || statusFailed || statusState !== 'recorded' || currentPendingOwner() !== pending.owner) return
     clearLockedMutation()
     setQty(0)
     setRef('')
     setNotice('Kiriman asli terkonfirmasi tercatat. Formulir kosong aktif kembali untuk shift saat ini.')
     void load()
+  }
+
+  const resubmitRecordedTuple = async () => {
+    if (!pending || checkingStatus || statusFailed || statusState !== 'not_recorded') return
+    if (currentPendingOwner() !== pending.owner) {
+      setStatusText('Sesi pemilik operasi asli sudah berubah. Kunci tetap aktif.')
+      return
+    }
+    setCheckingStatus(true)
+    setError(null)
+    try {
+      const state = await fetchShiftState()
+      if (state.kind !== 'own' || !state.active || state.active.id !== pending.payload.shift) {
+        setStatusState(null)
+        setStatusText('Shift asli tidak lagi menjadi shift aktif milik Anda, jadi tuple lama tidak dikirim ulang. Kunci tetap aktif; periksa status lagi.')
+        return
+      }
+      const res = await receiveDelivery(pending.payload)
+      if (!res) {
+        clearLockedMutation()
+        setError('Sesi tidak berlaku. Silakan masuk kembali.')
+        return
+      }
+      if (!isSafeIntegerValue(res.stock) || res.stock < 0 || ('duplicate' in res && res.duplicate !== undefined && typeof res.duplicate !== 'boolean')) {
+        throw new Error('Respons server tidak lengkap untuk pengiriman ulang kiriman.')
+      }
+      clearLockedMutation()
+      setQty(0)
+      setRef('')
+      setNotice('Tuple kiriman asli terkirim ulang tepat satu kali dan tercatat di server. Formulir kosong aktif kembali.')
+      void load()
+    } catch (e) {
+      if (classifyMutationOutcome(e) === 'definitive') {
+        clearLockedMutation()
+        setError(mutationErrorMessage(e, 'Pengiriman ulang kiriman ditolak server.'))
+        void load()
+      } else {
+        setStatusState(null)
+        setStatusFailed(true)
+        setStatusText('Pengiriman ulang kiriman belum memiliki hasil pasti. Kunci tetap aktif; periksa status tuple asli lagi sebelum tindakan lain.')
+      }
+    } finally {
+      setCheckingStatus(false)
+    }
   }
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -121,6 +165,7 @@ export function DeliveryPage() {
     if (!owner) { setError('Sesi tidak berlaku. Silakan masuk kembali.'); return }
     const payload: DeliveryRequest = { shift: shiftId, qty, ref: ref.trim() }
     const record = writePendingMutation(owner, { kind: 'delivery', owner, payload: freezeExactPayload(payload) })
+    if (record.storageFailed) { setError('Penyimpanan pengaman hasil tidak tersedia, jadi kiriman tidak dikirim. Muat ulang tab lalu coba lagi.'); return }
     setPending(record)
     setStatusText(null); setStatusFailed(false); setStatusState(null)
     setSubmitting(true)
@@ -178,6 +223,14 @@ export function DeliveryPage() {
             {statusState === 'recorded' && (
               <div>
                 <Button type="button" variant="secondary" onClick={completeRecorded}>Selesai — kiriman asli tercatat</Button>
+              </div>
+            )}
+            {statusState === 'not_recorded' && (
+              <div className="flex flex-col gap-gutter-xs">
+                <p className="font-body text-body-sm">Status server menyatakan tuple ini belum tercatat. Satu-satunya pengiriman ulang yang diizinkan adalah tuple asli yang sama pada shift asli yang sama.</p>
+                <div>
+                  <Button type="button" variant="secondary" onClick={() => void resubmitRecordedTuple()} loading={checkingStatus} disabled={checkingStatus}>Kirim ulang tuple asli yang sama</Button>
+                </div>
               </div>
             )}
           </section>

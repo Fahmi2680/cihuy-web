@@ -10,6 +10,7 @@ export interface PendingMutation<T = Record<string, unknown>> {
   owner: string
   payload: Readonly<T>
   createdAt: number
+  storageFailed?: boolean
 }
 
 const STORAGE_PREFIX = 'cihuy.f3.pending-mutation.v1'
@@ -81,8 +82,14 @@ export function writePendingMutation<T>(owner: string, mutation: Omit<PendingMut
     createdAt: mutation.createdAt ?? Date.now(),
   }
   const store = storage()
-  if (store) {
-    try { store.setItem(getPendingStorageKey(owner, record.kind), JSON.stringify(record)) } catch { /* kunci tetap hidup di state halaman */ }
+  if (!store) {
+    record.storageFailed = true
+    return record
+  }
+  try {
+    store.setItem(getPendingStorageKey(owner, record.kind), JSON.stringify(record))
+  } catch {
+    record.storageFailed = true
   }
   return record
 }

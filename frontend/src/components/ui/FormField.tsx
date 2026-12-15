@@ -14,13 +14,13 @@ interface FormFieldProps {
 
 export function FormField({ label, error, required = false, children }: FormFieldProps) {
   return (
-    <div className="flex flex-col gap-gutter-xs">
+    <div className="flex min-w-0 flex-col gap-gutter-xs">
       {label && (
         <label className="font-label text-label-md text-on-surface" htmlFor={undefined}>
           {label}{required && <span className="text-error">*</span>}
         </label>
       )}
-      <div className={`relative ${error ? 'border-error' : ''}`}>{children}</div>
+      <div className={`relative min-w-0 ${error ? 'border-error' : ''}`}>{children}</div>
       {error && (
         <p className="font-body text-body-sm text-error">
           <span className="material-symbols-outlined text-[16px] shrink-0 mt-0.5" aria-hidden="true">

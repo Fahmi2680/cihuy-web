@@ -94,7 +94,7 @@ export function OpenShiftPage() {
   }
 
   const completeManualReconciliation = () => {
-    if (!pending || manualOutcome === null || !attested) return
+    if (!pending || checkingEvidence || evidenceFailed || !evidenceText || evidenceOutcome === null || manualOutcome === null || manualOutcome !== evidenceOutcome || !attested) return
     clearLockedMutation()
     setSlot('Pagi'); setIncoming(0); setPhysical(0); setFloatCash(0)
     setNotice('Rekonsiliasi manual selesai. Formulir kosong aktif kembali; tidak ada pengiriman ulang operasi lama.')
@@ -113,6 +113,7 @@ export function OpenShiftPage() {
     if (!owner) { setError('Sesi tidak berlaku. Silakan masuk kembali.'); return }
     const payload: OpenShiftRequest = { slot, incoming, physical, float_cash: floatCash }
     const record = writePendingMutation(owner, { kind: 'open-shift', owner, payload: freezeExactPayload(payload) })
+    if (record.storageFailed) { setError('Penyimpanan pengaman hasil tidak tersedia, jadi pembukaan shift tidak dikirim. Muat ulang tab lalu coba lagi.'); return }
     setPending(record)
     setEvidenceText(null); setEvidenceFailed(false); setManualOutcome(null); setEvidenceOutcome(null); setAttested(false)
     setSubmitting(true)

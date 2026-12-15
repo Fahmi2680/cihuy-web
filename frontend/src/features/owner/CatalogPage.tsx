@@ -111,6 +111,10 @@ export function CatalogPage() {
       return null
     }
     const record = writePendingMutation(owner, { kind: 'catalog', owner, payload: freezeExactPayload(payload) })
+    if (record.storageFailed) {
+      setError('Penyimpanan pengaman hasil tidak tersedia, jadi operasi katalog tidak dikirim. Muat ulang tab lalu coba lagi.')
+      return null
+    }
     setPending(record)
     setEvidenceText(null); setEvidenceFailed(false); setManualOutcome(null); setEvidenceOutcome(null); setAttested(false)
     setError(null); setNotice(null)
@@ -131,11 +135,12 @@ export function CatalogPage() {
 
   const finishDefinitive = (record: PendingMutation<CatalogPendingPayload>) => clearMutationRecord(record)
 
+  const productNameById = new Map(products.map((p) => [p.id, p.name]))
   const pendingSummary = pending ? (() => {
     const p = pending.payload
     if (p.operation === 'add') return `Tambah produk: ${p.name} · ${formatCurrency(p.price)} · ${p.type} · ${p.unit}.`
     if (p.operation === 'update') return `Ubah produk ID #${p.id}: ${p.name} · ${formatCurrency(p.price)} · aktif ${p.is_active ? 'ya' : 'tidak'}.`
-    return `Komposisi paket #${p.package_id} → komponen #${p.component_id} × ${p.quantity} pcs.`
+    return `Komposisi paket ${productNameById.get(p.package_id) ?? `#${p.package_id}`} → komponen ${productNameById.get(p.component_id) ?? `#${p.component_id}`} × ${p.quantity} pcs.`
   })() : ''
 
   const checkEvidence = async () => {
@@ -174,7 +179,7 @@ export function CatalogPage() {
   }
 
   const completeManualReconciliation = () => {
-    if (!pending || manualOutcome === null || !attested) return
+    if (!pending || checkingEvidence || evidenceFailed || !evidenceText || evidenceOutcome === null || manualOutcome === null || manualOutcome !== evidenceOutcome || !attested) return
     clearLockedMutation()
     resetAllForms()
     setNotice('Rekonsiliasi manual selesai. Formulir kosong aktif kembali; tidak ada pengiriman ulang operasi lama.')
@@ -407,17 +412,17 @@ export function CatalogPage() {
 
       <section className="flex flex-col gap-gutter-md rounded border border-border-outline-variant p-gutter-md">
         <h2 className="font-title text-title-lg">Komposisi Paket</h2>
-        <form onSubmit={handleAddComposition} className="grid grid-cols-1 sm:grid-cols-4 gap-gutter-md items-end">
+        <form onSubmit={handleAddComposition} className="grid grid-cols-1 items-end gap-gutter-md sm:grid-cols-2 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1.35fr)_minmax(7rem,0.65fr)_auto]">
           <fieldset disabled={locked || submitting} className="contents">
           <FormField label="Paket" required>
-            <select value={pkgId ?? ''} onChange={(e) => setPkgId(Number(e.target.value))} className="input-field min-h-[44px]" aria-label="Paket" disabled={locked || submitting}>
+            <select value={pkgId ?? ''} onChange={(e) => setPkgId(Number(e.target.value))} className="input-field min-h-[44px] w-full min-w-0" aria-label="Paket" disabled={locked || submitting}>
               <option value="">Pilih paket</option>
               {/* R01: paket draft/nonaktif tetap tampil dan dapat dipilih untuk komposisi 5×8. */}
               {packages.map((p) => <option key={p.id} value={p.id}>{p.name}{p.is_active ? '' : ' (draft)'}</option>)}
             </select>
           </FormField>
           <FormField label="Komponen" required>
-            <select value={compId ?? ''} onChange={(e) => setCompId(Number(e.target.value))} className="input-field min-h-[44px]" aria-label="Komponen" disabled={locked || submitting}>
+            <select value={compId ?? ''} onChange={(e) => setCompId(Number(e.target.value))} className="input-field min-h-[44px] w-full min-w-0" aria-label="Komponen" disabled={locked || submitting}>
               <option value="">Pilih komponen</option>
               {components.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
@@ -425,7 +430,9 @@ export function CatalogPage() {
           <FormField label="Jumlah (pcs)" required>
             <IntegerInput label="" value={compQty} onChange={setCompQty} min={1} required aria-label="Jumlah komponen" />
           </FormField>
-          <Button type="submit" variant="secondary" loading={submitting} disabled={submitting || locked}>Tambah Komposisi</Button>
+          <div className="flex min-w-0">
+            <Button type="submit" variant="secondary" className="w-full whitespace-nowrap xl:w-auto" loading={submitting} disabled={submitting || locked}>Tambah Komposisi</Button>
+          </div>
           </fieldset>
         </form>
         {compositions.length === 0 ? (
@@ -433,8 +440,8 @@ export function CatalogPage() {
         ) : (
           <ul className="flex flex-col gap-gutter-xs">
             {compositions.map((c) => (
-              <li key={`${c.package_id}-${c.component_id}`} className="font-body text-body-sm">
-                Paket #{c.package_id} → {c.component_name} × {c.quantity} pcs
+              <li key={`${c.package_id}-${c.component_id}`} className="min-w-0 font-body text-body-sm break-words">
+                {productNameById.get(c.package_id) ?? `Paket #${c.package_id}`} → {productNameById.get(c.component_id) ?? c.component_name} × {c.quantity} pcs
               </li>
             ))}
           </ul>

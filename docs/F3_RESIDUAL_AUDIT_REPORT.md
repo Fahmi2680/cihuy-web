@@ -185,3 +185,15 @@ Baseline yang direview: `a61bde9b123d7f25fff8fe06a976f3f0e13e154e`. Sembilan dar
 | OpenAPI YAML + validasi semantik | PASS |
 
 Status tetap **F3 IMPLEMENTATION COMPLETE — PENDING INDEPENDENT RE-REVIEW AND MANUAL UAT**. F3 tidak dinyatakan diterima, F4 tidak dimulai, BUG-10 tetap pending mitra, dan hardening produksi SEC-03 tetap F7.
+
+## Addendum F3-UAT-R — manual UAT pengguna (36 PASS, 0 FAIL, 4 NOT TESTED)
+
+Manual UAT pengguna atas baseline F3-R2 tidak menemukan FAIL fungsional. Koreksi lanjutan (detail penuh di `docs/F3_MANUAL_UAT_REPORT.md`):
+
+- F3-UAT-01/03: satu solusi CurrencyInput bersama — prefix Rp visual non-editable di luar nilai, format ribuan langsung saat mengetik dengan caret berbasis digit, paste strict, desimal/unsafe/negatif-terlarang ditolak tanpa konversi diam-diam, kosong dibedakan dari nol.
+- F3-UAT-02: NumericField berlabel kosong tidak lagi me-render label/asterisk yatim; tepat satu marker per label wajib pada semua form F3.
+- F3-UAT-04: grid komposisi paket responsif (1 kolom mobile, 2 kolom tablet, porsi minmax desktop) dengan min-w-0/w-full; daftar komposisi memakai nama produk nyata.
+- Residual R03: penyelesaian manual mensyaratkan bukti berhasil yang konklusif dan cocok (panel dan handler); delivery `not_recorded` memiliki jalur kirim-ulang tuple asli eksplisit dengan verifikasi ulang shift/pemilik dan perlindungan idempotensi server; kegagalan sessionStorage membatalkan pengiriman sebelum mutasi. Keterbatasan lintas-tab sessionStorage tetap dinyatakan terbuka.
+- Insiden login 401 pada satu browser (berhasil di browser lain) dicatat sebagai insiden lingkungan dengan akar penyebab tidak terkonfirmasi; logika autentikasi tidak diubah.
+
+Regresi otomatis koreksi ini: backend **100/100**, F1 **59/59**, Vitest **105/105**, Playwright **106/106**, typecheck/lint/build PASS. Status manual empat skenario NOT TESTED tetap NOT TESTED sampai retest pengguna. Status keseluruhan: **F3 MANUAL UAT FUNCTIONAL FLOWS PASSED — TARGETED CORRECTIONS PENDING USER RETEST AND FINAL ACCEPTANCE**.

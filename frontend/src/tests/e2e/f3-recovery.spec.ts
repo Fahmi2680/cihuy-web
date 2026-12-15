@@ -303,7 +303,7 @@ test.describe('R03 open shift', () => {
     await expect(page.getByRole('combobox', { name: 'Slot shift' })).toHaveValue('Pagi')
     await expect(page.getByTestId('open-incoming')).toHaveValue('0')
     await expect(page.getByTestId('open-physical')).toHaveValue('0')
-    await expect(page.getByTestId('open-float')).toHaveValue('Rp0')
+    await expect(page.getByTestId('open-float')).toHaveValue('0')
     await expect(page.getByRole('button', { name: 'Buka Shift', exact: true })).toBeEnabled()
   })
 
@@ -385,7 +385,7 @@ test.describe('R03 close shift', () => {
     await page.reload()
     await expect(page.getByText('Hasil penutupan shift belum pasti')).toBeVisible()
     await expect(page.getByTestId('close-physical')).toHaveValue('133')
-    await expect(page.getByTestId('close-deposit')).toHaveValue('Rp165.000')
+    await expect(page.getByTestId('close-deposit')).toHaveValue('165.000')
     await expect(page.getByTestId('close-reason')).toHaveValue('Selisih stok uji R03')
     await expect(page.getByText('Rp165.000').first()).toBeVisible()
     await dispatchFirstSubmit(page)
@@ -407,8 +407,8 @@ test.describe('R03 close shift', () => {
 
     await completeManual(page, /Periksa bukti penutupan/, 'not_recorded', /Shift #42 masih aktif/)
     await expect(page.getByTestId('close-physical')).toHaveValue('0')
-    await expect(page.getByTestId('close-expenses')).toHaveValue('Rp0')
-    await expect(page.getByTestId('close-deposit')).toHaveValue('Rp0')
+    await expect(page.getByTestId('close-expenses')).toHaveValue('0')
+    await expect(page.getByTestId('close-deposit')).toHaveValue('0')
     await expect(page.getByRole('button', { name: 'Tutup Shift', exact: true })).toBeEnabled()
   })
 
@@ -581,7 +581,7 @@ test.describe('R03 catalog', () => {
     await page.reload()
     await expect(page.getByText('Hasil katalog belum pasti')).toBeVisible()
     await completeManual(page, /Periksa bukti katalog/, 'recorded', /Komposisi dengan ID persis ditemukan/)
-    await expect(page.getByText(new RegExp(`Paket #${pkgId} → Stok Gabungan Dimsum × 8 pcs`))).toHaveCount(1)
+    await expect(page.getByText(/Paket R03 Komposisi → Stok Gabungan Dimsum × 8 pcs/)).toHaveCount(1)
     expect(mutations).toBe(1)
   })
 
