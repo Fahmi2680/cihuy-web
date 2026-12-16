@@ -44,6 +44,10 @@ F3_R02_REVISION = 1
 # Revisi F3-ENH01 di dalam user_version 5: alokasi nomor kiriman otomatis.
 # Marker eksplisit membedakan v5 tanpa alokasi dari v5 kini. Versi 6 tetap F4.
 F3_ENH01_REVISION = 1
+# Revisi F3-EXT di dalam user_version 5: fondasi migrasi EXT (infrastructure
+# saja pada tahap ini; belum ada migrasi yang diaktifkan). Marker eksplisit
+# membedakan database yang sudah bermigrasi EXT dari yang belum. Versi 6 F4.
+F3_EXT_REVISION = 1
 _ONE_OPEN_SQL = (
     "CREATE TRIGGER one_open BEFORE INSERT ON duty "
     "WHEN EXISTS(SELECT 1 FROM duty WHERE closed IS NULL) "
@@ -86,6 +90,63 @@ def _delivery_reference_marker_revision(d):
     if len(rows) != 1:
         raise MigrationError("delivery_reference_marker revision tidak valid")
     return rows[0][0]
+
+
+def _f3_ext_marker_revision(d):
+    """Revision f3_ext_marker, atau None bila EXT belum diterapkan.
+
+    Lifecycle empat kondisi (implementation plan §3/§3.2): tabel absen ATAU
+    tabel ada-tapi-kosong berarti EXT belum diterapkan (None); tepat satu
+    baris revision=1 berarti EXT telah diterapkan (1); revision tak dikenal
+    atau jumlah baris bukan 0/1 -> MigrationError (fail closed). Berbeda dari
+    pembaca marker R02/ENH01 di atas, tabel kosong di sini diterjemahkan
+    sebagai None (belum diterapkan), bukan error. Read-only: tidak membuat tabel,
+    tidak memperbaiki marker, tidak menulis apa pun.
+    """
+    exists = scalar(
+        d,
+        "select count(*) from sqlite_master where type='table' and name='f3_ext_marker'",
+    )
+    if not exists:
+        return None
+    rows = d.execute("select revision from f3_ext_marker").fetchall()
+    if len(rows) == 0:
+        return None
+    if len(rows) != 1:
+        raise MigrationError("f3_ext_marker revision tidak valid")
+    if rows[0][0] != F3_EXT_REVISION:
+        raise MigrationError("Unknown F3 EXT marker revision")
+    return rows[0][0]
+
+
+def _preflight_f3_ext(d):
+    """Pre-migration validation F3-EXT (implementation plan §5 langkah 0).
+
+    Read-only. Bila marker EXT revision 1 sudah ada, pemeriksaan legacy
+    dilewati (validator EXT menangani). Bila tabel stock_discrepancy belum
+    ada, lulus vakum. Bila tabel ada, setiap check_status harus legacy
+    (pending/approved/rejected); status EXT atau ilegal lain tanpa marker
+    revision 1 -> MigrationError sebelum perubahan schema/data apa pun.
+    """
+    if _f3_ext_marker_revision(d) is not None:
+        return
+    exists = scalar(
+        d,
+        "select count(*) from sqlite_master where type='table' and name='stock_discrepancy'",
+    )
+    if not exists:
+        return
+    cols = {r[1] for r in d.execute("pragma table_info(stock_discrepancy)")}
+    if "check_status" not in cols:
+        raise MigrationError("stock_discrepancy check_status missing (preflight F3-EXT)")
+    bad = d.execute(
+        "select count(*) from stock_discrepancy "
+        "where check_status not in ('pending','approved','rejected')"
+    ).fetchone()[0]
+    if bad:
+        raise MigrationError(
+            "F3-EXT preflight: status discrepancy non-legacy tanpa f3_ext_marker revision 1"
+        )
 
 CENTRAL = (
     "CREATE TABLE session(digest TEXT PRIMARY KEY,user TEXT NOT NULL REFERENCES cashier(user),expires INTEGER NOT NULL)",
@@ -171,6 +232,9 @@ def upgrade(d, assets):
     with d:
         d.execute("BEGIN IMMEDIATE")
         version = scalar(d, "pragma user_version")
+        # Preflight F3-EXT: satu titik bersama ketiga jalur, sebelum dispatch
+        # dan sebelum _apply_* mana pun mengubah schema/data (plan §5 langkah 0).
+        _preflight_f3_ext(d)
         if version == 5:
             revision = _f3_r02_marker_revision(d)
             if revision is None:
@@ -324,6 +388,16 @@ def _validate_v5(d):
     Runs even when user_version is already 5 so a malformed/incomplete
     schema is detected instead of silently accepted. Read-only; preserves data.
     """
+    # Routing F3-EXT (migration infrastructure): tanpa marker revision 1
+    # (tabel absen/kosong) validasi legacy di bawah berjalan persis seperti
+    # sebelumnya. Marker revision 1 tidak pernah dianggap valid pada tahap
+    # ini: validator EXT penuh belum tersedia -> fail closed, tanpa fallback
+    # diam-diam ke validasi legacy. Marker invalid melempar error di reader.
+    if _f3_ext_marker_revision(d) is not None:
+        raise MigrationError(
+            "F3-EXT marker revision 1 terdeteksi tetapi validator EXT belum "
+            "tersedia; aktivasi migrasi F3-EXT belum diizinkan pada tahap ini"
+        )
     tables = {r[0] for r in d.execute("select name from sqlite_master where type='table'")}
     required_tables = {
         "branch", "catalog", "cashier", "session", "duty", "sale", "sale_item",
