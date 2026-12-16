@@ -1,4 +1,4 @@
-# PRD.md — Versi 1.3 Draft
+# PRD.md — Versi 1.4 Draft
 
 # STAGE 3.1 — PRODUCT REQUIREMENTS DOCUMENT (PRD)
 Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
@@ -10,7 +10,7 @@ Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
 | Atribut | Nilai |
 |---------|-------|
 | Nama dokumen | PRD — Dimsum Mentai Cihuy Responsive Web POS & Inventory |
-| Versi | 1.3 Draft |
+| Versi | 1.4 Draft |
 | Status | TECHNICAL BASELINE UPDATED (F3-EXT DESIGN) — PENDING BUSINESS AND ACADEMIC APPROVAL |
 | Tanggal | 11 Des 2026 |
 | Repository sumber | C:\capstone\cihuy-android |
@@ -27,6 +27,7 @@ Histori revisi:
 | 1.1 Draft | 11 Des 2026 | Revisi STAGE 3.1: koreksi jumlah requirement (FR 27, NFR 18, BR 18, SEC 10), klarifikasi shift (satu aktif per cabang), payment rules (QRIS konfirmasi merchant, bukti terkait sale_id), pending transaction idempotency (6 kondisi), global rupiah standard (Rp0, Rp1.000, -Rp85.000), scope alignment (laporan P0, PDF P1, foto P1), BUG-10 proposed business rule, regression prevention matrix, visual acceptance, non-functional acceptance, status labels terpisah | Hermes Agent | Awaiting Final Review and Approval |
 | 1.2 | 11 Des 2026 | Finalisasi STAGE 3.2: baseline teknis disetujui oleh pengembang proyek (APPROVED BY PROJECT DEVELOPER): role Owner+Kasir, tidak ada Admin, HttpOnly Cookie, Same-origin + Reverse Proxy, SQLite, file system server, BUG-10 handling; status TECHNICAL BASELINE APPROVED, bisnis dan akademik tetap PENDING | Hermes Agent | TECHNICAL BASELINE APPROVED — PENDING BUSINESS AND ACADEMIC APPROVAL |
 | 1.3 Draft | 15 Des 2026 | Addendum F3-EXT: metode stok independent/shared_pool/untracked, penerimaan KRM multi-item, audit stok per item, aturan POS, acceptance criteria, dan ketentuan migrasi | Tim pengembang proyek | Draft teknis; persetujuan mitra dan akademik tetap PENDING |
+| 1.4 Draft | 16 Des 2026 | Rekonsiliasi R1 F3-EXT: stock_mode nullable fisik permanen + validasi startup produk aktif, is_internal NOT NULL DEFAULT 0, tanpa rebuild catalog, guard aktivasi katalog + pilihan stock_mode form Owner (create aktif tanpa mode valid ditolak HTTP 400), produk draft/nonaktif boleh NULL | Tim pengembang proyek | Draft teknis; persetujuan mitra dan akademik tetap PENDING |
 
 Keputusan teknis yang disetujui eksplisit oleh pengembang proyek (APPROVED BY PROJECT DEVELOPER):
 | # | Keputusan | Nilai disetujui | Sumber |
@@ -1202,7 +1203,8 @@ Aturan penting:
 - Item internal tidak ditampilkan sebagai produk yang dapat dibeli pelanggan.
 - Produk shared_pool wajib memiliki komposisi yang valid dan mengarah ke item stock holder.
 - Produk untracked tidak boleh memiliki saldo inventori yang ditampilkan seolah-olah 0; saldo/available quantity untuk mode ini bernilai null atau tidak ditampilkan.
-- Untuk produk baru, owner wajib menentukan kategori dan stock_mode. Perubahan stock_mode setelah terdapat histori penjualan atau mutasi tidak diperbolehkan melalui edit katalog biasa; diperlukan prosedur migrasi/koreksi terkontrol.
+- Untuk produk baru, Owner wajib menentukan kategori aktif. Penentuan stock_mode diwajibkan sebelum produk diaktifkan. Produk draft/nonaktif boleh disimpan dengan stock_mode NULL atau dengan salah satu nilai enum yang valid (independent, shared_pool, untracked). Perubahan stock_mode setelah terdapat histori penjualan atau mutasi tidak diperbolehkan melalui edit katalog biasa; diperlukan prosedur migrasi/koreksi terkontrol.
+- Aktivasi produk wajib memeriksa stock_mode: create produk yang diminta aktif tanpa stock_mode valid (NULL atau di luar enum independent/shared_pool/untracked) wajib ditolak HTTP 400; mengubah produk nonaktif menjadi aktif dengan stock_mode NULL/ilegal juga ditolak HTTP 400. Produk draft/nonaktif boleh disimpan tanpa stock_mode (NULL) atau dengan mode valid. Form katalog Owner menyediakan pemilihan stock_mode (label: Independent — saldo stok sendiri; Shared Pool — stok komponen bersama; Untracked — tidak menghasilkan stock_movement) tanpa mengasumsikan default, dan backend adalah otoritas validasi independen.
 
 26.3 Functional requirements F3-EXT
 
@@ -1351,7 +1353,7 @@ Bila tidak ada kasus aktif: `projected_physical = book_stock`, `pending_delta = 
 - Migrasi tidak membuat stock_movement baru untuk histori yang sudah memiliki mutasi; hal itu akan menggandakan stok.
 - Jika relasi detail historis ke stock_movement tidak dapat dipastikan secara unik, stock_movement_id historis boleh null dan sumber audit tetap delivery_legacy + stock_movement asli.
 - Semua produk existing harus diklasifikasikan secara eksplisit. Migrasi diblokir jika ada produk aktif yang belum memiliki stock_mode yang dapat diverifikasi. Aturan klasifikasi default keputusan final: paket dimsum canonical -> `shared_pool`, ID 5 -> internal `independent`, produk jual non-dimsum lain -> `untracked`; `independent` untuk produk jual hanya bila Owner menetapkannya secara eksplisit.
-- Kolom `stock_mode` ditambahkan sebagai nullable, diisi oleh klasifikasi eksplisit di atas, lalu divalidasi startup (menolak null/di luar enum untuk produk aktif); NOT NULL+CHECK pada target hanya melalui strategi rebuild yang dinyatakan eksplisit dalam DATABASE_DESIGN §15.6 — bukan ADD COLUMN NOT NULL tanpa default.
+- Kolom `stock_mode` ditambahkan sebagai nullable secara fisik (kontrak R1, disetujui 16 Des 2026: tanpa rebuild tabel catalog), diisi oleh klasifikasi eksplisit di atas, lalu divalidasi startup EXT fail-closed (menolak null/di luar enum untuk produk aktif; produk nonaktif boleh NULL). Aktivasi produk wajib memeriksa stock_mode valid (create aktif tanpa mode valid ditolak HTTP 400; draft/nonaktif boleh NULL) dan backend adalah otoritas validasi; perubahan stock_mode setelah produk memiliki histori mengikuti aturan di atas. ADD COLUMN NOT NULL tanpa default dilarang.
 - Urutan trigger migrasi wajib: rename `delivery` -> `delivery_legacy` (trigger `delivery_guard` ikut pindah ke tabel arsip), buat tabel delivery/delivery_item baru TANPA guard, backfill header+detail, baru pasang `delivery_guard` baru — memasang guard sebelum backfill terbukti menolak histori duty tertutup.
 - Jalankan foreign_key_check, integrity_check, verifikasi saldo per catalog_id, verifikasi jumlah header/detail, serta regression seluruh fitur F3 sebelum acceptance.
 

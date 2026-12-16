@@ -62,6 +62,13 @@ Revisi plan 15 Des 2026 (EXT-01 review) — temuan yang diselesaikan di dokumen 
     penuh termasuk marker (langkah 10), semua dalam satu BEGIN IMMEDIATE;
     test #54/#59 ditegaskan memakai identifikasi era baru operation_id DAN
     payload_fingerprint non-NULL dengan kontrol legacy ber-fingerprint NULL.
+18. Rekonsiliasi R1 (16 Des 2026, keputusan final pengguna): stock_mode
+    nullable fisik permanen untuk F3-EXT + validasi startup produk aktif,
+    is_internal INTEGER NOT NULL DEFAULT 0, tanpa rebuild catalog,
+    invariant aktivasi katalog — create/aktivasi aktif tanpa stock_mode
+    valid ditolak HTTP 400, draft/nonaktif boleh NULL — pilihan
+    stock_mode pada form katalog Owner sebagai requirement activation
+    slice (§5A; §2, §3, §5, §6); test #85-#92 (§8).
 
 Verifikasi Git awal audit: HEAD = origin/feature/f3 =
 0ceb43f0aed821ab2fa22b077efc8bd4c09dae8f ("docs: finalize F3-EXT POS and
@@ -124,7 +131,7 @@ _UNAUTHORIZED_OPERATIONS -> 501 (server.py:1453-1478).
 
 | Kebutuhan EXT | Kondisi existing | Gap |
 |---|---|---|
-| stock_mode per katalog | Tidak ada kolom stock_mode/category/is_internal di catalog | Tambah kolom nullable lalu klasifikasi eksplisit (§6); validasi startup menolak null pada produk aktif |
+| stock_mode per katalog | Tidak ada kolom stock_mode/category/is_internal di catalog | Tambah stock_mode nullable fisik (R1 — tanpa rebuild catalog) lalu klasifikasi eksplisit (§6); is_internal INTEGER NOT NULL DEFAULT 0; validator startup EXT menolak produk aktif ber-stock_mode NULL/ilegal (nonaktif boleh NULL); guard handler katalog menolak create/aktivasi aktif tanpa mode valid (HTTP 400; test #89/#90) |
 | Kategori terkelola Owner | Tidak ada tabel product_category | Tabel baru + endpoint EP-NEW-008 (§13.6) |
 | Duty_inventory_count per item | Audit hanya snapshot agregat di duty (sys_open/phys_open/sys_close/phys_close) | Tabel baru; backfill dari snapshot duty existing |
 | Discrepancy multi-item model A | stock_discrepancy v4.1 tidak punya catalog_id, anchor_*, case_version, resolved_*; status hanya pending/approved/rejected; satu kasus implisit untuk id 5 | Perluas kolom (§3), unique partial index satu kasus aktif per catalog_id, status recount_required/reconciled_without_adjustment untuk kasus EXT |
@@ -161,8 +168,7 @@ kasus yang tidak diketahui trigger.
 ## 3. Target schema
 
 Persis DATABASE_DESIGN §15.2.1-15.2.8 (final D1-D3):
-- catalog: + stock_mode (nullable selama migrasi), + kolom kategori/internal
-  sesuai §15.2.1. Nilai stock_mode: shared_pool | independent | untracked.
+- catalog: + stock_mode (nullable fisik — kontrak R1; produk aktif wajib valid ditegakkan validator startup EXT, produk nonaktif boleh NULL), + is_internal INTEGER NOT NULL DEFAULT 0, + kolom kategori sesuai §15.2.1. Tidak ada rebuild tabel catalog dalam activation slice. Nilai stock_mode: shared_pool | independent | untracked.
   Semantik final (ditegaskan pada revisi ini): shared_pool adalah produk jual
   yang tidak memiliki saldo sendiri — penjualannya mengonsumsi komponen
   bersama melalui package_composition; independent adalah produk/holder
@@ -695,11 +701,13 @@ Semua langkah di dalam satu transaksi BEGIN IMMEDIATE pada upgrade()
    satu baris revision=1 = sudah diterapkan, lewati langsung ke validator
    EXT (idempoten); revision tak dikenal atau jumlah baris bukan 0/1 ->
    MigrationError (fail closed).
-2. Tambah kolom nullable baru pada catalog dan stock_discrepancy
-   (stock_mode, category_id/internal bila ada; catalog_id,
+2. Tambah kolom baru pada catalog dan stock_discrepancy
+   (stock_mode nullable fisik (R1), category_id nullable legacy,
+   is_internal INTEGER NOT NULL DEFAULT 0; catalog_id,
    inventory_count_id, anchor_physical, anchor_book_stock, case_version,
    resolved_*, superseded_by_id INTEGER REFERENCES stock_discrepancy(id)).
-   Tidak ada ADD COLUMN NOT NULL tanpa default pada tabel berisi.
+   Tidak ada ADD COLUMN NOT NULL tanpa default pada tabel berisi, dan
+   tidak ada rebuild tabel catalog dalam activation slice (R1).
 3. Buat tabel baru tanpa trigger penjaga yang membaca data lama:
    product_category, duty_inventory_count, dan struktur delivery baru
    dengan nama sementara: delivery_new (header) dan delivery_item dengan
@@ -748,8 +756,11 @@ Semua langkah di dalam satu transaksi BEGIN IMMEDIATE pada upgrade()
    partial index satu kasus aktif HANYA setelah deduplikasi berhasil
    untuk semua katalog (data ambigu -> MigrationError, gagal utuh dalam
    transaksi yang sama).
-7. Klasifikasi stock_mode eksplisit (§6) lalu validasi startup: produk
-   aktif tanpa stock_mode valid -> MigrationError.
+7. Klasifikasi stock_mode eksplisit (§6) dan is_internal (ID 5 = 1,
+   lainnya 0) lalu validasi startup: produk aktif tanpa stock_mode
+   valid (NULL/ilegal) -> MigrationError; produk nonaktif boleh
+   stock_mode NULL. Kolom stock_mode tetap nullable fisik (R1) — tidak
+   ada rebuild catalog.
 8. Validasi hasil migrasi di dalam transaksi yang sama, TANPA
    mensyaratkan marker revision 1: foreign_key_check + integrity_check
    bersih (pola schema.py:236-239) dan seluruh invariant hasil migrasi
@@ -772,6 +783,38 @@ di samping _apply_f3_r02/_apply_f3_enh01 (schema.py:178-186,205-206,248-249),
 agar basis data fresh (v0-3), v4, dan v5 lama semuanya berakhir pada skema
 EXT yang sama.
 
+### 5A. Activation slice — requirement satu kesatuan (R1)
+
+Aktivasi EXT adalah SATU irisan yang wajib kompatibel utuh; tidak ada
+bagian yang boleh diaktifkan sebagian secara persisten.
+
+A. Database migration (langkah 0-10 di atas): DDL, delivery swap,
+   historical backfill, discrepancy backfill, deduplikasi, klasifikasi
+   stock_mode (nullable fisik, R1) dan is_internal (NOT NULL DEFAULT 0;
+   ID 5 = 1), validator EXT penuh, stempel marker. Tidak ada rebuild
+   tabel catalog.
+B. Backend compatibility (dalam slice yang sama): consumer delivery lama
+   via agregat detail (§3.4); _handle_open dan _handle_delivery menulis
+   header+detail+movement tertaut; _handle_catalog action=add/update
+   menegakkan invariant aktivasi — create aktif tanpa stock_mode
+   valid (NULL/ilegal) ditolak HTTP 400, aktivasi produk NULL-mode
+   ditolak HTTP 400, produk aktif tidak boleh tersimpan dengan
+   stock_mode NULL/ilegal (test #89/#90/#92); perubahan stock_mode
+   setelah produk memiliki histori mengikuti PRD §26. Backend adalah
+   otoritas validasi; tidak ada default stock_mode yang diasumsikan.
+C. Frontend compatibility (dalam slice yang sama): CatalogPage —
+   form create dan edit produk menyediakan pemilihan stock_mode
+   dengan ketiga enum kanonis berlabel jelas — Independent (saldo
+   stok sendiri), Shared Pool (stok komponen bersama), Untracked
+   (tidak menghasilkan stock_movement) — tanpa default yang
+   diasumsikan; UI tidak mengirim aktivasi yang tidak valid dan
+   backend memvalidasi independen (test #91); produk nonaktif
+   ber-stock_mode NULL tetap dapat dikelola; sebelum aktivasi Owner
+   wajib memilih stock_mode valid.
+D. Testing: migration+rollback, historical backfill, backend catalog
+   guard, frontend form, API compatibility, regression baseline,
+   Playwright E2E (matriks §8).
+
 ## 6. Backfill strategy
 
 - stock_mode: id 0-4 (dimsum paket kanonis) -> shared_pool; id 5 ->
@@ -780,6 +823,8 @@ EXT yang sama.
   bila Owner menetapkan eksplisit (keputusan OD-EXT-2 masih terbuka; daftar
   produk kemasan tracked tambahan belum ada — sampai diputuskan, default
   untracked berlaku dan tidak boleh ditebak oleh migrasi).
+- is_internal: ID 5 = 1; seluruh katalog lain = 0 (default NOT NULL 0
+  dari langkah §5.2; penetapan 1 hanya oleh klasifikasi migrasi ini).
 - delivery: header dari setiap baris delivery existing; satu baris
   delivery_item per baris lama dengan catalog_id=5 dan quantity=qty lama;
   reference_id movement historis tetap menunjuk nomor KRM yang sama.
@@ -998,6 +1043,14 @@ EXT yang sama.
 | 82 | Shift aktif tanpa data penutupan | Duty yang masih terbuka (sys_close/phys_close NULL) pada basis migrasi | Baris open id 5 dibuat; TIDAK ada baris close buatan untuk duty tersebut |
 | 83 | FINDING 03/05: @open historis header/detail | Backfill memuat baris @open dari beberapa duty | Header @open ber-operation_id & payload_fingerprint NULL (selalu, semua era §3.4); detail @open tertaut movement hanya bila mutual-unique, selain itu NULL; tidak ada allocation yang terkonsumsi karenanya |
 | 84 | Audit buka/tutup multi-holder (acceptance EXT) | Shift baru dibuka dan ditutup dengan dua holder independent terdaftar | duty_inventory_count open+close per holder, system_quantity = projected holder saat audit, difference konsisten; tidak ada baris shared_pool/untracked; kasus discrepancy mengikuti §3.2 |
+| 85 | Stock_mode ilegal pada produk aktif ditolak startup | Produk aktif dengan stock_mode di luar enum kanonis (R1) | Startup validator EXT MigrationError (fail-closed); tidak ada fallback validator legacy saat marker revision 1 ada |
+| 86 | Produk aktif dengan setiap enum valid diterima | Tiga produk aktif masing-masing independent/shared_pool/untracked | Startup diterima; tidak ada penolakan validator |
+| 87 | Produk nonaktif dengan stock_mode NULL diterima | Produk is_active=0 ber-stock_mode NULL | Startup diterima (scope validator hanya produk aktif, R1); produk tetap tidak tampil sebagai aktif |
+| 88 | Klasifikasi stock_mode dan is_internal sesuai mapping | Basis terpopulasi dengan katalog seed 0–5 dan produk lain | Hasil migrasi: 0-4 shared_pool, 5 independent, lain untracked; is_internal ID 5 = 1 dan lainnya = 0; insert tanpa is_internal menghasilkan 0 (NOT NULL DEFAULT 0) |
+| 89 | Create produk menegakkan stock_mode (HTTP 400 untuk aktif tanpa mode valid) | action=add: (a) aktif tanpa stock_mode; (b) aktif dengan enum ilegal; (c) draft/nonaktif tanpa stock_mode; (d) draft/nonaktif dengan enum valid; (e) aktif dengan enum valid | (a)(b) HTTP 400 dan tidak ada baris tercipta; (c) berhasil is_active=0 stock_mode NULL; (d) berhasil; (e) berhasil aktif. Backend otoritas validasi; alur existing create paket sebagai draft tidak berubah |
+| 90 | Aktivasi produk NULL-mode ditolak backend | Owner mengaktifkan (action=update is_active 0->1) produk nonaktif ber-stock_mode NULL | Backend menolak (400) sampai stock_mode valid dipilih; produk tetap nonaktif |
+| 91 | Form katalog Owner menyediakan pilihan stock_mode [acceptance frontend: Vitest + Playwright E2E] | Form create/edit produk di CatalogPage | Ketiga enum independent/shared_pool/untracked tampil dengan label jelas; nilai terpilih terkirim ke backend; produk nonaktif NULL tetap dapat dikelola dan aktivasi mensyaratkan pilihan valid |
+| 92 | Update produk menegakkan stock_mode | action=update: (a) produk aktif diubah ke enum ilegal; (b) produk aktif diubah ke enum valid lain tanpa histori; (c) perubahan stock_mode pada produk yang telah memiliki sale_item/stock_movement | (a) HTTP 400; (b) berhasil; (c) ditolak mengikuti PRD §26 (perubahan sesudah histori dilarang via edit katalog biasa) |
 
 ## 9. Risiko dan mitigasi
 
@@ -1029,7 +1082,8 @@ Backend (implementasi EXT-02 dst., belum dikerjakan):
   mengikuti pola _apply_f3_enh01 (pilih satu, konsisten).
 - backend/server.py — handler sale (menggantikan 501 untuk op sale),
   delivery multi-item, audit per item pada open/close, endpoint inventory,
-  pengelolaan stock_mode/kategori pada catalog, daftar discrepancy
+  pengelolaan stock_mode/kategori pada catalog termasuk guard aktivasi
+  produk (§5A B; test #89/#90), daftar discrepancy
   beranchor. Op correction/qr tetap 501.
 - backend/dashboard.py — state dashboard per holder (safe_available) bila
   UI membutuhkannya; view stock existing tidak diubah maknanya.
@@ -1039,7 +1093,9 @@ Backend (implementasi EXT-02 dst., belum dikerjakan):
 Frontend (tahap UI terpisah, setelah kontrak backend stabil):
 - Halaman POS baru (keranjang campur tracked/untracked), DeliveryPage
   multi-item di atas alokasi ENH-01 yang ada, CatalogPage
-  (stock_mode/kategori/is_internal), InventoryPage per holder.
+  (stock_mode/kategori/is_internal; pilihan stock_mode pada form
+  create/edit adalah requirement activation slice §5A C — test #91),
+  InventoryPage per holder.
 
 Pengujian baru:
 - backend/test_f3_ext_migration.py, backend/test_f3_ext_sale.py,

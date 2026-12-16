@@ -1,4 +1,4 @@
-# DATABASE_DESIGN.md — Versi 1.2 Draft (F3-EXT)
+# DATABASE_DESIGN.md — Versi 1.3 Draft (F3-EXT)
 
 # STAGE 4 — DATABASE DESIGN
 Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
@@ -10,7 +10,7 @@ Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
 | Atribut | Nilai |
 |---------|-------|
 | Nama dokumen | DATABASE_DESIGN — Dimsum Mentai Cihuy Web POS & Inventory |
-| Versi | 1.2 Draft |
+| Versi | 1.3 Draft |
 | Status | Draft teknis F3-EXT — belum diimplementasikan |
 | Tanggal | 11 Des 2026 |
 | Repository target | C:\capstone\cihuy-web |
@@ -23,6 +23,7 @@ Histori revisi:
 |-------|---------|-----------|---------|--------|
 | 1.0 Draft | 11 Des 2026 | Dokumen desain database awal STAGE 4 berdasarkan MIGRATION_AUDIT.md v1.1 dan SYSTEM_ARCHITECTURE.md | Hermes Agent | Draft untuk review |
 | 1.2 Draft | 15 Des 2026 | Addendum F3-EXT: kategori, stock_mode, delivery header/detail, audit stok per produk, inventory_balance, marker migrasi, dan ERD target multiproduk | Tim pengembang proyek | Proposed / Not Implemented |
+| 1.3 Draft | 16 Des 2026 | Rekonsiliasi R1 F3-EXT: stock_mode nullable fisik permanen + validasi startup produk aktif, is_internal NOT NULL DEFAULT 0, tanpa rebuild catalog, guard aktivasi katalog + pilihan stock_mode form Owner (create aktif tanpa mode valid ditolak HTTP 400), produk draft/nonaktif boleh NULL | Tim pengembang proyek | Proposed / Not Implemented |
 
 Keterangan status:
 | Label | Arti |
@@ -660,7 +661,7 @@ Kategori hanya mengelompokkan produk. Kategori tidak menentukan stock_mode. cate
 | Kolom | Tipe target | Null | Keterangan |
 |---|---|---|---|
 | category_id | INTEGER FK | Ya untuk legacy | FK ke product_category |
-| stock_mode | TEXT | Tidak pada target | independent/shared_pool/untracked |
+| stock_mode | TEXT | Ya (nullable fisik) | independent/shared_pool/untracked; produk aktif wajib terisi nilai valid — ditegakkan validator startup EXT (R1); produk nonaktif boleh NULL |
 | is_internal | INTEGER | Tidak | 1 untuk item stok internal yang tidak dijual; default 0 |
 
 Aturan stock_mode:
@@ -675,7 +676,7 @@ Klasifikasi existing yang diharapkan:
 - Produk dimsum yang mempunyai komposisi kanonik ke ID 5 sebanyak 8: stock_mode=shared_pool, is_internal=0.
 - Produk existing lain wajib diklasifikasikan dari konfigurasi dan histori aktual; jangan otomatis menetapkan untracked bila statusnya tidak diketahui. Migrasi harus berhenti jika ada produk aktif yang belum terklasifikasi.
 - Keputusan final pengguna (15 Des 2026): aturan default produk jual non-dimsum (mie ayam chili oil, kopi, chili oil cocolan, air mineral, produk kemasan/prepared lainnya) adalah `untracked` — termasuk Air Mineral, yang pada contoh lama sempat digambarkan independent. `independent` untuk produk jual hanya bila Owner menetapkannya secara eksplisit untuk produk yang dikelola stoknya sendiri.
-- Strategi kolom SQLite: `stock_mode` ditambahkan nullable, diisi klasifikasi eksplisit, lalu divalidasi startup menolak null/di luar enum untuk produk aktif. Target NOT NULL+CHECK hanya dicapai melalui rebuild tabel yang dinyatakan eksplisit di §15.6; ADD COLUMN NOT NULL tanpa DEFAULT non-null tidak valid di SQLite dan dilarang.
+- Strategi kolom SQLite (kontrak R1, disetujui 16 Des 2026): `stock_mode` ditambahkan nullable secara fisik dan TETAP nullable — tidak ada rebuild tabel catalog dalam activation slice. Kolom diisi klasifikasi eksplisit, lalu validator startup EXT menolak null/di luar enum untuk produk aktif (produk nonaktif boleh NULL). `is_internal` berbeda: INTEGER NOT NULL DEFAULT 0 (default kanonis 0; klasifikasi menetapkan 1 hanya untuk ID 5). ADD COLUMN NOT NULL tanpa DEFAULT non-null tidak valid di SQLite dan dilarang. Handler katalog menegakkan invariant aktivasi (create/aktivasi aktif tanpa stock_mode valid ditolak HTTP 400; draft/nonaktif boleh NULL) dan form katalog Owner menyediakan pemilihan stock_mode ketiga enum tanpa default yang diasumsikan — backend tetap otoritas validasi.
 
 **15.2.3 package_composition — aturan relasi**
 
@@ -865,7 +866,7 @@ Catatan ERD:
 Migrasi dilakukan dalam satu transaksi yang dapat rollback; backup database wajib tersedia sebelum cutover.
 
 1. Preflight: inventarisasi semua catalog, package_composition, delivery, stock_movement, duty, dan stock_discrepancy. Pastikan seluruh produk aktif dapat diklasifikasikan.
-2. Tambahkan product_category dan kolom catalog.category_id, stock_mode (nullable), is_internal. Klasifikasikan ID 5 sebagai internal independent; produk dimsum dengan komposisi kanonik ID 5 x 8 sebagai shared_pool; produk jual non-dimsum lain sebagai untracked (keputusan final §15.2.2). Produk lain yang dimaksudkan tracked harus mendapat penetapan Owner eksplisit. Validasi startup menolak stock_mode null/di luar enum untuk produk aktif. NOT NULL+CHECK hanya melalui rebuild yang dinyatakan terpisah — ADD COLUMN NOT NULL tanpa DEFAULT dilarang.
+2. Tambahkan product_category dan kolom catalog.category_id, stock_mode (nullable fisik — kontrak R1), is_internal (INTEGER NOT NULL DEFAULT 0). Klasifikasikan ID 5 sebagai internal independent; produk dimsum dengan komposisi kanonik ID 5 x 8 sebagai shared_pool; produk jual non-dimsum lain sebagai untracked (keputusan final §15.2.2). Produk lain yang dimaksudkan tracked harus mendapat penetapan Owner eksplisit. Validasi startup menolak stock_mode null/di luar enum untuk produk aktif. Kontrak R1: stock_mode tetap nullable fisik tanpa rebuild catalog dalam activation slice; validator startup EXT menolak NULL/di luar enum untuk produk aktif (nonaktif boleh NULL); handler katalog menolak create/aktivasi aktif tanpa mode valid (HTTP 400) dan form Owner menyediakan pemilihan stock_mode ketiga enum — ADD COLUMN NOT NULL tanpa DEFAULT dilarang.
 3. Rename tabel delivery lama menjadi delivery_legacy; pertahankan semua row dan constraint historis. CATATAN URUTAN TRIGGER (terbukti pada simulasi SQLite): trigger `delivery_guard` ikut berpindah ke `delivery_legacy` pada rename, dan namanya tidak dapat dipakai dua kali. Karena itu langkah 4-5 wajib dikerjakan sebelum guard baru dipasang (lihat langkah 9).
 4. Buat tabel delivery header baru dan delivery_item TANPA trigger delivery_guard terlebih dahulu.
 5. Backfill setiap row delivery_legacy menjadi satu header dan satu detail catalog ID 5 dengan quantity = qty lama. Jangan membuat stock_movement baru karena ledger lama sudah ada. Untuk row era ENH-01 yang allocation-nya consumed dan cocok (ref+receiver+duty), isi `operation_id` header dari allocation tersebut; fingerprint tetap null untuk legacy. Header `@open` hasil backfill ber-operation_id null + detail ID 5 — dan setelah cutover, proses `@open` pada buka shift menghasilkan bentuk header+detail yang sama. Memasang `delivery_guard` sebelum backfill selesai dilarang: insert histori untuk duty yang sudah tutup akan ABORT.
