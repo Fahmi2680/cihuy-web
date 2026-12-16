@@ -47,6 +47,7 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
     let mutations = 0
     let lost = false
     const statusBodies: Record<string, unknown>[] = []
+    const receiveBodies: Record<string, unknown>[] = []
     await page.route('**/api/delivery', async (route) => {
       const body = bodyOf(route)
       if (body.action === 'status') {
@@ -54,6 +55,7 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
         await route.continue()
         return
       }
+      receiveBodies.push(body)
       if (lost) { await route.continue(); return }
       mutations += 1
       lost = true
@@ -63,14 +65,14 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
 
     await expect(page.getByTestId('delivery-ref')).toHaveValue(/^KRM-\d{8}-\d{2,}$/)
     const ref1 = await page.getByTestId('delivery-ref').inputValue()
-    await page.getByTestId('delivery-qty').fill('40')
+    await page.getByTestId('delivery-catalog-0').selectOption('5'); await page.getByTestId('delivery-qty-0').fill('40')
     await page.getByRole('button', { name: 'Terima Kiriman', exact: true }).click()
 
     await expect(page.getByText('Hasil kiriman belum pasti')).toBeVisible()
-    await expect(page.getByText(new RegExp(`Shift #42 · ref ${ref1} · qty 40 pcs`))).toBeVisible()
+    await expect(page.getByText(new RegExp(`Shift #42 · ref ${ref1} · #5×40`))).toBeVisible()
     await expect(page.getByTestId('delivery-ref')).toHaveValue(ref1)
     await expect(page.getByTestId('delivery-ref')).toBeDisabled()
-    await expect(page.getByTestId('delivery-qty')).toBeDisabled()
+    await expect(page.getByTestId('delivery-qty-0')).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Terima Kiriman', exact: true })).toBeDisabled()
     await dispatchFirstSubmit(page)
     expect(mutations).toBe(1)
@@ -85,12 +87,14 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
 
     await page.getByRole('button', { name: 'Periksa status kiriman asli' }).click()
     await expect(page.getByText(/Kiriman asli tercatat di server/)).toBeVisible()
-    expect(statusBodies).toEqual([{ action: 'status', shift: 42, ref: ref1, qty: 40 }])
+    expect(statusBodies).toHaveLength(1)
+    expect(receiveBodies).toHaveLength(1)
+    expect(statusBodies[0]).toEqual({ action: 'status', shift: 42, ref: ref1, operation_id: receiveBodies[0].operation_id })
     await page.getByRole('button', { name: 'Selesai — kiriman asli tercatat' }).click()
 
     await expect(page.getByTestId('delivery-ref')).toHaveValue(/^KRM-\d{8}-\d{2,}$/)
     await expect(page.getByTestId('delivery-ref')).not.toHaveValue(ref1)
-    await expect(page.getByTestId('delivery-qty')).toHaveValue('0')
+    await expect(page.getByTestId('delivery-qty-0')).toHaveValue('')
     await expect(page.getByRole('button', { name: 'Terima Kiriman', exact: true })).toBeEnabled()
     await expect(page.getByText(new RegExp(`40 pcs · e2e\\.kasir · ref ${ref1}`))).toHaveCount(1)
     expect(mutations).toBe(1)
@@ -114,7 +118,7 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
 
     await expect(page.getByTestId('delivery-ref')).toHaveValue(/^KRM-\d{8}-\d{2,}$/)
     const ref2 = await page.getByTestId('delivery-ref').inputValue()
-    await page.getByTestId('delivery-qty').fill('25')
+    await page.getByTestId('delivery-catalog-0').selectOption('5'); await page.getByTestId('delivery-qty-0').fill('25')
     await page.getByRole('button', { name: 'Terima Kiriman', exact: true }).click()
     await expect(page.getByText('Hasil kiriman belum pasti')).toBeVisible()
 
@@ -156,7 +160,7 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
     })
 
     await expect(page.getByTestId('delivery-ref')).toHaveValue(/^KRM-\d{8}-\d{2,}$/)
-    await page.getByTestId('delivery-qty').fill('10')
+    await page.getByTestId('delivery-catalog-0').selectOption('5'); await page.getByTestId('delivery-qty-0').fill('10')
     await page.getByRole('button', { name: 'Terima Kiriman', exact: true }).click()
     await expect(page.getByText('Hasil kiriman belum pasti')).toBeVisible()
 
@@ -191,11 +195,11 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
     })
 
     await expect(page.getByTestId('delivery-ref')).toHaveValue(/^KRM-\d{8}-\d{2,}$/)
-    await page.getByTestId('delivery-qty').fill('10')
+    await page.getByTestId('delivery-catalog-0').selectOption('5'); await page.getByTestId('delivery-qty-0').fill('10')
     await page.getByRole('button', { name: 'Terima Kiriman', exact: true }).click()
     await expect(page.getByText(/Data kiriman ditolak server uji/)).toBeVisible()
     await expect(page.getByTestId('delivery-ref')).toBeEnabled()
-    await expect(page.getByTestId('delivery-qty')).toBeEnabled()
+    await expect(page.getByTestId('delivery-qty-0')).toBeEnabled()
 
     mode = 'malformed'
     await page.getByRole('button', { name: 'Terima Kiriman', exact: true }).click()
@@ -211,16 +215,18 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
     await page.goto('/inventory/delivery')
     let lost = false
     const statusBodies: Record<string, unknown>[] = []
+    const receiveBodies: Record<string, unknown>[] = []
     await page.route('**/api/delivery', async (route) => {
       const body = bodyOf(route)
       if (body.action === 'status') { statusBodies.push(body); await route.continue(); return }
+      receiveBodies.push(body)
       if (!lost) { lost = true; await route.fetch(); await route.abort('failed'); return }
       await route.continue()
     })
 
     await expect(page.getByTestId('delivery-ref')).toHaveValue(/^KRM-\d{8}-\d{2,}$/)
     const refX = await page.getByTestId('delivery-ref').inputValue()
-    await page.getByTestId('delivery-qty').fill('15')
+    await page.getByTestId('delivery-catalog-0').selectOption('5'); await page.getByTestId('delivery-qty-0').fill('15')
     await page.getByRole('button', { name: 'Terima Kiriman', exact: true }).click()
     await expect(page.getByText('Hasil kiriman belum pasti')).toBeVisible()
 
@@ -245,12 +251,14 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
 
     await page.goto('/inventory/delivery')
     await expect(page.getByText('Hasil kiriman belum pasti')).toBeVisible()
-    await expect(page.getByText(new RegExp(`Shift #42 · ref ${refX} · qty 15 pcs`))).toBeVisible()
+    await expect(page.getByText(new RegExp(`Shift #42 · ref ${refX} · #5×15`))).toBeVisible()
     await expect(page.getByTestId('delivery-ref')).toHaveValue(refX)
-    await expect(page.getByTestId('delivery-qty')).toBeDisabled()
+    await expect(page.getByTestId('delivery-qty-0')).toBeDisabled()
     await page.getByRole('button', { name: 'Periksa status kiriman asli' }).click()
     await expect(page.getByText(/Kiriman asli tercatat di server/)).toBeVisible()
-    expect(statusBodies).toEqual([{ action: 'status', shift: 42, ref: refX, qty: 15 }])
+    expect(statusBodies).toHaveLength(1)
+    expect(receiveBodies).toHaveLength(1)
+    expect(statusBodies[0]).toEqual({ action: 'status', shift: 42, ref: refX, operation_id: receiveBodies[0].operation_id })
   })
 })
 
@@ -273,7 +281,7 @@ test.describe('R03 open shift', () => {
     await page.getByTestId('open-float').fill('50000')
     await page.getByRole('button', { name: 'Buka Shift', exact: true }).click()
     await expect(page.getByText('Hasil pembukaan shift belum pasti')).toBeVisible()
-    await expect(page.getByText(/Slot Pagi · kiriman 0 pcs · fisik 100 pcs · kas Rp50\.000/)).toBeVisible()
+    await expect(page.getByText(/Slot Pagi · kiriman 0 pcs · fisik 100 pcs \(1 holder\) · kas Rp50\.000/)).toBeVisible()
     await expect(page.getByTestId('open-physical')).toHaveValue('100')
     await expect(page.getByTestId('open-physical')).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Buka Shift', exact: true })).toBeDisabled()
@@ -306,7 +314,7 @@ test.describe('R03 open shift', () => {
     await completeManual(page, /Periksa bukti pembukaan/, 'not_recorded', /Tidak ada shift aktif milik Anda/)
     await expect(page.getByRole('combobox', { name: 'Slot shift' })).toHaveValue('Pagi')
     await expect(page.getByTestId('open-incoming')).toHaveValue('0')
-    await expect(page.getByTestId('open-physical')).toHaveValue('0')
+    await expect(page.getByTestId('open-physical')).toHaveValue('')
     await expect(page.getByTestId('open-float')).toHaveValue('0')
     await expect(page.getByRole('button', { name: 'Buka Shift', exact: true })).toBeEnabled()
   })
@@ -463,6 +471,8 @@ test.describe('R03 catalog', () => {
     await page.getByTestId('catalog-price').fill('11000')
     await page.getByTestId('catalog-type').selectOption('eceran')
     await page.getByTestId('catalog-unit').fill('porsi')
+    await page.getByTestId('catalog-stock-mode').selectOption('untracked')
+    await page.getByTestId('catalog-category').selectOption({ label: 'Dimsum' })
     await page.getByRole('button', { name: 'Tambah Produk', exact: true }).click()
     await expect(page.getByText('Hasil katalog belum pasti')).toBeVisible()
     await expect(page.getByText(/Produk R03 Hilang/)).toBeVisible()
@@ -493,6 +503,8 @@ test.describe('R03 catalog', () => {
     await page.getByTestId('catalog-name').fill('Produk R03 BelumCommit')
     await page.getByTestId('catalog-price').fill('9000')
     await page.getByTestId('catalog-unit').fill('pcs')
+    await page.getByTestId('catalog-stock-mode').selectOption('untracked')
+    await page.getByTestId('catalog-category').selectOption({ label: 'Dimsum' })
     await page.getByRole('button', { name: 'Tambah Produk', exact: true }).click()
     await expect(page.getByText('Hasil katalog belum pasti')).toBeVisible()
     await completeManual(page, /Periksa bukti katalog/, 'not_recorded', /Produk dengan data persis tidak ditemukan/)
@@ -506,6 +518,8 @@ test.describe('R03 catalog', () => {
     await page.getByTestId('catalog-name').fill('Produk R03 Update')
     await page.getByTestId('catalog-price').fill('10000')
     await page.getByTestId('catalog-unit').fill('pcs')
+    await page.getByTestId('catalog-stock-mode').selectOption('untracked')
+    await page.getByTestId('catalog-category').selectOption({ label: 'Dimsum' })
     await page.getByRole('button', { name: 'Tambah Produk', exact: true }).click()
     await expect(page.getByRole('cell', { name: 'Produk R03 Update' })).toBeVisible()
 
@@ -537,6 +551,8 @@ test.describe('R03 catalog', () => {
     await page.getByTestId('catalog-price').fill('30000')
     await page.getByTestId('catalog-type').selectOption('paket')
     await page.getByTestId('catalog-unit').fill('pcs')
+    await page.getByTestId('catalog-stock-mode').selectOption('shared_pool')
+    await page.getByTestId('catalog-category').selectOption({ label: 'Dimsum' })
     await page.getByRole('button', { name: 'Tambah Produk', exact: true }).click()
     const draftRow = page.getByRole('row', { name: /Paket R03 Draft/ })
     await expect(draftRow).toBeVisible()
@@ -564,6 +580,8 @@ test.describe('R03 catalog', () => {
     await page.getByTestId('catalog-price').fill('31000')
     await page.getByTestId('catalog-type').selectOption('paket')
     await page.getByTestId('catalog-unit').fill('pcs')
+    await page.getByTestId('catalog-stock-mode').selectOption('shared_pool')
+    await page.getByTestId('catalog-category').selectOption({ label: 'Dimsum' })
     await page.getByRole('button', { name: 'Tambah Produk', exact: true }).click()
     await expect(page.getByText(/ditambahkan/)).toBeVisible()
     const row = page.getByRole('row', { name: /Paket R03 Komposisi/ })
@@ -604,6 +622,8 @@ test.describe('R03 catalog', () => {
     await page.getByTestId('catalog-name').fill('Produk R03 Malformed')
     await page.getByTestId('catalog-price').fill('10000')
     await page.getByTestId('catalog-unit').fill('pcs')
+    await page.getByTestId('catalog-stock-mode').selectOption('untracked')
+    await page.getByTestId('catalog-category').selectOption({ label: 'Dimsum' })
     await page.getByRole('button', { name: 'Tambah Produk', exact: true }).click()
     await expect(page.getByText(/Produk ditolak server uji/)).toBeVisible()
     await expect(page.getByTestId('catalog-name')).toBeEnabled()

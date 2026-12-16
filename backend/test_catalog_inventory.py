@@ -118,7 +118,7 @@ class CatalogInventoryTests(CatalogHttpCase):
             kasir = self.login(self._httpd, "kasir")
             # Default type is paket; an add cannot request publication.
             status, body, _ = self.call(owner, "catalog", {
-                "action": "add", "name": "Paket Draft", "price": 16000, "is_active": 1,
+                "action": "add", "name": "Paket Draft", "category_id": 1, "price": 16000, "is_active": 1,
             })
             self.assertEqual(status, 200, body)
             package = body["id"]
@@ -129,7 +129,7 @@ class CatalogInventoryTests(CatalogHttpCase):
             self.assertNotIn(package, self.catalog_by_id(kasir))
 
             status, body, _ = self.call(owner, "catalog", {
-                "action": "add", "name": "Es Eceran", "type": "eceran", "price": 2000,
+                "action": "add", "name": "Es Eceran", "category_id": 1, "type": "eceran", "price": 2000, "stock_mode": "untracked",
             })
             self.assertEqual(status, 200, body)
             self.assertEqual(self.catalog_by_id(kasir)[body["id"]]["is_active"], 1)
@@ -145,7 +145,7 @@ class CatalogInventoryTests(CatalogHttpCase):
             owner = self.login(self._httpd, "owner")
             kasir = self.login(self._httpd, "kasir")
             drafting = self.call(owner, "catalog", {
-                "action": "add", "name": "Paket Draft Komposisi", "price": 24000,
+                "action": "add", "name": "Paket Draft Komposisi", "category_id": 1, "price": 24000,
             })[1]["id"]
             # kasir may read the list but owner-only composition still rejects kasir.
             read_status, _read_body, _ = self.call(kasir, "package-composition", {"action": "list"})
@@ -175,11 +175,11 @@ class CatalogInventoryTests(CatalogHttpCase):
             owner = self.login(self._httpd, "owner")
             kasir = self.login(self._httpd, "kasir")
             update = lambda auth, package, active: self.call(auth, "catalog", {
-                "action": "update", "id": package, "name": "Paket Belum Lengkap",
-                "price": 24000, "is_active": active,
+                "action": "update", "id": package, "name": "Paket Belum Lengkap", "category_id": 1,
+                "price": 24000, "is_active": active, "stock_mode": "shared_pool",
             })
             drafting = self.call(owner, "catalog", {
-                "action": "add", "name": "Paket Belum Lengkap", "price": 24000,
+                "action": "add", "name": "Paket Belum Lengkap", "category_id": 1, "price": 24000,
             })[1]["id"]
             status, body, _ = update(owner, drafting, 1)
             self.assertEqual(status, 400, body)
@@ -278,7 +278,7 @@ class CatalogInventoryTests(CatalogHttpCase):
                     d.execute("INSERT INTO package_composition SELECT * FROM pc_audit06_old")
                     d.execute("DROP TABLE pc_audit06_old")
             package = self.call(owner, "catalog", {
-                "action": "add", "name": "Paket Tertunda", "price": 22000,
+                "action": "add", "name": "Paket Tertunda", "category_id": 1, "price": 22000,
             })[1]["id"]
             before_catalog = self.rows("SELECT id,name,price,type,unit,branch_id,is_active,photo_ref FROM catalog ORDER BY id")
             before_composition = self.rows("SELECT package_id,component_id,quantity FROM package_composition ORDER BY package_id,component_id")
@@ -321,7 +321,7 @@ class CatalogInventoryTests(CatalogHttpCase):
                 )
             try:
                 status, body, _ = self.call(owner, "catalog", {
-                    "action": "add", "name": "Paket Gagal Commit", "price": 22000,
+                    "action": "add", "name": "Paket Gagal Commit", "category_id": 1, "price": 22000,
                 })
                 self.assertEqual(status, 503, body)
                 self.assertEqual(
@@ -335,7 +335,7 @@ class CatalogInventoryTests(CatalogHttpCase):
                 with closing(connect_validated(self.db)) as d, d:
                     d.execute("DROP TRIGGER IF EXISTS audit06_bad_child")
             status, body, _ = self.call(owner, "catalog", {
-                "action": "add", "name": "Paket Gagal Commit", "price": 22000,
+                "action": "add", "name": "Paket Gagal Commit", "category_id": 1, "price": 22000,
             })
             self.assertEqual(status, 200, body)
 
@@ -374,16 +374,16 @@ class CatalogInventoryTests(CatalogHttpCase):
             status, body, _ = self.call(kasir, "catalog", {"action": "add", "name": "X", "price": 1000, "type": "eceran", "unit": "pcs"})
             self.assertEqual(status, 403, body)
             # owner adds
-            status, body, _ = self.call(owner, "catalog", {"action": "add", "name": "Es Teh", "price": 5000, "type": "eceran", "unit": "gelas"})
+            status, body, _ = self.call(owner, "catalog", {"action": "add", "name": "Es Teh", "category_id": 1, "price": 5000, "type": "eceran", "unit": "gelas", "stock_mode": "untracked"})
             self.assertEqual(status, 200, body)
             self.assertIsInstance(body["id"], int)
             # invalid prices/names rejected
             for bad in (
-                {"action": "add", "name": "Y", "price": 0, "type": "eceran", "unit": "pcs"},
-                {"action": "add", "name": "Y", "price": -5, "type": "eceran", "unit": "pcs"},
-                {"action": "add", "name": "Y", "price": 1.5, "type": "eceran", "unit": "pcs"},
-                {"action": "add", "name": "", "price": 1000, "type": "eceran", "unit": "pcs"},
-                {"action": "add", "name": "Y", "price": 1000, "type": "unknown", "unit": "pcs"},
+                {"action": "add", "name": "Y", "price": 0, "type": "eceran", "unit": "pcs", "stock_mode": "untracked"},
+                {"action": "add", "name": "Y", "price": -5, "type": "eceran", "unit": "pcs", "stock_mode": "untracked"},
+                {"action": "add", "name": "Y", "price": 1.5, "type": "eceran", "unit": "pcs", "stock_mode": "untracked"},
+                {"action": "add", "name": "", "price": 1000, "type": "eceran", "unit": "pcs", "stock_mode": "untracked"},
+                {"action": "add", "name": "Y", "price": 1000, "type": "unknown", "unit": "pcs", "stock_mode": "untracked"},
             ):
                 st, _b, _ = self.call(owner, "catalog", bad)
                 self.assertEqual(st, 400, bad)
@@ -494,7 +494,7 @@ class CatalogInventoryTests(CatalogHttpCase):
             st4, bd4, _ = self.call(owner, "package-composition", {"action": "add", "package_id": 999999, "component_id": 5, "quantity": 8})
             self.assertEqual(st4, 400, bd4)
             # wrong quantity for shared stock -> 400 (baseline is 8)
-            st5, bd5, _ = self.call(owner, "catalog", {"action": "add", "name": "Paket Uji Baru", "price": 30000, "type": "paket", "unit": "pcs"})
+            st5, bd5, _ = self.call(owner, "catalog", {"action": "add", "name": "Paket Uji Baru", "category_id": 1, "price": 30000, "type": "paket", "unit": "pcs"})
             self.assertEqual(st5, 200, bd5)
             new_pkg = bd5["id"]
             st6, bd6, _ = self.call(owner, "package-composition", {"action": "add", "package_id": new_pkg, "component_id": 5, "quantity": 7})
@@ -513,8 +513,8 @@ class CatalogInventoryTests(CatalogHttpCase):
             owner = self.login(httpd, "owner")
             with closing(connect_validated(self.db)) as d, d:
                 d.execute("CREATE TRIGGER fail_catalog_add BEFORE INSERT ON catalog WHEN NEW.name='Gagal Uji' BEGIN SELECT RAISE(ABORT,'injected failure'); END")
-            st, bd, _ = self.call(owner, "catalog", {"action": "add", "name": "Gagal Uji", "price": 1000, "type": "eceran", "unit": "pcs"})
-            self.assertNotEqual(st, 200, bd)
+            st, bd, _ = self.call(owner, "catalog", {"action": "add", "name": "Gagal Uji", "category_id": 1, "price": 1000, "type": "eceran", "unit": "pcs", "stock_mode": "untracked"})
+            self.assertEqual(st, 503, bd)
             with closing(connect_validated(self.db)) as d:
                 n = d.execute("select count(*) from catalog where name='Gagal Uji'").fetchone()[0]
                 self.assertEqual(n, 0)

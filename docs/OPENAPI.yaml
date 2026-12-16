@@ -195,7 +195,7 @@ components:
     # ---------------------------------------------------------------
     OpenShiftRequest:
       type: object
-      required: [slot, physical, float_cash]
+      required: [slot, inventory_counts, float_cash]
       properties:
         slot:
           type: string
@@ -207,17 +207,38 @@ components:
           maximum: 1000000
           default: 0
           example: 0
-          description: "Stok masuk saat buka shift (opsional)"
+          description: "Stok masuk saat buka shift, diterapkan ke ledger holder ID 5; opsional, default 0"
+        inventory_counts:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: "Wajib: hitungan fisik untuk SELURUH stock holder independent aktif PLAJU, termasuk internal ID 5; satu entri per holder (shared_pool/untracked tidak dikirim). Backend menolak 400 bila set tidak lengkap, duplikat catalog_id, atau bukan holder. uniqueItems hanya menolak entri identik; duplikat catalog_id dengan nilai berbeda tetap ditolak backend 400."
+          items:
+            $ref: '#/components/schemas/OpenShiftCount'
         physical:
-          type: integer
+          type: [integer, "null"]
           minimum: 0
-          example: 75
-          description: "Stok fisik pembuka"
+          description: "Alias kompatibilitas lama untuk hitungan fisik holder ID 5; hanya boleh dikirim bila sama dengan physical_quantity entri catalog_id 5 pada inventory_counts. Opsional dan boleh null (menunjukkan tidak dikirim)."
         float_cash:
           type: integer
           minimum: 0
           example: 500000
           description: "Kas pembuka"
+
+    OpenShiftCount:
+      type: object
+      required: [catalog_id, physical_quantity]
+      properties:
+        catalog_id:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          description: "ID catalog stock holder independent; termasuk ID 5 (stok gabungan internal)"
+        physical_quantity:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          description: "Hitungan fisik non-negatif hasil observasi operator"
 
     OpenShiftResponse:
       type: object
@@ -461,6 +482,11 @@ components:
           type: integer
         photo_ref:
           type: string
+        stock_mode:
+          type: string
+          enum: [independent, shared_pool, untracked]
+        is_internal:
+          type: integer
 
     CatalogRequest:
       type: object
@@ -468,7 +494,7 @@ components:
       properties:
         action:
           type: string
-          enum: [list, add, update]
+          enum: [list, add, update, delivery-items]
         id:
           type: integer
         name:
@@ -1132,14 +1158,14 @@ paths:
                 operation_id:
                   type: string
                   pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{7,63}$'
-                  description: "Wajib untuk action=receive (identitas operasi alokasi F3-ENH-01); tidak dipakai untuk action=status"
+                  description: "Wajib untuk action=receive dan action=status. Pada action=status, operation_id digunakan sebagai identitas operasi yang diverifikasi server terhadap header delivery dan allocation record."
       responses:
         '200':
-          description: "Stok berhasil ditambahkan, duplikat idempoten, atau status tuple dikembalikan untuk action=status"
+          description: "Stok berhasil ditambahkan, duplikat idempototen, atau respons status untuk action=status dengan state recorded/not_recorded/unverifiable (unverifiable berarti korelasi operation_id tidak dapat dibuktikan: fingerprint null, items kosong, tanpa pengiriman ulang otomatis)"
         '400':
           description: Validasi gagal, termasuk shift bukan integer aman JavaScript atau operation_id hilang untuk receive
         '409':
-          description: Nomor kiriman sudah digunakan, tidak terdaftar untuk operasi ini, atau shift tidak aktif
+          description: "Nomor kiriman sudah digunakan, tidak terdaftar untuk operasi ini, shift tidak aktif, atau status conflict (identitas/operasi terbukti tidak cocok)"
 
   /api/delivery-reference:
     post:
@@ -1347,7 +1373,7 @@ paths:
               $ref: '#/components/schemas/CatalogRequest'
       responses:
         '200':
-          description: Data katalog dikembalikan atau diperbarui
+          description: "Data katalog dikembalikan atau diperbarui; action=delivery-items mengembalikan picker penerimaan KRM (hanya produk aktif PLAJU ber-stock_mode independent, termasuk produk internal, terurut berdasarkan ID)"
         '403':
           description: Hanya owner yang dapat add/update
 

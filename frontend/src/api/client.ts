@@ -392,16 +392,30 @@ export async function getReport(
 // F3: Shift, delivery, closing, catalog, inventory (server-authoritative).
 // ---------------------------------------------------------------------------
 
+export interface OpenShiftCount { catalog_id: number; physical_quantity: number }
 export interface OpenShiftRequest {
   slot: 'Pagi' | 'Sore'
   incoming: number
-  physical: number
+  /** Alias kompatibilitas hitungan ID 5; bila dikirim harus sama dengan inventory_counts ID 5. */
+  physical?: number | null
+  inventory_counts: OpenShiftCount[]
   float_cash: number
 }
 export interface OpenShiftResponse { ok: true; stock: number }
 
-export interface DeliveryRequest { shift: number; qty: number; ref: string; operation_id?: string }
-export interface DeliveryResponse { ok: true; stock: number; duplicate?: boolean }
+export interface DeliveryItemInput { catalog_id: number; quantity: number }
+export interface DeliveryRequest {
+  shift: number
+  ref: string
+  operation_id: string
+  items: DeliveryItemInput[]
+  source?: string | null
+  note?: string | null
+}
+/** Payload pending pra-F3-EXT yang masih dapat terbaca saat recovery (plan §3.4). */
+export interface LegacyDeliveryRequest { shift: number; qty: number; ref: string; operation_id?: string }
+export interface DeliveryResponseItem { catalog_id: number; quantity: number; system_quantity: number }
+export interface DeliveryResponse { ok: true; ref?: string; stock: number; duplicate?: boolean; items?: DeliveryResponseItem[] }
 export interface DeliveryReferenceRequest { operation_id: string; shift?: number }
 export interface DeliveryReferenceResponse {
   ok: true
@@ -446,8 +460,22 @@ export interface CatalogItem {
   branch_id: string
   is_active: number
   photo_ref?: string | null
+  category_id?: number | null
+  category_name?: string | null
+  stock_mode?: string | null
+  is_internal?: number
 }
 export interface CatalogResponse { ok: true; catalog: CatalogItem[] }
+
+/** Picker penerimaan KRM (action=delivery-items): hanya produk independent. */
+export interface KrmItem {
+  id: number
+  name: string
+  unit: string
+  stock_mode: string
+  is_internal: number
+}
+export interface KrmItemsResponse { ok: true; catalog: KrmItem[] }
 
 export interface PackageCompositionItem {
   package_id: number
@@ -508,14 +536,35 @@ export function listCatalog(): Promise<CatalogResponse | null> {
   return apiPost<CatalogResponse>('/catalog', { action: 'list' })
 }
 
+export function listKrmItems(): Promise<KrmItemsResponse | null> {
+  return apiPost<KrmItemsResponse>('/catalog', { action: 'delivery-items' })
+}
+
+export interface ProductCategoryItem { id: number; name: string; is_active: number }
+export interface ProductCategoryResponse { ok: true; categories: ProductCategoryItem[] }
+
+export function listCategories(): Promise<ProductCategoryResponse | null> {
+  return apiPost<ProductCategoryResponse>('/product-category', { action: 'list' })
+}
+
+export function addProductCategory(name: string): Promise<{ ok: true; id: number } | null> {
+  return apiPost<{ ok: true; id: number }>('/product-category', { action: 'add', name })
+}
+
+export function updateProductCategory(payload: { id: number; name?: string; is_active?: number }): Promise<{ ok: true } | null> {
+  return apiPost<{ ok: true }>('/product-category', { action: 'update', ...payload })
+}
+
 export function addCatalog(payload: {
   name: string; price: number; type?: string; unit?: string; branch_id?: string
+  stock_mode?: string | null; category_id?: number | null
 }): Promise<{ ok: true; id: number } | null> {
   return apiPost<{ ok: true; id: number }>('/catalog', { action: 'add', ...payload })
 }
 
 export function updateCatalog(payload: {
   id: number; name: string; price: number; is_active: number
+  stock_mode?: string | null; category_id?: number | null
 }): Promise<{ ok: true } | null> {
   return apiPost<{ ok: true }>('/catalog', { action: 'update', ...payload })
 }
@@ -541,19 +590,76 @@ export function listStockDiscrepancies(check_status?: string): Promise<StockDisc
   )
 }
 
-// R03: status read-only untuk tuple kiriman asli. Tidak mengubah stok/mutasi.
-export interface DeliveryStatusRequest { shift: number; ref: string; qty: number }
-export type DeliveryStatusState = 'recorded' | 'not_recorded' | 'conflict'
-export interface DeliveryStatusResponse {
+// R03: status read-only. Legacy {shift, ref, qty} dipertahankan selama
+// kompatibilitas; status baru {shift, ref, operation_id} empat outcome.
+export interface LegacyDeliveryStatusRequest { shift: number; ref: string; qty: number }
+export type LegacyDeliveryStatusState = 'recorded' | 'not_recorded' | 'conflict'
+export interface LegacyDeliveryStatusResponse {
   ok: true
   shift: number
   ref: string
   qty: number
+  state: LegacyDeliveryStatusState
+}
+export type DeliveryStatusState = 'recorded' | 'not_recorded' | 'unverifiable' | 'conflict'
+export interface NewDeliveryStatusRequest { shift: number; ref: string; operation_id: string }
+export interface NewDeliveryStatusResponse {
+  ok: true
+  action: 'status'
   state: DeliveryStatusState
+  ref: string
+  fingerprint: string | null
+  items: DeliveryItemInput[]
+}
+/** Alias nama lama (legacy) dipertahankan untuk kompatibilitas impor existing. */
+export type DeliveryStatusRequest = LegacyDeliveryStatusRequest
+export type DeliveryStatusResponse = LegacyDeliveryStatusResponse
+
+export function getLegacyDeliveryStatus(request: LegacyDeliveryStatusRequest): Promise<LegacyDeliveryStatusResponse | null> {
+  return apiPost<LegacyDeliveryStatusResponse>('/delivery', { action: 'status', ...request })
 }
 
-export function getDeliveryStatus(request: DeliveryStatusRequest): Promise<DeliveryStatusResponse | null> {
-  return apiPost<DeliveryStatusResponse>('/delivery', { action: 'status', ...request })
+export function getDeliveryStatus(request: NewDeliveryStatusRequest): Promise<NewDeliveryStatusResponse | null> {
+  return apiPost<NewDeliveryStatusResponse>('/delivery', { action: 'status', ...request })
+}
+
+// F3-EXT: fingerprint kanonis KRM — mirror persis algoritma backend
+// (API_CONTRACT §13.2): JSON terkunci terurut leksikografis, items terurut
+// catalog_id, string NFC, nilai kosong -> null, v=f3ext-krm-v1, SHA-256 hex.
+export interface DeliveryFingerprintArgs {
+  branch_id: string
+  duty_id: number
+  receiver: string
+  ref: string
+  source?: string | null
+  note?: string | null
+  items: DeliveryItemInput[]
+}
+
+function canonicalText(value: string | null | undefined): string | null {
+  return value ? value.normalize('NFC') : null
+}
+
+export function canonicalDeliveryPayload(args: DeliveryFingerprintArgs): string {
+  const items = [...args.items]
+    .sort((a, b) => a.catalog_id - b.catalog_id)
+    .map((i) => ({ catalog_id: i.catalog_id, quantity: i.quantity }))
+  return JSON.stringify({
+    branch_id: args.branch_id,
+    duty_id: args.duty_id,
+    items,
+    note: canonicalText(args.note),
+    receiver: args.receiver,
+    ref: args.ref,
+    source: canonicalText(args.source),
+    v: 'f3ext-krm-v1',
+  })
+}
+
+export async function deliveryFingerprint(args: DeliveryFingerprintArgs): Promise<string> {
+  const data = new TextEncoder().encode(canonicalDeliveryPayload(args))
+  const digest = await crypto.subtle.digest('SHA-256', data)
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 

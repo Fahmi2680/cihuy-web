@@ -1,10 +1,11 @@
 """F3-EXT migration infrastructure tests (preflight, marker reader, routing).
 
-Scope tahap ini HANYA fondasi infrastruktur: pre-migration validation,
+Scope suite ini HANYA fondasi infrastruktur: pre-migration validation,
 pembaca f3_ext_marker empat kondisi, dan routing validator legacy/EXT
-(fail-closed guard). Tidak ada migrasi F3-EXT yang dijalankan atau
-diaktifkan di suite ini; kondisi marker disiapkan secara sintetis pada
-database temporer terisolasi di bawah .local/test/.
+(fail-closed guard). Fixture dibangun sebagai basis legacy pra-EXT asli
+(_apply_f3_ext dimatikan hanya selama konstruksi fixture); aktivasi penuh
+dibuktikan pada suite test_f3_ext_migration.py. Kondisi marker disiapkan
+secara sintetis pada database temporer terisolasi di bawah .local/test/.
 
 Rujukan matriks: implementation plan §8 baris #12/#13 (rollback/startup
 legacy), #37 (status EXT tanpa marker ditolak pra-migrasi), #52/#53
@@ -30,6 +31,10 @@ class _Base(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix="f3ext-infra-", dir=fixtures)
         self.addCleanup(self.tmp.cleanup)
         self.enterContext(patch.object(schema, "_copy_schema_assets"))
+        # Suite infrastruktur ini menguji preflight/routing pada basis LEGACY
+        # pra-EXT; aktivasi _apply_f3_ext dimatikan hanya saat fixture
+        # dibangun agar initialize_database menghasilkan skema v5 legacy asli.
+        self.enterContext(patch.object(schema, "_apply_f3_ext", lambda d: None))
         self.db = Path(self.tmp.name) / "infra.sqlite"
         self._old_dev = os.environ.get("CIHUY_DEV_MODE")
         self._old_test = os.environ.get("CIHUY_TEST_MODE")
@@ -249,7 +254,7 @@ class ValidatorRoutingTests(_Base):
     def test_revision1_fail_closed_guard(self):
         schema.initialize_database(self.db)
         self._create_marker_table(rows=(1,))
-        with self.assertRaisesRegex(schema.MigrationError, "validator EXT belum tersedia"):
+        with self.assertRaisesRegex(schema.MigrationError, "Required EXT tables missing"):
             self._validate()
 
     def test_invalid_marker_no_legacy_fallback(self):
@@ -284,7 +289,7 @@ class ValidatorRoutingTests(_Base):
         self._create_marker_table(rows=(1,))
         before_dump = self._dump()
         with closing(connect_validated(self.db)) as d:
-            with self.assertRaisesRegex(schema.MigrationError, "validator EXT belum tersedia"):
+            with self.assertRaisesRegex(schema.MigrationError, "Required EXT tables missing"):
                 schema.upgrade(d, schema.ASSETS_DIR)
         self.assertEqual(self._dump(), before_dump)
 

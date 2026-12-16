@@ -92,7 +92,7 @@ test.describe('F3-UAT-02 marker wajib tunggal', () => {
   test('form buka shift: tepat satu asterisk per label wajib, tanpa label yatim', async ({ page }) => {
     await login(page, 'kasir')
     await page.goto('/inventory/open')
-    for (const label of ['Slot shift*', 'Kiriman masuk (pcs)*', 'Stok fisik pembuka (pcs)*', 'Kas pembuka (Rp)*']) {
+    for (const label of ['Slot shift*', 'Kiriman masuk (pcs)*', 'Stok fisik Stok Gabungan Dimsum (buah)*', 'Kas pembuka (Rp)*']) {
       await expect(page.locator('main').getByText(label, { exact: true })).toBeVisible()
     }
     const mainText = await page.locator('main').innerText()
@@ -109,11 +109,11 @@ test.describe('F3-UAT-02 marker wajib tunggal katalog', () => {
     await login(page, 'owner')
     await page.goto('/owner/catalog')
     await expect(page.getByRole('heading', { name: 'Manajemen Katalog', exact: true })).toBeVisible()
-    for (const label of ['Nama produk*', 'Harga (Rp)*', 'Unit*', 'Paket*', 'Komponen*', 'Jumlah (pcs)*']) {
+    for (const label of ['Nama produk*', 'Harga (Rp)*', 'Unit*', 'Kategori*', 'Paket*', 'Komponen*', 'Jumlah (pcs)*']) {
       await expect(page.locator('main').getByText(label, { exact: true })).toBeVisible()
     }
     const mainText = await page.locator('main').innerText()
-    expect(mainText.match(/\*/g)?.filter((c) => c === '*')).toHaveLength(6)
+    expect(mainText.match(/\*/g)?.filter((c) => c === '*')).toHaveLength(7)
     const orphans = await page.evaluate(() => Array.from(document.querySelectorAll('main *')).filter((e) => { const t = (e.textContent ?? '').trim(); const label = e.closest('label'); return t === '*' && (!label || (label.textContent ?? '').trim() === '*') }).length)
     expect(orphans).toBe(0)
   })
@@ -135,7 +135,7 @@ test.describe('R03 residual: delivery not_recorded', () => {
     })
     await expect(page.getByTestId('delivery-ref')).toHaveValue(/^KRM-\d{8}-\d{2,}$/)
     const refUat = await page.getByTestId('delivery-ref').inputValue()
-    await page.getByTestId('delivery-qty').fill('25')
+    await page.getByTestId('delivery-catalog-0').selectOption('5'); await page.getByTestId('delivery-qty-0').fill('25')
     await page.getByRole('button', { name: 'Terima Kiriman', exact: true }).click()
     await expect(page.getByText('Hasil kiriman belum pasti')).toBeVisible()
 
@@ -222,6 +222,7 @@ test.describe('F3-UAT-04 komposisi responsif dan screenshot', () => {
     await expect(page.getByTestId('catalog-price')).toHaveValue('30.000')
     await page.getByTestId('catalog-type').selectOption('paket')
     await page.getByTestId('catalog-unit').fill('pcs')
+    await page.getByTestId('catalog-category').selectOption({ label: 'Dimsum' })
     await page.getByRole('button', { name: 'Tambah Produk', exact: true }).click()
     await expect(page.getByRole('cell', { name: longName })).toBeVisible()
 

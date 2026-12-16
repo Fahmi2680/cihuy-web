@@ -199,6 +199,7 @@ class ShiftCloseR02Tests(unittest.TestCase):
                 "slot": "Pagi",
                 "incoming": 10,
                 "physical": 85,
+                "inventory_counts": [{"catalog_id": 5, "physical_quantity": 85}],
                 "float_cash": float_cash,
             },
         )

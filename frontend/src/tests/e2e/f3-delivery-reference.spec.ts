@@ -27,7 +27,7 @@ test.describe('F3-ENH-01 automatic delivery reference', () => {
     const firstRef = await refInput.inputValue()
     const firstSeq = Number(firstRef.slice(firstRef.lastIndexOf('-') + 1))
 
-    await page.getByTestId('delivery-qty').fill('10')
+    await page.getByTestId('delivery-catalog-0').selectOption('5'); await page.getByTestId('delivery-qty-0').fill('10')
     await page.getByRole('button', { name: 'Terima Kiriman', exact: true }).click()
     await expect(page.getByText(/Kiriman diterima/)).toBeVisible()
 

@@ -1,7 +1,7 @@
 // F3-A: Buka shift operasional (AUD-08/AUD-09/AUD-10).
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useOutletContext } from 'react-router-dom'
-import { openShift, type OpenShiftRequest, type OpenShiftResponse } from '@/api/client'
+import { openShift, listKrmItems, type OpenShiftRequest, type OpenShiftResponse, type KrmItem } from '@/api/client'
 import { fetchShiftState, type ShiftStateKind } from '@/features/f3/activeShift'
 import { Button, FormField, IntegerInput, CurrencyInput, Alert, LoadingSkeleton } from '@/components/ui'
 import { Header } from '@/components/layout/Header'
@@ -27,7 +27,9 @@ export function OpenShiftPage() {
   const [error, setError] = useState<string | null>(null)
   const [slot, setSlot] = useState<'Pagi' | 'Sore'>('Pagi')
   const [incoming, setIncoming] = useState<number | null>(0)
-  const [physical, setPhysical] = useState<number | null>(0)
+  const [holders, setHolders] = useState<KrmItem[]>([])
+  const [holdersError, setHoldersError] = useState(false)
+  const [counts, setCounts] = useState<Record<number, number | null>>({})
   const [floatCash, setFloatCash] = useState<number | null>(0)
   const [submitting, setSubmitting] = useState(false)
   const [pending, setPending] = useState<PendingMutation<OpenShiftRequest> | null>(null)
@@ -42,7 +44,11 @@ export function OpenShiftPage() {
   const locked = pending !== null
 
   const applyPendingFields = useCallback((payload: OpenShiftRequest) => {
-    setSlot(payload.slot); setIncoming(payload.incoming); setPhysical(payload.physical); setFloatCash(payload.float_cash)
+    setSlot(payload.slot); setIncoming(payload.incoming); setFloatCash(payload.float_cash)
+    const next: Record<number, number | null> = {}
+    for (const c of payload.inventory_counts ?? []) next[c.catalog_id] = c.physical_quantity
+    if (next[5] == null && payload.physical != null) next[5] = payload.physical
+    setCounts(next)
   }, [])
 
   const refresh = useCallback(async () => {
@@ -53,7 +59,14 @@ export function OpenShiftPage() {
       applyPendingFields(existing.payload)
     }
     setKind('loading')
-    const state = await fetchShiftState()
+    const [state, holdersRes] = await Promise.all([fetchShiftState(), listKrmItems().catch(() => null)])
+    if (holdersRes && Array.isArray(holdersRes.catalog)) {
+      setHolders(holdersRes.catalog)
+      setHoldersError(false)
+    } else {
+      setHolders([])
+      setHoldersError(true)
+    }
     setKind(state.kind)
     // State hasil baca tidak pernah membuka kunci mutasi yang belum pasti.
   }, [applyPendingFields])
@@ -96,7 +109,7 @@ export function OpenShiftPage() {
   const completeManualReconciliation = () => {
     if (!pending || checkingEvidence || evidenceFailed || !evidenceText || evidenceOutcome === null || manualOutcome === null || manualOutcome !== evidenceOutcome || !attested) return
     clearLockedMutation()
-    setSlot('Pagi'); setIncoming(0); setPhysical(0); setFloatCash(0)
+    setSlot('Pagi'); setIncoming(0); setCounts({}); setFloatCash(0)
     setNotice('Rekonsiliasi manual selesai. Formulir kosong aktif kembali; tidak ada pengiriman ulang operasi lama.')
     void refresh()
   }
@@ -105,13 +118,20 @@ export function OpenShiftPage() {
     event.preventDefault()
     if (locked || submitting) return
     if (kind !== 'none') return
-    if (incoming === null || physical === null || floatCash === null) {
+    if (incoming === null || floatCash === null) {
       setError('Lengkapi semua field.')
+      return
+    }
+    if (holders.length === 0 || holders.some((h) => counts[h.id] == null || !isSafeIntegerValue(counts[h.id]) || (counts[h.id] as number) < 0)) {
+      setError('Lengkapi hitungan fisik semua stock holder. Nilai kosong tidak dianggap sebagai observasi.')
       return
     }
     const owner = currentPendingOwner()
     if (!owner) { setError('Sesi tidak berlaku. Silakan masuk kembali.'); return }
-    const payload: OpenShiftRequest = { slot, incoming, physical, float_cash: floatCash }
+    const inventoryCounts = holders
+      .map((h) => ({ catalog_id: h.id, physical_quantity: counts[h.id] as number }))
+      .sort((a, b) => a.catalog_id - b.catalog_id)
+    const payload: OpenShiftRequest = { slot, incoming, physical: counts[5] ?? null, inventory_counts: inventoryCounts, float_cash: floatCash }
     const record = writePendingMutation(owner, { kind: 'open-shift', owner, payload: freezeExactPayload(payload) })
     if (record.storageFailed) { setError('Penyimpanan pengaman hasil tidak tersedia, jadi pembukaan shift tidak dikirim. Muat ulang tab lalu coba lagi.'); return }
     setPending(record)
@@ -168,7 +188,7 @@ export function OpenShiftPage() {
         {pending && (
           <PendingMutationPanel
             title="Hasil pembukaan shift belum pasti"
-            summary={`Slot ${pending.payload.slot} · kiriman ${pending.payload.incoming} pcs · fisik ${pending.payload.physical} pcs · kas ${formatCurrency(pending.payload.float_cash)}.`}
+            summary={`Slot ${pending.payload.slot} · kiriman ${pending.payload.incoming} pcs · fisik ${(pending.payload.inventory_counts?.find((c) => c.catalog_id === 5)?.physical_quantity ?? pending.payload.physical ?? '—')} pcs (${pending.payload.inventory_counts?.length ?? 1} holder) · kas ${formatCurrency(pending.payload.float_cash)}.`}
             checkLabel="Periksa bukti pembukaan"
             onCheck={() => void checkEvidence()}
             checking={checkingEvidence}
@@ -226,9 +246,14 @@ export function OpenShiftPage() {
               <FormField label="Kiriman masuk (pcs)" required>
                 <IntegerInput label="" value={incoming} onChange={setIncoming} min={0} placeholder="0" required aria-label="Kiriman masuk" data-testid="open-incoming" />
               </FormField>
-              <FormField label="Stok fisik pembuka (pcs)" required>
-                <IntegerInput label="" value={physical} onChange={setPhysical} min={0} placeholder="0" required aria-label="Stok fisik pembuka" data-testid="open-physical" />
-              </FormField>
+              {holdersError && holders.length === 0 && (
+                <Alert title="Stock holder tidak dapat dimuat" variant="warning" message="Daftar stock holder independent tidak tersedia, jadi hitungan fisik tidak dapat diisi dan pembukaan shift diblokir. Periksa status server lalu coba lagi." />
+              )}
+              {holders.map((h) => (
+                <FormField key={h.id} label={`Stok fisik ${h.name} (${h.unit})`} required>
+                  <IntegerInput label="" value={counts[h.id] ?? null} onChange={(v) => setCounts((prev) => ({ ...prev, [h.id]: v }))} min={0} placeholder="" required aria-label={`Stok fisik ${h.name}`} data-testid={h.id === 5 ? 'open-physical' : `open-physical-${h.id}`} />
+                </FormField>
+              ))}
               <FormField label="Kas pembuka (Rp)" required>
                 <CurrencyInput label="" value={floatCash} onChange={setFloatCash} min={0} placeholder="0" required aria-label="Kas pembuka" data-testid="open-float" />
               </FormField>

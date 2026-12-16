@@ -45,26 +45,31 @@ class MigrationTests(unittest.TestCase):
             return d.execute("pragma user_version").fetchone()[0]
 
     def _create_v4_fixture(self):
-        # Start from a real v5 database, then remove the v4.1 table and stamp v4.
-        schema.initialize_database(self.db)
+        # Start from a real pre-F3-EXT v5 database, then remove the v4.1 table and stamp v4.
+        # _apply_f3_ext dinonaktifkan hanya saat membentuk fixture pra-EXT agar
+        # jalur upgrade v4 yang diuji menjalankan aktivasi EXT secara nyata.
+        with patch.object(schema, "_apply_f3_ext", lambda d: None):
+            schema.initialize_database(self.db)
         with closing(connect_validated(self.db)) as d, d:
             d.execute("drop table if exists stock_discrepancy")
             d.execute("pragma user_version=4")
         self.assertEqual(self._version(), 4)
         self.assertNotIn("stock_discrepancy", self._columns())
 
-    def test_fresh_initialization_is_v5_with_14_columns(self):
+    def test_fresh_initialization_is_v5_with_ext_columns(self):
         schema.initialize_database(self.db)
         self.assertEqual(self._version(), 5)
-        self.assertEqual(len(self._columns()), 14)
+        # 14 kolom legacy v4.1 + 9 kolom F3-EXT (catalog_id..superseded_by_id).
+        self.assertEqual(len(self._columns()), 23)
         self.assertIn("idempotency_key", self._columns())
+        self.assertIn("catalog_id", self._columns())
 
     def test_v4_upgrade_adds_discrepancy_and_stamps_v5(self):
         self._create_v4_fixture()
         with closing(connect_validated(self.db)) as d:
             schema.upgrade(d, schema.ASSETS_DIR)
         self.assertEqual(self._version(), 5)
-        self.assertEqual(len(self._columns()), 14)
+        self.assertEqual(len(self._columns()), 23)
         self.assertIn("check_status", self._columns())
         self.assertIn("idempotency_key", self._columns())
 
@@ -76,7 +81,7 @@ class MigrationTests(unittest.TestCase):
         with closing(connect_validated(self.db)) as d:
             schema.upgrade(d, schema.ASSETS_DIR)
         self.assertEqual(self._version(), before)
-        self.assertEqual(len(self._columns()), 14)
+        self.assertEqual(len(self._columns()), 23)
 
     def test_discrepancy_idempotency_key_is_unique(self):
         schema.initialize_database(self.db)

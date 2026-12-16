@@ -112,7 +112,13 @@ class DeliveryReferenceTests(unittest.TestCase):
     def open_shift(self, auth, slot="Pagi", incoming=0, physical=None, float_cash=0):
         if physical is None:
             physical = self.stock() + incoming
-        return self.call(auth, "open", {"slot": slot, "incoming": incoming, "physical": physical, "float_cash": float_cash})
+        with closing(connect_validated(self.db)) as d:
+            holders = [row[0] for row in d.execute("select id from catalog where branch_id='PLAJU' and is_active=1 and stock_mode='independent' order by id")]
+            counts = []
+            for cid in holders:
+                bal = d.execute("select coalesce(sum(case type when 'awal' then quantity when 'masuk' then quantity else -quantity end),0) from stock_movement where branch_id='PLAJU' and catalog_id=?", (cid,)).fetchone()[0]
+                counts.append({"catalog_id": cid, "physical_quantity": physical if cid == 5 else bal})
+        return self.call(auth, "open", {"slot": slot, "incoming": incoming, "physical": physical, "inventory_counts": counts, "float_cash": float_cash})
 
     def close_shift(self, auth, duty_id):
         stock_now = self.stock()
@@ -133,7 +139,7 @@ class DeliveryReferenceTests(unittest.TestCase):
         return self.call(auth, "delivery-reference", {"operation_id": operation_id})
 
     def deliver(self, auth, duty_id, ref, operation_id, qty=10):
-        return self.call(auth, "delivery", {"shift": duty_id, "qty": qty, "ref": ref, "operation_id": operation_id})
+        return self.call(auth, "delivery", {"shift": duty_id, "items": [{"catalog_id": 5, "quantity": qty}], "ref": ref, "operation_id": operation_id})
 
     def test_first_allocation_sequences_and_idempotent_operation(self):
         with site(self.db) as httpd:
@@ -276,7 +282,7 @@ class DeliveryReferenceTests(unittest.TestCase):
                 self.assertEqual(status, 409, body)
                 self.assertEqual(self.stock(), before)
                 # Missing operation_id is a validation error.
-                status, body, _ = self.call(auth, "delivery", {"shift": duty_id, "qty": 10, "ref": "KRM-15122026-01"})
+                status, body, _ = self.call(auth, "delivery", {"shift": duty_id, "items": [{"catalog_id": 5, "quantity": 10}], "ref": "KRM-15122026-01"})
                 self.assertEqual(status, 400, body)
                 _, alloc, _ = self.allocate(auth, "op-owned-0001")
                 self.assertEqual(alloc["ref"], "KRM-15122026-01")

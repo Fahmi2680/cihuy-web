@@ -103,9 +103,15 @@ class ShiftOpenTests(unittest.TestCase):
         }
 
     def open_shift(self, auth, slot="Pagi", incoming=0, physical=0, float_cash=0):
+        with closing(connect_validated(self.db)) as d:
+            holders = [row[0] for row in d.execute("select id from catalog where branch_id='PLAJU' and is_active=1 and stock_mode='independent' order by id")]
+            counts = []
+            for cid in holders:
+                bal = d.execute("select coalesce(sum(case type when 'awal' then quantity when 'masuk' then quantity else -quantity end),0) from stock_movement where branch_id='PLAJU' and catalog_id=?", (cid,)).fetchone()[0]
+                counts.append({"catalog_id": cid, "physical_quantity": physical if cid == 5 else bal})
         return http_req(
             self._httpd, "POST", "open",
-            {"slot": slot, "incoming": incoming, "physical": physical, "float_cash": float_cash},
+            {"slot": slot, "incoming": incoming, "physical": physical, "inventory_counts": counts, "float_cash": float_cash},
             cookie=auth["Cookie"], token=auth["X-CSRF-Token"],
         )
 

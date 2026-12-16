@@ -29,6 +29,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import unicodedata
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -592,12 +593,69 @@ def _handle_report(handler: BaseHTTPRequestHandler) -> None:
 # ---------------------------------------------------------------------------
 # F3-A: Pembukaan shift (POST /api/open)
 # ---------------------------------------------------------------------------
+def _canonical_text(value):
+    if value is None or value == "":
+        return None
+    return unicodedata.normalize("NFC", value)
+
+
+def _delivery_fingerprint(branch_id, duty_id, receiver, ref, source, note, items):
+    """Fingerprint kanonis KRM (API_CONTRACT §13.2): SHA-256 atas JSON
+    terkunci (kunci terurut leksikografis, tanpa whitespace, items terurut
+    catalog_id, string NFC, kosong->null, v=f3ext-krm-v1)."""
+    payload = {
+        "branch_id": branch_id,
+        "duty_id": duty_id,
+        "items": [
+            {"catalog_id": item["catalog_id"], "quantity": item["quantity"]}
+            for item in sorted(items, key=lambda x: x["catalog_id"])
+        ],
+        "note": _canonical_text(note),
+        "receiver": receiver,
+        "ref": ref,
+        "source": _canonical_text(source),
+        "v": "f3ext-krm-v1",
+    }
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _catalog_balance(d, catalog_id):
+    row = d.execute(
+        "select coalesce(sum(case type when 'awal' then quantity when 'masuk' then quantity "
+        "else -quantity end),0) from stock_movement where branch_id=? and catalog_id=?",
+        (APPROVED_BRANCH, catalog_id),
+    ).fetchone()
+    return row[0]
+
+
+def _active_discrepancy(d, catalog_id):
+    return d.execute(
+        "select id,anchor_physical,anchor_book_stock,case_version from stock_discrepancy "
+        "where catalog_id=? and check_status in ('pending','recount_required')",
+        (catalog_id,),
+    ).fetchone()
+
+
+def _projected_quantity(d, catalog_id, book_quantity):
+    case = _active_discrepancy(d, catalog_id)
+    if case is None:
+        return book_quantity
+    return case[1] + (book_quantity - case[2])
+
+
 def _handle_open(handler: BaseHTTPRequestHandler) -> None:
     """POST /api/open — buka shift operasional.
 
-    Contract: {slot: 'Pagi'|'Sore', incoming: int>=0, physical: int>=0, float_cash: int>=0}
-    sys_open = stock() + incoming. Jika incoming > 0, catat delivery dan stock_movement
-    typu 'masuk'. one_open trigger mencegah lebih dari satu shift aktif.
+    Contract: {slot: 'Pagi'|'Sore', incoming: int>=0,
+    inventory_counts: [{catalog_id, physical_quantity}] untuk SETIAP holder
+    independent aktif PLAJU (termasuk ID 5), float_cash: int>=0}.
+    Field physical lama hanya alias kompatibilitas hitungan ID 5 dan harus
+    sama dengan inventory_counts ID 5 bila keduanya dikirim.
+    Ledger dibaca, penerimaan @open dicatat, audit per holder dan discrepancy
+    ditulis dalam satu transaksi BEGIN IMMEDIATE di bawah _SHIFT_MUTATION_LOCK;
+    respons sukses hanya setelah commit. sys_open ID 5 = saldo ledger ID 5 +
+    incoming (bila > 0 dicatat sebagai delivery @open + movement tertaut).
     """
     db_path = _get_db_path(handler)
     token = _get_session_token(handler)
@@ -626,8 +684,10 @@ def _handle_open(handler: BaseHTTPRequestHandler) -> None:
         _json_response(handler, 400, {"ok": False, "error": "Incoming harus bilangan bulat 0–1000000"})
         return
 
+    # Alias legacy hanya untuk ID 5; bila dikirim harus bilangan bulat >= 0
+    # dan (di dalam transaksi) sama dengan hitungan ID 5 pada inventory_counts.
     physical = body.get("physical")
-    if not _is_safe_int(physical, 0):
+    if physical is not None and not _is_safe_int(physical, 0):
         _json_response(handler, 400, {"ok": False, "error": "Stok fisik pembuka harus bilangan bulat non-negatif"})
         return
 
@@ -636,38 +696,119 @@ def _handle_open(handler: BaseHTTPRequestHandler) -> None:
         _json_response(handler, 400, {"ok": False, "error": "Kas pembuka harus bilangan bulat non-negatif"})
         return
 
+    raw_counts = body.get("inventory_counts")
+    if not isinstance(raw_counts, list) or not raw_counts:
+        _json_response(handler, 400, {"ok": False, "error": "Hitungan fisik setiap stock holder wajib diisi (inventory_counts)"})
+        return
+    counts = {}
+    for entry in raw_counts:
+        if not isinstance(entry, dict):
+            _json_response(handler, 400, {"ok": False, "error": "inventory_counts harus berisi objek catalog_id dan physical_quantity"})
+            return
+        cid = entry.get("catalog_id")
+        qty = entry.get("physical_quantity")
+        if type(cid) is not int or isinstance(cid, bool) or cid < 0 or not _is_safe_int(cid, 0):
+            _json_response(handler, 400, {"ok": False, "error": "catalog_id pada inventory_counts harus bilangan bulat"})
+            return
+        if not _is_safe_int(qty, 0):
+            _json_response(handler, 400, {"ok": False, "error": "physical_quantity harus bilangan bulat non-negatif"})
+            return
+        if cid in counts:
+            _json_response(handler, 400, {"ok": False, "error": "catalog_id duplikat pada inventory_counts"})
+            return
+        counts[cid] = qty
+
+    pending = None  # respons dikirim hanya SETELAH commit berhasil
     try:
-        with closing(connect_validated(db_path)) as d:
-            current_stock = stock(d)
-            sys_open = current_stock + incoming
-            cur = d.execute(
-                "INSERT INTO duty(user,slot,branch_id,sys_open,phys_open,float_cash) VALUES(?,?,?,?,?,?)",
-                (ctx["user"], slot, "PLAJU", sys_open, physical, float_cash),
-            )
-            duty_id = cur.lastrowid
-            if incoming:
-                d.execute(
-                    "INSERT INTO delivery(duty_id,receiver,ref,qty) VALUES(?,?,?,?)",
-                    (duty_id, ctx["user"], "@open", incoming),
+        with _SHIFT_MUTATION_LOCK, closing(connect_validated(db_path)) as d:
+            d.execute("BEGIN IMMEDIATE")
+            holders = [
+                r[0] for r in d.execute(
+                    "select id from catalog where branch_id=? and is_active=1 "
+                    "and stock_mode='independent' order by id",
+                    (APPROVED_BRANCH,),
+                ).fetchall()
+            ]
+            if set(counts) != set(holders):
+                d.rollback()
+                pending = (400, {"ok": False, "error": "Hitungan fisik wajib lengkap tepat satu per stock holder independent aktif"})
+            elif SHARED_STOCK_ID not in counts:
+                d.rollback()
+                pending = (400, {"ok": False, "error": "Hitungan fisik stok gabungan ID 5 wajib diisi"})
+            elif physical is not None and physical != counts.get(SHARED_STOCK_ID):
+                d.rollback()
+                pending = (400, {"ok": False, "error": "physical harus sama dengan hitungan fisik ID 5 pada inventory_counts"})
+            else:
+                # Snapshot ledger dibaca SEBELUM penulisan apa pun, di dalam
+                # kunci tulis yang sama dengan delivery/close.
+                books = {}
+                projected_by_holder = {}
+                for cid in holders:
+                    book = _catalog_balance(d, cid) + (incoming if cid == SHARED_STOCK_ID else 0)
+                    books[cid] = book
+                    projected_by_holder[cid] = _projected_quantity(d, cid, book)
+                sys_open = books[SHARED_STOCK_ID]
+                cur = d.execute(
+                    "INSERT INTO duty(user,slot,branch_id,sys_open,phys_open,float_cash) VALUES(?,?,?,?,?,?)",
+                    (ctx["user"], slot, APPROVED_BRANCH, sys_open, counts[SHARED_STOCK_ID], float_cash),
                 )
-                d.execute(
-                    "INSERT INTO stock_movement(branch_id,catalog_id,type,quantity,actor,reference_id,reason) VALUES('PLAJU',5,'masuk',?,?,?,?)",
-                    (incoming, ctx["user"], "@open", "Stok masuk saat buka shift"),
-                )
-            d.commit()
-            final_stock = stock(d)
+                duty_id = cur.lastrowid
+                if incoming:
+                    d.execute(
+                        "INSERT INTO delivery(duty_id,ref,receiver,source,received_at) VALUES(?,?,?,'Kiriman owner',CURRENT_TIMESTAMP)",
+                        (duty_id, "@open", ctx["user"]),
+                    )
+                    cur_mov = d.execute(
+                        "INSERT INTO stock_movement(branch_id,catalog_id,type,quantity,actor,reference_id,reason) VALUES('PLAJU',5,'masuk',?,?,?,?)",
+                        (incoming, ctx["user"], "@open", "Stok masuk saat buka shift"),
+                    )
+                    cat5 = d.execute("select name,unit from catalog where id=5").fetchone()
+                    d.execute(
+                        "INSERT INTO delivery_item(duty_id,ref,catalog_id,quantity,historical_name,unit_snapshot,stock_movement_id) VALUES(?,?,?,?,?,?,?)",
+                        (duty_id, "@open", 5, incoming, cat5[0], cat5[1], cur_mov.lastrowid),
+                    )
+                for cid in holders:
+                    book = books[cid]
+                    projected = projected_by_holder[cid]
+                    phys = counts[cid]
+                    count_cur = d.execute(
+                        "INSERT INTO duty_inventory_count(duty_id,catalog_id,stage,system_quantity,physical_quantity,difference,counted_by) VALUES(?,?,'open',?,?,?,?)",
+                        (duty_id, cid, projected, phys, phys - projected, ctx["user"]),
+                    )
+                    active_case = _active_discrepancy(d, cid)
+                    if active_case is not None and phys == book:
+                        d.execute(
+                            "UPDATE stock_discrepancy SET check_status='reconciled_without_adjustment', "
+                            "anchor_physical=?, anchor_book_stock=?, case_version=case_version+1, "
+                            "resolved_by=?, resolved_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'), "
+                            "resolution_reason='Stok fisik sesuai buku saat pemeriksaan pembukaan' WHERE id=?",
+                            (phys, book, ctx["user"], active_case[0]),
+                        )
+                    elif active_case is not None:
+                        d.execute(
+                            "UPDATE stock_discrepancy SET duty_id=?, sys_stock_at_audit=?, phys_stock_at_audit=?, diff=?, "
+                            "anchor_physical=?, anchor_book_stock=?, case_version=case_version+1, inventory_count_id=? WHERE id=?",
+                            (duty_id, projected, phys, phys - projected, phys, book, count_cur.lastrowid, active_case[0]),
+                        )
+                    elif phys != book:
+                        d.execute(
+                            "INSERT INTO stock_discrepancy"
+                            "(duty_id,sys_stock_at_audit,phys_stock_at_audit,diff,reason,reporter,reported_at,check_status,idempotency_key,catalog_id,inventory_count_id,anchor_physical,anchor_book_stock,case_version) "
+                            "VALUES(?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now'),'pending',?,?, ?,?, ?,1)",
+                            (duty_id, book, phys, phys - book, "Selisih stok pembuka", ctx["user"], f"open-{duty_id}-{cid}", cid, count_cur.lastrowid, phys, book),
+                        )
+                d.commit()
+                pending = (200, {"ok": True, "stock": stock(d)})
     except sqlite3.IntegrityError as exc:
         msg = str(exc)
         if "one_open" in msg or "Masih ada shift aktif" in msg:
-            _json_response(handler, 409, {"ok": False, "error": "Masih ada shift aktif pada cabang ini"})
-            return
-        _json_response(handler, 400, {"ok": False, "error": msg})
-        return
-    except sqlite3.Error as exc:
-        _json_response(handler, 503, {"ok": False, "error": "Tidak dapat membuka shift"})
-        return
-
-    _json_response(handler, 200, {"ok": True, "stock": final_stock})
+            pending = (409, {"ok": False, "error": "Masih ada shift aktif pada cabang ini"})
+        else:
+            pending = (400, {"ok": False, "error": msg})
+    except sqlite3.Error:
+        pending = (503, {"ok": False, "error": "Tidak dapat membuka shift"})
+    if pending is not None:
+        _json_response(handler, pending[0], pending[1])
 
 
 # ---------------------------------------------------------------------------
@@ -811,14 +952,15 @@ def _handle_delivery_reference(handler: BaseHTTPRequestHandler) -> None:
 
 
 def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
-    """POST /api/delivery — terima kiriman stok (EP-005).
+    """POST /api/delivery — terima kiriman stok multi-item (EP-005, F3-EXT).
 
-    Request: { shift: int (aktif, milik operator), qty: int 1–1000000,
-              ref: string (nomor KRM hasil POST /api/delivery-reference),
-              operation_id: string (wajib untuk action receive; identitas operasi alokasi) }
-    Response: { ok: true, stock: int, duplicate?: bool }
-    Ref unik per (duty_id, ref): ulangan dengan qty sama idempoten (tidak menambah
-    stok kedua kali); qty berbeda 409. Stok hanya berubah sekali.
+    Receive: {shift, ref, operation_id, items:[{catalog_id, quantity}],
+    source?, note?} — qty ditolak (400). Satu header + detail per item +
+    satu stock_movement 'masuk' per detail + konsumsi alokasi, atomik.
+    Idempoten per operation_id+fingerprint; beda payload 409 tanpa mutasi
+    kedua. Status: legacy {shift,ref,qty} tetap didukung; status baru
+    {shift,ref,operation_id} empat outcome (recorded/not_recorded/
+    unverifiable 200, conflict 409) — lihat API_CONTRACT §13.2.
     """
     parsed, err = _auth_ctx(handler)
     if err:
@@ -831,13 +973,9 @@ def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
         return
 
     shift = body.get("shift")
-    qty = body.get("qty")
     ref = body.get("ref")
     if not _is_safe_int(shift, 0):
         _json_response(handler, 400, {"ok": False, "error": "shift harus bilangan bulat"})
-        return
-    if type(qty) is not int or isinstance(qty, bool) or not (1 <= qty <= 1000000):
-        _json_response(handler, 400, {"ok": False, "error": "qty harus bilangan bulat 1–1000000"})
         return
     if not isinstance(ref, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,47}", ref):
         _json_response(handler, 400, {"ok": False, "error": "ref 1–48 karakter (huruf, angka, titik, garis)"})
@@ -845,53 +983,203 @@ def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
 
     action = body.get("action", "receive")
     if action == "status":
+        if "qty" in body:
+            # Status legacy {shift, ref, qty}: dipertahankan selama masa
+            # kompatibilitas; qty adalah agregat SUM(detail) (API_CONTRACT §13.2).
+            qty = body.get("qty")
+            if type(qty) is not int or isinstance(qty, bool) or not (1 <= qty <= 1000000):
+                _json_response(handler, 400, {"ok": False, "error": "qty harus bilangan bulat 1–1000000"})
+                return
+            try:
+                with closing(connect_validated(db_path)) as d:
+                    row = d.execute(
+                        "select receiver,(select coalesce(sum(quantity),0) from delivery_item i "
+                        "where i.duty_id=delivery.duty_id and i.ref=delivery.ref) "
+                        "from delivery where duty_id=? and ref=?",
+                        (shift, ref),
+                    ).fetchone()
+                    if not row:
+                        state = "not_recorded"
+                    elif row[0] == ctx["user"] and row[1] == qty:
+                        state = "recorded"
+                    else:
+                        state = "conflict"
+            except sqlite3.Error:
+                _json_response(handler, 503, {"ok": False, "error": "Status kiriman tidak tersedia"})
+                return
+            _json_response(handler, 200, {
+                "ok": True, "action": "status", "shift": shift, "ref": ref,
+                "qty": qty, "state": state,
+            })
+            return
+        # Status baru {shift, ref, operation_id}: empat outcome (§13.2).
+        # Backend tidak menghitung fingerprint dari request; fingerprint
+        # tersimpan dikembalikan apa adanya (historis boleh null).
+        operation_id = body.get("operation_id")
+        if not isinstance(operation_id, str) or not _DELIVERY_OPERATION_ID_RE.fullmatch(operation_id):
+            _json_response(handler, 400, {"ok": False, "error": "operation_id kiriman wajib untuk memeriksa status kiriman"})
+            return
         try:
             with closing(connect_validated(db_path)) as d:
-                row = d.execute(
-                    "select receiver,qty from delivery where duty_id=? and ref=?",
+                head = d.execute(
+                    "select receiver,operation_id,payload_fingerprint from delivery where duty_id=? and ref=?",
                     (shift, ref),
                 ).fetchone()
-                if not row:
-                    state = "not_recorded"
-                elif row[0] == ctx["user"] and row[1] == qty:
-                    state = "recorded"
-                else:
-                    state = "conflict"
+                if head is None:
+                    _json_response(handler, 200, {"ok": True, "action": "status", "state": "not_recorded", "ref": ref, "fingerprint": None, "items": []})
+                    return
+                if head[0] != ctx["user"]:
+                    _json_response(handler, 409, {"ok": False, "action": "status", "state": "conflict", "ref": ref})
+                    return
+                alloc_op = d.execute(
+                    "select operation_id,reference,operator,shift_id,consumed_at from delivery_reference_allocation where operation_id=?",
+                    (operation_id,),
+                ).fetchone()
+                alloc_ref = d.execute(
+                    "select operation_id,reference,operator,shift_id,consumed_at from delivery_reference_allocation where reference=?",
+                    (ref,),
+                ).fetchone()
+
+                def _conflict():
+                    _json_response(handler, 409, {"ok": False, "action": "status", "state": "conflict", "ref": ref})
+
+                def _unverifiable():
+                    _json_response(handler, 200, {"ok": True, "action": "status", "state": "unverifiable", "ref": ref, "fingerprint": None, "items": []})
+
+                if head[1] is not None:
+                    if head[1] != operation_id:
+                        _conflict()
+                        return
+                    gate_ok = (
+                        alloc_op is not None
+                        and alloc_op[1] == ref
+                        and alloc_op[2] == ctx["user"]
+                        and alloc_op[2] == head[0]
+                        and int(alloc_op[3]) == shift
+                        and alloc_op[4] is not None
+                    )
+                    if not gate_ok:
+                        if alloc_ref is not None and alloc_ref[4] is not None and alloc_ref[0] != operation_id:
+                            _conflict()
+                        else:
+                            _unverifiable()
+                        return
+                    recorded_items = [
+                        {"catalog_id": r[0], "quantity": r[1]}
+                        for r in d.execute(
+                            "select catalog_id,quantity from delivery_item where duty_id=? and ref=? order by catalog_id",
+                            (shift, ref),
+                        ).fetchall()
+                    ]
+                    _json_response(handler, 200, {"ok": True, "action": "status", "state": "recorded", "ref": ref, "fingerprint": head[2], "items": recorded_items})
+                    return
+                # Header historis ber-operation_id NULL: NULL bukan wildcard.
+                if alloc_op is not None and alloc_op[4] is None:
+                    _conflict()
+                    return
+                if alloc_ref is not None and alloc_ref[4] is not None and alloc_ref[0] != operation_id:
+                    _conflict()
+                    return
+                _unverifiable()
+                return
         except sqlite3.Error:
             _json_response(handler, 503, {"ok": False, "error": "Status kiriman tidak tersedia"})
             return
-        _json_response(handler, 200, {
-            "ok": True, "action": "status", "shift": shift, "ref": ref,
-            "qty": qty, "state": state,
-        })
-        return
     if action != "receive":
         _json_response(handler, 400, {"ok": False, "error": "action kiriman tidak dikenal"})
+        return
+    if "qty" in body:
+        _json_response(handler, 400, {"ok": False, "error": "Penerimaan baru wajib memakai items; qty tidak lagi diterima"})
         return
     operation_id = body.get("operation_id")
     if not isinstance(operation_id, str) or not _DELIVERY_OPERATION_ID_RE.fullmatch(operation_id):
         _json_response(handler, 400, {"ok": False, "error": "operation_id kiriman wajib untuk menerima kiriman"})
         return
+    source = body.get("source")
+    note = body.get("note")
+    if source is not None and not isinstance(source, str):
+        _json_response(handler, 400, {"ok": False, "error": "source harus teks"})
+        return
+    if note is not None and not isinstance(note, str):
+        _json_response(handler, 400, {"ok": False, "error": "note harus teks"})
+        return
+    for _text_value in (source, note):
+        if isinstance(_text_value, str):
+            try:
+                _text_value.encode("utf-8")
+            except UnicodeEncodeError:
+                _json_response(handler, 400, {"ok": False, "error": "source/note harus teks UTF-8 valid"})
+                return
+    raw_items = body.get("items")
+    if not isinstance(raw_items, list) or not raw_items:
+        _json_response(handler, 400, {"ok": False, "error": "items wajib array non-kosong"})
+        return
+    items = []
+    seen_catalog = set()
+    for entry in raw_items:
+        if not isinstance(entry, dict):
+            _json_response(handler, 400, {"ok": False, "error": "item harus objek catalog_id dan quantity"})
+            return
+        cid = entry.get("catalog_id")
+        quantity = entry.get("quantity")
+        if type(cid) is not int or isinstance(cid, bool) or not _is_safe_int(cid, 0):
+            _json_response(handler, 400, {"ok": False, "error": "catalog_id harus bilangan bulat"})
+            return
+        if type(quantity) is not int or isinstance(quantity, bool) or not (1 <= quantity <= 1000000):
+            _json_response(handler, 400, {"ok": False, "error": "quantity harus bilangan bulat 1–1000000"})
+            return
+        if cid in seen_catalog:
+            _json_response(handler, 400, {"ok": False, "error": "catalog_id duplikat dalam satu kiriman"})
+            return
+        seen_catalog.add(cid)
+        items.append({"catalog_id": cid, "quantity": quantity})
+    fingerprint = _delivery_fingerprint(APPROVED_BRANCH, shift, ctx["user"], ref, source, note, items)
+    sorted_items = sorted(items, key=lambda x: x["catalog_id"])
+    resp_items = []
 
     try:
         with _SHIFT_MUTATION_LOCK, closing(connect_validated(db_path)) as d:
             d.execute("BEGIN IMMEDIATE")
             prev = d.execute(
-                "select receiver, qty from delivery where duty_id=? and ref=?",
+                "select receiver, operation_id, payload_fingerprint from delivery where duty_id=? and ref=?",
                 (shift, ref),
             ).fetchone()
             if prev:
-                if prev[0] != ctx["user"] or prev[1] != qty:
+                if prev[0] != ctx["user"] or prev[1] is None or prev[1] != operation_id:
                     d.rollback()
                     _json_response(
                         handler, 409,
                         {"ok": False, "error": "Nomor kiriman sudah digunakan; periksa data."},
                     )
                     return
-                # Idempoten: referensi sama + qty sama → tidak ada gerakan stok baru.
+                prev_items = [
+                    {"catalog_id": r[0], "quantity": r[1]}
+                    for r in d.execute(
+                        "select catalog_id,quantity from delivery_item where duty_id=? and ref=? order by catalog_id",
+                        (shift, ref),
+                    ).fetchall()
+                ]
+                if prev[2] is not None:
+                    is_duplicate = prev[2] == fingerprint
+                else:
+                    # Fingerprint historis NULL tidak pernah dikarang dan
+                    # kesamaan items bukan bukti kesamaan payload penuh.
+                    is_duplicate = False
+                if not is_duplicate:
+                    d.rollback()
+                    _json_response(
+                        handler, 409,
+                        {"ok": False, "error": "Nomor kiriman sudah digunakan; periksa data."},
+                    )
+                    return
+                # Idempoten: operation_id + payload sama → tidak ada mutasi baru.
                 dup_stock = stock(d)
+                dup_items = [
+                    {"catalog_id": i["catalog_id"], "quantity": i["quantity"], "system_quantity": _catalog_balance(d, i["catalog_id"])}
+                    for i in prev_items
+                ]
                 d.rollback()
-                _json_response(handler, 200, {"ok": True, "stock": dup_stock, "duplicate": True})
+                _json_response(handler, 200, {"ok": True, "ref": ref, "duplicate": True, "stock": dup_stock, "items": dup_items})
                 return
             if not d.execute(
                 "select 1 from duty where id=? and user=? and closed is null",
@@ -914,15 +1202,34 @@ def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
                 d.rollback()
                 _json_response(handler, 409, {"ok": False, "error": "Nomor kiriman tidak terdaftar untuk operasi ini"})
                 return
+            catalog_rows = {}
+            for item in sorted_items:
+                crow = d.execute(
+                    "select name,unit,branch_id,is_active,stock_mode from catalog where id=?",
+                    (item["catalog_id"],),
+                ).fetchone()
+                if crow is None or crow[2] != APPROVED_BRANCH or crow[3] != 1 or crow[4] != "independent":
+                    d.rollback()
+                    _json_response(handler, 400, {"ok": False, "error": "Produk kiriman tidak memenuhi syarat penerimaan"})
+                    return
+                catalog_rows[item["catalog_id"]] = crow
             d.execute(
-                "INSERT INTO delivery(duty_id,receiver,ref,qty) VALUES(?,?,?,?)",
-                (shift, ctx["user"], ref, qty),
+                "INSERT INTO delivery(duty_id,ref,receiver,source,received_at,operation_id,payload_fingerprint,note) "
+                "VALUES(?,?,?,?,CURRENT_TIMESTAMP,?,?,?)",
+                (shift, ref, ctx["user"], source, operation_id, fingerprint, note),
             )
-            d.execute(
-                "INSERT INTO stock_movement(branch_id,catalog_id,type,quantity,actor,reference_id,reason) "
-                "VALUES('PLAJU',5,'masuk',?,?,?,?)",
-                (qty, ctx["user"], ref, "Stok masuk kiriman"),
-            )
+            for item in sorted_items:
+                mov = d.execute(
+                    "INSERT INTO stock_movement(branch_id,catalog_id,type,quantity,actor,reference_id,reason) "
+                    "VALUES('PLAJU',?,'masuk',?,?,?,?)",
+                    (item["catalog_id"], item["quantity"], ctx["user"], ref, "Stok masuk kiriman"),
+                )
+                crow = catalog_rows[item["catalog_id"]]
+                d.execute(
+                    "INSERT INTO delivery_item(duty_id,ref,catalog_id,quantity,historical_name,unit_snapshot,stock_movement_id) "
+                    "VALUES(?,?,?,?,?,?,?)",
+                    (shift, ref, item["catalog_id"], item["quantity"], crow[0], crow[1], mov.lastrowid),
+                )
             consumed = d.execute(
                 "UPDATE delivery_reference_allocation SET consumed_at=current_timestamp "
                 "WHERE operation_id=? AND reference=? AND consumed_at IS NULL",
@@ -933,6 +1240,10 @@ def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
                 _json_response(handler, 409, {"ok": False, "error": "Nomor kiriman tidak terdaftar untuk operasi ini"})
                 return
             final_stock = stock(d)
+            resp_items = [
+                {"catalog_id": i["catalog_id"], "quantity": i["quantity"], "system_quantity": _catalog_balance(d, i["catalog_id"])}
+                for i in sorted_items
+            ]
             d.commit()
     except sqlite3.IntegrityError as exc:
         msg = str(exc)
@@ -945,12 +1256,18 @@ def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
             try:
                 with closing(connect_validated(db_path)) as d2:
                     prev = d2.execute(
-                        "select receiver, qty from delivery where duty_id=? and ref=?",
+                        "select receiver, operation_id, payload_fingerprint from delivery where duty_id=? and ref=?",
                         (shift, ref),
                     ).fetchone()
-                    if prev and prev[0] == ctx["user"] and prev[1] == qty:
-                        _json_response(handler, 200, {"ok": True, "stock": stock(d2), "duplicate": True})
-                        return
+                    if prev and prev[0] == ctx["user"] and prev[1] == operation_id:
+                        race_dup = prev[2] is not None and prev[2] == fingerprint
+                        if race_dup:
+                            race_resp = [
+                                {"catalog_id": i["catalog_id"], "quantity": i["quantity"], "system_quantity": _catalog_balance(d2, i["catalog_id"])}
+                                for i in sorted_items
+                            ]
+                            _json_response(handler, 200, {"ok": True, "ref": ref, "duplicate": True, "stock": stock(d2), "items": race_resp})
+                            return
             except sqlite3.Error:
                 pass
             _json_response(handler, 409, {"ok": False, "error": "Nomor kiriman sudah digunakan; periksa data."})
@@ -960,7 +1277,7 @@ def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
     except sqlite3.Error:
         _json_response(handler, 503, {"ok": False, "error": "Gagal menerima kiriman"})
         return
-    _json_response(handler, 200, {"ok": True, "stock": final_stock})
+    _json_response(handler, 200, {"ok": True, "ref": ref, "duplicate": False, "stock": final_stock, "items": resp_items})
 
 
 def _handle_preview_close(handler: BaseHTTPRequestHandler) -> None:
@@ -1139,16 +1456,37 @@ def _handle_close(handler: BaseHTTPRequestHandler) -> None:
                         )
                         if cur.rowcount != 1:
                             pending = (409, {"ok": False, "error": "Shift bukan milik kasir atau sudah ditutup"})
-                        elif phys_diff != 0:
-                            d.execute(
-                                "INSERT INTO stock_discrepancy"
-                                "(duty_id,sys_stock_at_audit,phys_stock_at_audit,diff,reason,reporter,reported_at,check_status,idempotency_key) "
-                                "VALUES(?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now'),'pending',?)",
-                                (shift, system, physical, phys_diff, reason, ctx["user"], idem),
-                            )
-                            d.commit()
-                            pending = (200, {"ok": True, "expected": expected, "cash_diff": cash_diff, "phys_diff": phys_diff})
                         else:
+                            # F3-EXT model A: observasi penutupan holder id 5
+                            # dicatat per duty; kasus aktif diperbarui anch-nya,
+                            # tidak pernah dibuat kasus pending kedua (plan §3.1).
+                            active_case = _active_discrepancy(d, 5)
+                            projected = _projected_quantity(d, 5, system)
+                            count_cur = d.execute(
+                                "INSERT INTO duty_inventory_count(duty_id,catalog_id,stage,system_quantity,physical_quantity,difference,counted_by) VALUES(?,5,'close',?,?,?,?)",
+                                (shift, projected, physical, physical - projected, ctx["user"]),
+                            )
+                            if active_case is not None and physical == system:
+                                d.execute(
+                                    "UPDATE stock_discrepancy SET check_status='reconciled_without_adjustment', "
+                                    "anchor_physical=?, anchor_book_stock=?, case_version=case_version+1, "
+                                    "resolved_by=?, resolved_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'), "
+                                    "resolution_reason='Stok fisik sesuai buku saat pemeriksaan penutupan' WHERE id=?",
+                                    (physical, system, ctx["user"], active_case[0]),
+                                )
+                            elif active_case is not None:
+                                d.execute(
+                                    "UPDATE stock_discrepancy SET duty_id=?, sys_stock_at_audit=?, phys_stock_at_audit=?, diff=?, "
+                                    "anchor_physical=?, anchor_book_stock=?, case_version=case_version+1, inventory_count_id=? WHERE id=?",
+                                    (shift, projected, physical, physical - projected, physical, system, count_cur.lastrowid, active_case[0]),
+                                )
+                            elif phys_diff != 0:
+                                d.execute(
+                                    "INSERT INTO stock_discrepancy"
+                                    "(duty_id,sys_stock_at_audit,phys_stock_at_audit,diff,reason,reporter,reported_at,check_status,idempotency_key,catalog_id,inventory_count_id,anchor_physical,anchor_book_stock,case_version) "
+                                    "VALUES(?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now'),'pending',?,5,?,?,?,1)",
+                                    (shift, system, physical, phys_diff, reason, ctx["user"], idem, count_cur.lastrowid, physical, system),
+                                )
                             d.commit()
                             pending = (200, {"ok": True, "expected": expected, "cash_diff": cash_diff, "phys_diff": phys_diff})
     except sqlite3.IntegrityError as exc:
@@ -1193,18 +1531,29 @@ def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
             if action == "list":
                 if ctx["role"] == ROLE_OWNER:
                     rows = d.execute(
-                        "select id,name,price,type,unit,branch_id,is_active,photo_ref "
-                        "from catalog where price>0 or id=? order by id",
+                        "select c.id,c.name,c.price,c.type,c.unit,c.branch_id,c.is_active,c.photo_ref,"
+                        "c.category_id,pc.name as category_name,c.stock_mode,c.is_internal "
+                        "from catalog c left join product_category pc on pc.id=c.category_id "
+                        "where c.price>0 or c.id=? order by c.id",
                         (SHARED_STOCK_ID,),
                     ).fetchall()
                 else:
                     rows = d.execute(
-                        "select c.id,c.name,c.price,c.type,c.unit,c.branch_id,c.is_active,c.photo_ref "
-                        "from catalog c where c.is_active=1 and c.price>0 and (c.type<>'paket' or exists ("
-                        "select 1 from package_composition pc where pc.package_id=c.id "
-                        "and pc.component_id=? and pc.quantity=?)) order by c.id",
+                        "select c.id,c.name,c.price,c.type,c.unit,c.branch_id,c.is_active,c.photo_ref,"
+                        "c.category_id,pc.name as category_name,c.stock_mode,c.is_internal "
+                        "from catalog c left join product_category pc on pc.id=c.category_id "
+                        "where c.is_active=1 and c.price>0 and (c.type<>'paket' or exists ("
+                        "select 1 from package_composition pc2 where pc2.package_id=c.id "
+                        "and pc2.component_id=? and pc2.quantity=?)) order by c.id",
                         (SHARED_STOCK_ID, SHARED_STOCK_QTY),
                     ).fetchall()
+                pending = (200, {"ok": True, "catalog": [dict(r) for r in rows]})
+            elif action == "delivery-items":
+                rows = d.execute(
+                    "select id,name,unit,stock_mode,is_internal from catalog "
+                    "where branch_id=? and is_active=1 and stock_mode='independent' order by id",
+                    (APPROVED_BRANCH,),
+                ).fetchall()
                 pending = (200, {"ok": True, "catalog": [dict(r) for r in rows]})
             elif action == "add":
                 if ctx["role"] != ROLE_OWNER:
@@ -1231,11 +1580,27 @@ def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
                         # R01: create packages as inactive drafts. The request
                         # body cannot publish one by setting is_active.
                         initial_active = 0 if cat_type == "paket" else 1
-                        cur = d.execute(
-                            "INSERT INTO catalog(name,price,type,unit,branch_id,is_active) VALUES(?,?,?,?,?,?)",
-                            (name.strip(), price, cat_type, unit.strip(), branch, initial_active),
-                        )
-                        pending = (200, {"ok": True, "id": cur.lastrowid})
+                        stock_mode = body.get("stock_mode")
+                        category_id = body.get("category_id")
+                        if stock_mode is not None and stock_mode not in ("independent", "shared_pool", "untracked"):
+                            pending = (400, {"ok": False, "error": "stock_mode tidak dikenal"})
+                        elif initial_active == 1 and stock_mode is None:
+                            pending = (400, {"ok": False, "error": "stock_mode wajib untuk produk aktif"})
+                        elif (
+                            category_id is None
+                            or type(category_id) is not int
+                            or isinstance(category_id, bool)
+                            or not d.execute(
+                                "select 1 from product_category where id=? and is_active=1", (category_id,)
+                            ).fetchone()
+                        ):
+                            pending = (400, {"ok": False, "error": "Kategori wajib dipilih dan harus aktif untuk produk baru"})
+                        else:
+                            cur = d.execute(
+                                "INSERT INTO catalog(name,price,type,unit,branch_id,is_active,stock_mode,category_id) VALUES(?,?,?,?,?,?,?,?)",
+                                (name.strip(), price, cat_type, unit.strip(), branch, initial_active, stock_mode, category_id),
+                            )
+                            pending = (200, {"ok": True, "id": cur.lastrowid})
             elif action == "update":
                 if ctx["role"] != ROLE_OWNER:
                     pending = (403, {"ok": False, "error": "Akses ditolak; hanya owner"})
@@ -1255,23 +1620,47 @@ def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
                     elif type(is_active) is not int or isinstance(is_active, bool) or is_active not in (0, 1):
                         pending = (400, {"ok": False, "error": "is_active harus 0 atau 1"})
                     else:
-                        existing = d.execute("SELECT type FROM catalog WHERE id=?", (cid,)).fetchone()
+                        existing = d.execute(
+                            "SELECT type,stock_mode,category_id FROM catalog WHERE id=?", (cid,)
+                        ).fetchone()
                         if existing is None:
                             pending = (404, {"ok": False, "error": "Produk tidak ditemukan"})
-                        elif is_active == 1 and existing[0] == "paket" and not d.execute(
-                            "SELECT 1 FROM package_composition WHERE package_id=? AND component_id=? AND quantity=?",
-                            (cid, SHARED_STOCK_ID, SHARED_STOCK_QTY),
-                        ).fetchone():
-                            pending = (400, {"ok": False, "error": "Paket aktif membutuhkan komposisi kanonik stok gabungan 5 x 8"})
                         else:
-                            cur = d.execute(
-                                "UPDATE catalog SET name=?, price=?, is_active=? WHERE id=?",
-                                (name.strip(), price, is_active, cid),
+                            final_mode = body.get("stock_mode", existing[1])
+                            final_category = body.get("category_id", existing[2])
+                            has_history = bool(
+                                d.execute("select 1 from sale_item where catalog_id=? limit 1", (cid,)).fetchone()
+                                or d.execute("select 1 from stock_movement where catalog_id=? limit 1", (cid,)).fetchone()
                             )
-                            if cur.rowcount != 1:
-                                pending = (404, {"ok": False, "error": "Produk tidak ditemukan"})
+                            if final_mode is not None and final_mode not in ("independent", "shared_pool", "untracked"):
+                                pending = (400, {"ok": False, "error": "stock_mode tidak dikenal"})
+                            elif is_active == 1 and final_mode not in ("independent", "shared_pool", "untracked"):
+                                pending = (400, {"ok": False, "error": "stock_mode valid wajib sebelum produk diaktifkan"})
+                            elif has_history and final_mode != existing[1]:
+                                pending = (400, {"ok": False, "error": "Perubahan stock_mode setelah histori penjualan atau mutasi tidak diperbolehkan melalui edit katalog biasa"})
+                            elif "category_id" in body and (
+                                final_category is None
+                                or type(final_category) is not int
+                                or isinstance(final_category, bool)
+                                or not d.execute(
+                                    "select 1 from product_category where id=? and is_active=1", (final_category,)
+                                ).fetchone()
+                            ):
+                                pending = (400, {"ok": False, "error": "Kategori tidak dikenal atau tidak aktif"})
+                            elif is_active == 1 and existing[0] == "paket" and not d.execute(
+                                "SELECT 1 FROM package_composition WHERE package_id=? AND component_id=? AND quantity=?",
+                                (cid, SHARED_STOCK_ID, SHARED_STOCK_QTY),
+                            ).fetchone():
+                                pending = (400, {"ok": False, "error": "Paket aktif membutuhkan komposisi kanonik stok gabungan 5 x 8"})
                             else:
-                                pending = (200, {"ok": True})
+                                cur = d.execute(
+                                    "UPDATE catalog SET name=?, price=?, is_active=?, stock_mode=?, category_id=? WHERE id=?",
+                                    (name.strip(), price, is_active, final_mode, final_category, cid),
+                                )
+                                if cur.rowcount != 1:
+                                    pending = (404, {"ok": False, "error": "Produk tidak ditemukan"})
+                                else:
+                                    pending = (200, {"ok": True})
             else:
                 pending = (400, {"ok": False, "error": "action tidak dikenal"})
     except sqlite3.Error:
@@ -1281,6 +1670,88 @@ def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
         _json_response(handler, pending[0], pending[1])
 
 
+
+
+def _handle_product_category(handler: BaseHTTPRequestHandler) -> None:
+    """POST /api/product-category — master kategori produk (EP-NEW-008, §13.6).
+
+    list: semua peran terautentikasi. add/update: owner only. Nama wajib
+    non-kosong dan unik setelah trim/normalisasi case-insensitive. Kategori
+    tidak dihapus; nonaktifkan lewat update is_active=0.
+    """
+    parsed, err = _auth_ctx(handler)
+    if err:
+        return
+    db_path, ctx = parsed
+    try:
+        body = _parse_json(handler)
+    except ValueError as exc:
+        _json_response(handler, 400, {"ok": False, "error": str(exc)})
+        return
+    action = body.get("action")
+    pending = None
+    try:
+        with closing(connect_validated(db_path)) as d, d:
+            if action == "list":
+                rows = d.execute(
+                    "select id,name,is_active from product_category order by id"
+                ).fetchall()
+                pending = (200, {"ok": True, "categories": [dict(r) for r in rows]})
+            elif action in ("add", "update"):
+                if ctx["role"] != ROLE_OWNER:
+                    pending = (403, {"ok": False, "error": "Akses ditolak; hanya owner"})
+                else:
+                    name = body.get("name")
+                    cid = body.get("id")
+                    if action == "update" and not _is_safe_int(cid, 0):
+                        pending = (400, {"ok": False, "error": "id harus bilangan bulat"})
+                    elif action == "update" and not d.execute(
+                        "select 1 from product_category where id=?", (cid,)
+                    ).fetchone():
+                        pending = (404, {"ok": False, "error": "Kategori tidak ditemukan"})
+                    elif name is not None and (not isinstance(name, str) or not name.strip()):
+                        pending = (400, {"ok": False, "error": "Nama kategori wajib diisi"})
+                    elif name is None and action == "add":
+                        pending = (400, {"ok": False, "error": "Nama kategori wajib diisi"})
+                    elif "is_active" in body and (type(body.get("is_active")) is not int or body.get("is_active") not in (0, 1)):
+                        pending = (400, {"ok": False, "error": "is_active harus 0 atau 1"})
+                    else:
+                        clean = name.strip() if isinstance(name, str) else None
+                        clash = None
+                        if clean is not None:
+                            if action == "add":
+                                clash = d.execute(
+                                    "select 1 from product_category where lower(name)=lower(?)", (clean,)
+                                ).fetchone()
+                            else:
+                                clash = d.execute(
+                                    "select 1 from product_category where lower(name)=lower(?) and id<>?",
+                                    (clean, cid),
+                                ).fetchone()
+                        if clash:
+                            pending = (400, {"ok": False, "error": "Nama kategori sudah digunakan"})
+                        elif action == "add":
+                            cur = d.execute(
+                                "insert into product_category(name,is_active) values(?,?)",
+                                (clean, body.get("is_active", 1)),
+                            )
+                            pending = (200, {"ok": True, "id": cur.lastrowid})
+                        else:
+                            if clean is not None:
+                                d.execute("update product_category set name=? where id=?", (clean, cid))
+                            if "is_active" in body:
+                                d.execute(
+                                    "update product_category set is_active=? where id=?",
+                                    (body.get("is_active"), cid),
+                                )
+                            pending = (200, {"ok": True})
+            else:
+                pending = (400, {"ok": False, "error": "action tidak dikenal"})
+    except sqlite3.Error:
+        _json_response(handler, 503, {"ok": False, "error": "Kategori tidak tersedia"})
+        return
+    if pending is not None:
+        _json_response(handler, pending[0], pending[1])
 
 
 def _handle_package_composition(handler: BaseHTTPRequestHandler) -> None:
@@ -1637,6 +2108,14 @@ class API(BaseHTTPRequestHandler):
                 self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_catalog(self)
+            return
+
+        if op == "product-category":
+            origin = _get_origin(self)
+            if not _validate_origin(origin):
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
+                return
+            _handle_product_category(self)
             return
 
         if op == "package-composition":

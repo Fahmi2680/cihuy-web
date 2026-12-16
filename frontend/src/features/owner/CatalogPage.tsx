@@ -3,12 +3,14 @@ import { useCallback, useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import {
   listCatalog,
+  listCategories,
   addCatalog,
   updateCatalog,
   listPackageComposition,
   addPackageComposition,
   type CatalogItem,
   type PackageCompositionItem,
+  type ProductCategoryItem,
 } from '@/features/f3/api'
 import { Button, FormField, IntegerInput, CurrencyInput, TextInput, Alert, LoadingSkeleton, StatusBadge, EmptyState } from '@/components/ui'
 import { Header } from '@/components/layout/Header'
@@ -27,14 +29,15 @@ import {
 import { PendingMutationPanel, type ManualOutcome } from '@/features/f3/PendingMutationPanel'
 
 type CatalogPendingPayload =
-  | { operation: 'add'; name: string; price: number; type: string; unit: string; branch_id?: string }
-  | { operation: 'update'; id: number; name: string; price: number; is_active: number }
+  | { operation: 'add'; name: string; price: number; type: string; unit: string; branch_id?: string; stock_mode?: string | null; category_id?: number | null }
+  | { operation: 'update'; id: number; name: string; price: number; is_active: number; stock_mode?: string | null; category_id?: number | null }
   | { operation: 'composition'; package_id: number; component_id: number; quantity: number }
 
 export function CatalogPage() {
   const context = useOutletContext<{ toggleDrawer: () => void }>()
   const toggleDrawer = context?.toggleDrawer ?? (() => {})
   const [products, setProducts] = useState<CatalogItem[]>([])
+  const [categories, setCategories] = useState<ProductCategoryItem[]>([])
   const [compositions, setCompositions] = useState<PackageCompositionItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -45,6 +48,8 @@ export function CatalogPage() {
   const [price, setPrice] = useState<number | null>(0)
   const [type, setType] = useState('eceran')
   const [unit, setUnit] = useState('pcs')
+  const [stockMode, setStockMode] = useState('')
+  const [categoryId, setCategoryId] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   // edit form
@@ -52,6 +57,8 @@ export function CatalogPage() {
   const [editName, setEditName] = useState('')
   const [editPrice, setEditPrice] = useState<number | null>(0)
   const [editActive, setEditActive] = useState(1)
+  const [editStockMode, setEditStockMode] = useState('')
+  const [editCategoryId, setEditCategoryId] = useState('')
 
   // composition add form
   const [pkgId, setPkgId] = useState<number | null>(null)
@@ -68,17 +75,17 @@ export function CatalogPage() {
 
   const applyPendingFields = useCallback((payload: CatalogPendingPayload) => {
     if (payload.operation === 'add') {
-      setName(payload.name); setPrice(payload.price); setType(payload.type); setUnit(payload.unit)
+      setName(payload.name); setPrice(payload.price); setType(payload.type); setUnit(payload.unit); setStockMode(payload.stock_mode ?? ''); setCategoryId(payload.category_id != null ? String(payload.category_id) : '')
     } else if (payload.operation === 'update') {
-      setEditingId(payload.id); setEditName(payload.name); setEditPrice(payload.price); setEditActive(payload.is_active)
+      setEditingId(payload.id); setEditName(payload.name); setEditPrice(payload.price); setEditActive(payload.is_active); setEditStockMode(payload.stock_mode ?? ''); setEditCategoryId(payload.category_id != null ? String(payload.category_id) : '')
     } else {
       setPkgId(payload.package_id); setCompId(payload.component_id); setCompQty(payload.quantity)
     }
   }, [])
 
   const resetAllForms = useCallback(() => {
-    setName(''); setPrice(0); setType('eceran'); setUnit('pcs')
-    setEditingId(null); setEditName(''); setEditPrice(0); setEditActive(1)
+    setName(''); setPrice(0); setType('eceran'); setUnit('pcs'); setStockMode(''); setCategoryId('')
+    setEditingId(null); setEditName(''); setEditPrice(0); setEditActive(1); setEditStockMode(''); setEditCategoryId('')
     setPkgId(null); setCompId(null); setCompQty(8)
   }, [])
 
@@ -91,9 +98,17 @@ export function CatalogPage() {
       applyPendingFields(existing.payload)
     }
     try {
-      const [cat, comp] = await Promise.all([listCatalog(), listPackageComposition()])
-      setProducts(cat?.catalog ?? [])
-      setCompositions(comp?.package_composition ?? [])
+      const [catR, compR, catsR] = await Promise.allSettled([listCatalog(), listPackageComposition(), listCategories()])
+      if (catR.status !== 'fulfilled') throw new Error('katalog')
+      setProducts(catR.value?.catalog ?? [])
+      if (compR.status === 'fulfilled') setCompositions(compR.value?.package_composition ?? [])
+      if (catsR.status === 'fulfilled' && catsR.value) {
+        setCategories(catsR.value.categories.filter((c) => c.is_active === 1))
+      } else {
+        setCategories([])
+        setError('Gagal memuat kategori produk. Produk baru tidak dapat ditambahkan sampai kategori tersedia.')
+        return
+      }
       setError(null)
     } catch {
       setError('Gagal memuat katalog.')
@@ -138,8 +153,8 @@ export function CatalogPage() {
   const productNameById = new Map(products.map((p) => [p.id, p.name]))
   const pendingSummary = pending ? (() => {
     const p = pending.payload
-    if (p.operation === 'add') return `Tambah produk: ${p.name} · ${formatCurrency(p.price)} · ${p.type} · ${p.unit}.`
-    if (p.operation === 'update') return `Ubah produk ID #${p.id}: ${p.name} · ${formatCurrency(p.price)} · aktif ${p.is_active ? 'ya' : 'tidak'}.`
+    if (p.operation === 'add') return `Tambah produk: ${p.name} · ${formatCurrency(p.price)} · ${p.type} · ${p.unit}${p.category_id != null ? ` · kategori #${p.category_id}` : ''}.`
+    if (p.operation === 'update') return `Ubah produk ID #${p.id}: ${p.name} · ${formatCurrency(p.price)} · aktif ${p.is_active ? 'ya' : 'tidak'}${p.category_id != null ? ` · kategori #${p.category_id}` : ''}.`
     return `Komposisi paket ${productNameById.get(p.package_id) ?? `#${p.package_id}`} → komponen ${productNameById.get(p.component_id) ?? `#${p.component_id}`} × ${p.quantity} pcs.`
   })() : ''
 
@@ -163,8 +178,8 @@ export function CatalogPage() {
         if (!res || !Array.isArray(res.catalog)) throw new Error('Respons bukti katalog tidak lengkap.')
         setProducts(res.catalog)
         const found = p.operation === 'add'
-          ? res.catalog.some((item) => item.name === p.name && item.price === p.price && item.type === p.type && item.unit === p.unit && (!p.branch_id || item.branch_id === p.branch_id))
-          : res.catalog.some((item) => item.id === p.id && item.name === p.name && item.price === p.price && item.is_active === p.is_active)
+          ? res.catalog.some((item) => item.name === p.name && item.price === p.price && item.type === p.type && item.unit === p.unit && (!p.branch_id || item.branch_id === p.branch_id) && (p.category_id == null || item.category_id === p.category_id))
+          : res.catalog.some((item) => item.id === p.id && item.name === p.name && item.price === p.price && item.is_active === p.is_active && (p.category_id == null || item.category_id === p.category_id))
         setEvidenceOutcome(found ? 'recorded' : 'not_recorded')
         setEvidenceText(found
           ? 'Bukti katalog: Produk dengan data persis ditemukan pada daftar server.'
@@ -193,18 +208,28 @@ export function CatalogPage() {
       setError('Nama, harga, dan unit wajib diisi; harga harus > 0.')
       return
     }
-    const payload: CatalogPendingPayload = { operation: 'add', name: name.trim(), price, type, unit: unit.trim() }
+    if (!categoryId) {
+      setError('Pilih kategori aktif untuk produk baru.')
+      return
+    }
+    if (type === 'eceran' && !stockMode) {
+      setError('Pilih stock_mode untuk produk aktif (eceran). Produk draft (paket) boleh tanpa stock_mode.')
+      return
+    }
+    const payload: CatalogPendingPayload = { operation: 'add', name: name.trim(), price, type, unit: unit.trim(), stock_mode: stockMode || null, category_id: Number(categoryId) }
     const record = beginMutation(payload)
     if (!record) return
     setSubmitting(true)
     try {
-      const res = await addCatalog({ name: payload.name, price: payload.price, type: payload.type, unit: payload.unit, branch_id: payload.branch_id })
+      const res = await addCatalog({ name: payload.name, price: payload.price, type: payload.type, unit: payload.unit, branch_id: payload.branch_id, stock_mode: payload.stock_mode, category_id: payload.category_id })
       if (!res) { finishDefinitive(record); setError('Sesi tidak berlaku.'); return }
       if (!isSafeIntegerValue(res.id) || res.id <= 0) throw new Error('Respons server tidak lengkap untuk tambah produk.')
       finishDefinitive(record)
       setNotice(`Produk "${payload.name}" ditambahkan (id ${res.id}).`)
       setName('')
       setPrice(0)
+      setStockMode('')
+      setCategoryId('')
       await load()
     } catch (e) {
       if (classifyMutationOutcome(e) === 'definitive') {
@@ -224,6 +249,8 @@ export function CatalogPage() {
     setEditName(p.name)
     setEditPrice(p.price)
     setEditActive(p.is_active)
+    setEditStockMode(p.stock_mode ?? '')
+    setEditCategoryId(p.category_id != null ? String(p.category_id) : '')
   }
 
   const handleUpdate = async (event: React.FormEvent) => {
@@ -233,12 +260,20 @@ export function CatalogPage() {
       setError('Lengkapi data edit.')
       return
     }
-    const payload: CatalogPendingPayload = { operation: 'update', id: editingId, name: editName.trim(), price: editPrice, is_active: editActive }
+    if (editActive === 1 && !editStockMode) {
+      setError('Pilih stock_mode valid sebelum mengaktifkan produk.')
+      return
+    }
+    if (!editCategoryId) {
+      setError('Pilih kategori aktif untuk produk.')
+      return
+    }
+    const payload: CatalogPendingPayload = { operation: 'update', id: editingId, name: editName.trim(), price: editPrice, is_active: editActive, stock_mode: editStockMode || null, category_id: Number(editCategoryId) }
     const record = beginMutation(payload)
     if (!record) return
     setSubmitting(true)
     try {
-      const res = await updateCatalog({ id: payload.id, name: payload.name, price: payload.price, is_active: payload.is_active })
+      const res = await updateCatalog({ id: payload.id, name: payload.name, price: payload.price, is_active: payload.is_active, stock_mode: payload.stock_mode, category_id: payload.category_id })
       if (!res) { finishDefinitive(record); setError('Sesi tidak berlaku.'); return }
       if (res.ok !== true) throw new Error('Respons server tidak lengkap untuk ubah produk.')
       finishDefinitive(record)
@@ -341,6 +376,20 @@ export function CatalogPage() {
           <FormField label="Unit" required>
             <TextInput label="" value={unit} onChange={(e) => setUnit(e.target.value)} required aria-label="Unit" data-testid="catalog-unit" disabled={locked || submitting} />
           </FormField>
+          <FormField label="Mode stok">
+            <select value={stockMode} onChange={(e) => setStockMode(e.target.value)} className="input-field min-h-[44px]" aria-label="Mode stok" data-testid="catalog-stock-mode" disabled={locked || submitting}>
+              <option value="">Belum dipilih</option>
+              <option value="independent">Independent — saldo stok sendiri</option>
+              <option value="shared_pool">Shared Pool — stok komponen bersama</option>
+              <option value="untracked">Untracked — tidak menghasilkan stock_movement</option>
+            </select>
+          </FormField>
+          <FormField label="Kategori" required>
+            <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="input-field min-h-[44px] w-full min-w-0" aria-label="Kategori produk" data-testid="catalog-category" disabled={locked || submitting}>
+              <option value="">Pilih kategori</option>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </FormField>
           <div className="sm:col-span-2 flex gap-gutter-sm">
             <Button type="submit" variant="primary" loading={submitting} disabled={submitting || locked}>Tambah Produk</Button>
           </div>
@@ -358,7 +407,7 @@ export function CatalogPage() {
               <thead>
                 <tr className="text-left font-label text-label-md text-on-surface-variant">
                   <th className="py-gutter-xs">ID</th><th className="py-gutter-xs">Nama</th><th className="py-gutter-xs">Harga</th>
-                  <th className="py-gutter-xs">Tipe</th><th className="py-gutter-xs">Aktif</th><th className="py-gutter-xs">Aksi</th>
+                  <th className="py-gutter-xs">Tipe</th><th className="py-gutter-xs">Mode stok</th><th className="py-gutter-xs">Aktif</th><th className="py-gutter-xs">Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -368,6 +417,7 @@ export function CatalogPage() {
                     <td className="py-gutter-sm">{p.name}</td>
                     <td className="py-gutter-sm tabular-nums">{formatCurrency(p.price)}</td>
                     <td className="py-gutter-sm">{p.type === 'paket' ? 'Paket' : 'Eceran'}</td>
+                    <td className="py-gutter-sm">{p.stock_mode ?? '—'}</td>
                     <td className="py-gutter-sm"><StatusBadge variant={p.is_active ? 'success' : 'neutral'}>{p.is_active ? 'Aktif' : 'Nonaktif'}</StatusBadge></td>
                     <td className="py-gutter-sm">
                       {p.id === 5 ? (
@@ -399,6 +449,20 @@ export function CatalogPage() {
               <select value={editActive} onChange={(e) => setEditActive(Number(e.target.value))} className="input-field min-h-[44px]" aria-label="Aktif" disabled={locked || submitting}>
                 <option value={1}>Aktif</option>
                 <option value={0}>Nonaktif</option>
+              </select>
+            </FormField>
+            <FormField label="Mode stok">
+              <select value={editStockMode} onChange={(e) => setEditStockMode(e.target.value)} className="input-field min-h-[44px]" aria-label="Mode stok edit" data-testid="catalog-edit-stock-mode" disabled={locked || submitting}>
+                <option value="">Belum dipilih</option>
+                <option value="independent">Independent — saldo stok sendiri</option>
+                <option value="shared_pool">Shared Pool — stok komponen bersama</option>
+                <option value="untracked">Untracked — tidak menghasilkan stock_movement</option>
+              </select>
+            </FormField>
+            <FormField label="Kategori" required>
+              <select value={editCategoryId} onChange={(e) => setEditCategoryId(e.target.value)} className="input-field min-h-[44px] w-full min-w-0" aria-label="Kategori produk edit" data-testid="catalog-edit-category" disabled={locked || submitting}>
+                <option value="">Pilih kategori</option>
+                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </FormField>
             <div className="sm:col-span-3 flex gap-gutter-sm">

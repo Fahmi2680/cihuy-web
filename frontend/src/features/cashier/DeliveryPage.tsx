@@ -1,16 +1,23 @@
-// F3-B: Terima kiriman stok + riwayat mutasi (AUD-07/AUD-09/AUD-10).
+// F3-B + F3-EXT: Terima kiriman stok multi-item + riwayat mutasi (AUD-07/AUD-09/AUD-10).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useOutletContext } from 'react-router-dom'
 import {
   receiveDelivery,
   allocateDeliveryReference,
   listStockMovements,
+  listKrmItems,
   getDeliveryStatus,
+  getLegacyDeliveryStatus,
+  deliveryFingerprint,
   type DeliveryRequest,
+  type LegacyDeliveryRequest,
   type DeliveryResponse,
   type DeliveryStatusState,
+  type DeliveryItemInput,
+  type KrmItem,
   type StockMovementItem,
 } from '@/features/f3/api'
+import { isApiError } from '@/api/client'
 import { fetchShiftState, type ShiftStateKind } from '@/features/f3/activeShift'
 import { Button, FormField, IntegerInput, TextInput, Alert, LoadingSkeleton, StatusBadge, EmptyState } from '@/components/ui'
 import { Header } from '@/components/layout/Header'
@@ -32,6 +39,34 @@ import {
   saveDeliveryAllocationRef,
 } from '@/features/f3/deliveryReference'
 
+interface ItemRow { key: number; catalog_id: number | null; quantity: number | null }
+type DeliveryPayload = DeliveryRequest | LegacyDeliveryRequest
+
+function isLegacyPayload(p: Readonly<DeliveryPayload>): p is Readonly<LegacyDeliveryRequest> {
+  return 'qty' in p && !('items' in p)
+}
+
+function sortedItems(items: DeliveryItemInput[]): DeliveryItemInput[] {
+  return [...items]
+    .sort((a, b) => a.catalog_id - b.catalog_id)
+    .map((i) => ({ catalog_id: i.catalog_id, quantity: i.quantity }))
+}
+
+function sameItems(a: DeliveryItemInput[], b: DeliveryItemInput[]): boolean {
+  const sa = sortedItems(a)
+  const sb = sortedItems(b)
+  return sa.length === sb.length && sa.every((item, idx) => item.catalog_id === sb[idx].catalog_id && item.quantity === sb[idx].quantity)
+}
+
+function validReceiveResponse(res: DeliveryResponse | null): boolean {
+  return !!res && res.ok === true && isSafeIntegerValue(res.stock) && res.stock >= 0
+    && ('duplicate' in res && res.duplicate !== undefined ? typeof res.duplicate === 'boolean' : true)
+    && (!res.items || (Array.isArray(res.items) && res.items.every(
+      (i) => isSafeIntegerValue(i.catalog_id) && isSafeIntegerValue(i.quantity)
+        && isSafeIntegerValue(i.system_quantity) && i.system_quantity >= 0,
+    )))
+}
+
 export function DeliveryPage() {
   const navigate = useNavigate()
   const context = useOutletContext<{ toggleDrawer: () => void }>()
@@ -39,13 +74,17 @@ export function DeliveryPage() {
   const [kind, setKind] = useState<ShiftStateKind | 'loading'>('loading')
   const [shiftId, setShiftId] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [qty, setQty] = useState<number | null>(0)
+  const [rows, setRows] = useState<ItemRow[]>([{ key: 0, catalog_id: null, quantity: null }])
+  const [source, setSource] = useState('')
+  const [note, setNote] = useState('')
+  const [pickerItems, setPickerItems] = useState<KrmItem[]>([])
+  const [pickerError, setPickerError] = useState<string | null>(null)
   const [ref, setRef] = useState('')
   const [operationId, setOperationId] = useState<string | null>(null)
   const [refLoading, setRefLoading] = useState(false)
   const [refError, setRefError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [pending, setPending] = useState<PendingMutation<DeliveryRequest> | null>(null)
+  const [pending, setPending] = useState<PendingMutation<DeliveryPayload> | null>(null)
   const [checkingStatus, setCheckingStatus] = useState(false)
   const [statusText, setStatusText] = useState<string | null>(null)
   const [statusFailed, setStatusFailed] = useState(false)
@@ -54,12 +93,19 @@ export function DeliveryPage() {
   const [result, setResult] = useState<DeliveryResponse | null>(null)
   const [movements, setMovements] = useState<StockMovementItem[]>([])
   const locked = pending !== null
+  const rowKeyRef = useRef(1)
 
   const allocationFlight = useRef<{ key: string; promise: Promise<boolean> } | null>(null)
-  const pageStateRef = useRef<{ kind: ShiftStateKind | 'loading'; shiftId: number | null; pending: PendingMutation<DeliveryRequest> | null }>({
+  const pageStateRef = useRef<{ kind: ShiftStateKind | 'loading'; shiftId: number | null; pending: PendingMutation<DeliveryPayload> | null }>({
     kind: 'loading', shiftId: null, pending: null,
   })
   pageStateRef.current = { kind, shiftId, pending }
+
+  const resetForm = useCallback(() => {
+    setRows([{ key: rowKeyRef.current++, catalog_id: null, quantity: null }])
+    setSource('')
+    setNote('')
+  }, [])
 
   const ensureReference = useCallback(async (owner: string, activeShiftId: number): Promise<boolean> => {
     const draft = ensureDeliveryAllocationDraft(owner, activeShiftId)
@@ -104,12 +150,19 @@ export function DeliveryPage() {
 
   const load = useCallback(async () => {
     const owner = currentPendingOwner()
-    const existing = owner ? readPendingMutation<DeliveryRequest>(owner, 'delivery') : null
+    const existing = owner ? readPendingMutation<DeliveryPayload>(owner, 'delivery') : null
     if (existing) {
       setPending(existing)
-      setQty(existing.payload.qty)
-      setRef(existing.payload.ref)
-      setOperationId(existing.payload.operation_id ?? null)
+      const p = existing.payload
+      setRef(p.ref)
+      setOperationId(p.operation_id ?? null)
+      if (isLegacyPayload(p)) {
+        setRows([{ key: rowKeyRef.current++, catalog_id: 5, quantity: p.qty }])
+      } else {
+        setRows(p.items.map((i) => ({ key: rowKeyRef.current++, catalog_id: i.catalog_id, quantity: i.quantity })))
+        setSource(p.source ?? '')
+        setNote(p.note ?? '')
+      }
     }
     setKind('loading')
     const state = await fetchShiftState()
@@ -118,6 +171,15 @@ export function DeliveryPage() {
     setShiftId(activeShiftId)
     if (!existing && state.kind === 'own' && activeShiftId !== null && owner) {
       await ensureReference(owner, activeShiftId)
+    }
+    try {
+      const res = await listKrmItems()
+      if (!res || res.ok !== true || !Array.isArray(res.catalog)) throw new Error('Respons daftar produk kiriman tidak lengkap.')
+      setPickerItems(res.catalog)
+      setPickerError(null)
+    } catch {
+      setPickerItems([])
+      setPickerError('Daftar produk yang dapat diterima tidak dapat dimuat. Kiriman diblokir sampai daftar tersedia.')
     }
     // Mutasi stok/riwayat terbaca tidak membuka kunci tuple asli yang belum pasti.
     try {
@@ -155,22 +217,67 @@ export function DeliveryPage() {
     setStatusText(null); setStatusFailed(false); setStatusState(null)
     try {
       const expected = pending.payload
-      const res = await getDeliveryStatus({ shift: expected.shift, ref: expected.ref, qty: expected.qty })
-      if (!res || res.ok !== true || res.shift !== expected.shift || res.ref !== expected.ref || res.qty !== expected.qty
-        || (res.state !== 'recorded' && res.state !== 'not_recorded' && res.state !== 'conflict')) {
+      if (isLegacyPayload(expected)) {
+        const res = await getLegacyDeliveryStatus({ shift: expected.shift, ref: expected.ref, qty: expected.qty })
+        if (!res || res.ok !== true || res.shift !== expected.shift || res.ref !== expected.ref || res.qty !== expected.qty
+          || (res.state !== 'recorded' && res.state !== 'not_recorded' && res.state !== 'conflict')) {
+          throw new Error('Respons status kiriman tidak lengkap atau tuple tidak cocok.')
+        }
+        setStatusState(res.state)
+        if (res.state === 'recorded') {
+          setStatusText('Status kiriman: Kiriman asli tercatat di server untuk tuple persis ini.')
+        } else if (res.state === 'not_recorded') {
+          setStatusText('Status kiriman: Belum tercatat menurut status server untuk tuple ini. Ini bukan izin mengirim ulang; kunci tetap aktif.')
+        } else {
+          setStatusText('Status kiriman: Konflik pada tuple asli. Kunci tetap aktif; periksa data kiriman sebelum tindakan manual di luar halaman ini.')
+        }
+        return
+      }
+      const res = await getDeliveryStatus({ shift: expected.shift, ref: expected.ref, operation_id: expected.operation_id })
+      if (!res || res.ok !== true || res.action !== 'status' || res.ref !== expected.ref
+        || (res.state !== 'recorded' && res.state !== 'not_recorded' && res.state !== 'unverifiable' && res.state !== 'conflict')
+        || !(res.fingerprint === null || typeof res.fingerprint === 'string')
+        || !Array.isArray(res.items)
+        || !res.items.every((i) => isSafeIntegerValue(i.catalog_id) && isSafeIntegerValue(i.quantity))) {
         throw new Error('Respons status kiriman tidak lengkap atau tuple tidak cocok.')
       }
-      setStatusState(res.state)
       if (res.state === 'recorded') {
-        setStatusText('Status kiriman: Kiriman asli tercatat di server untuk tuple persis ini.')
+        const expectedFingerprint = await deliveryFingerprint({
+          branch_id: 'PLAJU',
+          duty_id: expected.shift,
+          receiver: pending.owner,
+          ref: expected.ref,
+          source: expected.source,
+          note: expected.note,
+          items: expected.items,
+        })
+        const match = sameItems(res.items, expected.items)
+          && (res.fingerprint === null || res.fingerprint === expectedFingerprint)
+        if (match) {
+          setStatusState('recorded')
+          setStatusText('Status kiriman: Kiriman asli tercatat di server dan cocok persis dengan payload yang dikunci.')
+        } else {
+          setStatusState('conflict')
+          setStatusText('Status kiriman tercatat tetapi tidak cocok dengan payload asli. Kunci tetap aktif; periksa data kiriman sebelum tindakan manual di luar halaman ini.')
+        }
       } else if (res.state === 'not_recorded') {
+        setStatusState('not_recorded')
         setStatusText('Status kiriman: Belum tercatat menurut status server untuk tuple ini. Ini bukan izin mengirim ulang; kunci tetap aktif.')
+      } else if (res.state === 'unverifiable') {
+        setStatusState('unverifiable')
+        setStatusText('Status kiriman: Korelasi kiriman asli tidak dapat dibuktikan server. Kunci tetap aktif; verifikasi manual diperlukan sebelum tindakan apa pun.')
       } else {
+        setStatusState('conflict')
         setStatusText('Status kiriman: Konflik pada tuple asli. Kunci tetap aktif; periksa data kiriman sebelum tindakan manual di luar halaman ini.')
       }
-    } catch {
-      setStatusFailed(true)
-      setStatusText('Pemeriksaan status kiriman gagal atau responsnya tidak lengkap. Kunci tetap aktif.')
+    } catch (e) {
+      if (isApiError(e) && e.status === 409) {
+        setStatusState('conflict')
+        setStatusText('Status kiriman: Konflik pada tuple asli. Kunci tetap aktif; periksa data kiriman sebelum tindakan manual di luar halaman ini.')
+      } else {
+        setStatusFailed(true)
+        setStatusText('Pemeriksaan status kiriman gagal atau responsnya tidak lengkap. Kunci tetap aktif.')
+      }
     } finally {
       setCheckingStatus(false)
     }
@@ -182,7 +289,7 @@ export function DeliveryPage() {
     setOperationId(null)
     setRefError(null)
     clearLockedMutation()
-    setQty(0)
+    resetForm()
     setRef('')
     setNotice('Kiriman asli terkonfirmasi tercatat. Formulir kosong aktif kembali untuk shift saat ini.')
     void load()
@@ -203,20 +310,34 @@ export function DeliveryPage() {
         setStatusText('Shift asli tidak lagi menjadi shift aktif milik Anda, jadi tuple lama tidak dikirim ulang. Kunci tetap aktif; periksa status lagi.')
         return
       }
-      const res = await receiveDelivery(pending.payload)
+      // Pending legacy {qty} dikirim ulang dengan pemetaan kompatibilitas
+      // items [{catalog_id: 5, quantity: qty}] pada operation/ref/shift asli.
+      const sendPayload: DeliveryRequest = isLegacyPayload(pending.payload)
+        ? {
+          shift: pending.payload.shift,
+          ref: pending.payload.ref,
+          operation_id: pending.payload.operation_id ?? '',
+          items: [{ catalog_id: 5, quantity: pending.payload.qty }],
+        }
+        : pending.payload
+      if (!sendPayload.operation_id) {
+        setStatusText('Identitas operasi asli tidak tersedia, jadi tuple lama tidak dapat dikirim ulang. Kunci tetap aktif.')
+        return
+      }
+      const res = await receiveDelivery(sendPayload)
       if (!res) {
         clearLockedMutation()
         setError('Sesi tidak berlaku. Silakan masuk kembali.')
         return
       }
-      if (!isSafeIntegerValue(res.stock) || res.stock < 0 || ('duplicate' in res && res.duplicate !== undefined && typeof res.duplicate !== 'boolean')) {
+      if (!validReceiveResponse(res)) {
         throw new Error('Respons server tidak lengkap untuk pengiriman ulang kiriman.')
       }
       clearDeliveryAllocationDraft(pending.owner, pending.payload.shift)
       setOperationId(null)
       setRefError(null)
       clearLockedMutation()
-      setQty(0)
+      resetForm()
       setRef('')
       setNotice('Tuple kiriman asli terkirim ulang tepat satu kali dan tercatat di server. Formulir kosong aktif kembali.')
       void load()
@@ -235,10 +356,25 @@ export function DeliveryPage() {
     }
   }
 
+  const mergedItems = (): DeliveryItemInput[] | null => {
+    const merged = new Map<number, number>()
+    for (const row of rows) {
+      if (row.catalog_id === null || row.quantity === null
+        || !isSafeIntegerValue(row.catalog_id) || !isSafeIntegerValue(row.quantity)
+        || row.quantity < 1 || row.quantity > 1000000) {
+        return null
+      }
+      merged.set(row.catalog_id, (merged.get(row.catalog_id) ?? 0) + row.quantity)
+    }
+    const items = [...merged.entries()].map(([catalog_id, quantity]) => ({ catalog_id, quantity }))
+    if (items.length === 0 || items.some((i) => i.quantity > 1000000)) return null
+    return sortedItems(items)
+  }
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
     if (locked || submitting) return
-    if (kind !== 'own' || shiftId === null || qty === null) {
+    if (kind !== 'own' || shiftId === null) {
       setError('Tidak ada shift aktif milik Anda.')
       return
     }
@@ -248,7 +384,16 @@ export function DeliveryPage() {
       setError('Nomor kiriman belum tersedia. Kiriman diblokir sampai nomor otomatis dibuat server.')
       return
     }
-    const payload: DeliveryRequest = { shift: shiftId, qty, ref: ref.trim(), operation_id: operationId }
+    const items = mergedItems()
+    if (!items) {
+      setError('Lengkapi produk dan jumlah yang benar (1–1000000) untuk setiap baris kiriman.')
+      return
+    }
+    const payload: DeliveryRequest = { shift: shiftId, ref: ref.trim(), operation_id: operationId, items }
+    const trimmedSource = source.trim()
+    if (trimmedSource) payload.source = trimmedSource
+    const trimmedNote = note.trim()
+    if (trimmedNote) payload.note = trimmedNote
     const record = writePendingMutation(owner, { kind: 'delivery', owner, payload: freezeExactPayload(payload) })
     if (record.storageFailed) { setError('Penyimpanan pengaman hasil tidak tersedia, jadi kiriman tidak dikirim. Muat ulang tab lalu coba lagi.'); return }
     setPending(record)
@@ -256,13 +401,13 @@ export function DeliveryPage() {
     setSubmitting(true)
     setError(null); setNotice(null)
     try {
-      const res = await receiveDelivery(record.payload)
+      const res = await receiveDelivery(record.payload as DeliveryRequest)
       if (!res) {
         clearPendingMutation(owner, 'delivery'); setPending(null)
         setError('Sesi tidak berlaku. Silakan masuk kembali.')
         return
       }
-      if (!isSafeIntegerValue(res.stock) || res.stock < 0 || ('duplicate' in res && res.duplicate !== undefined && typeof res.duplicate !== 'boolean')) {
+      if (!validReceiveResponse(res)) {
         throw new Error('Respons server tidak lengkap untuk penerimaan kiriman.')
       }
       clearPendingMutation(owner, 'delivery'); setPending(null)
@@ -270,7 +415,7 @@ export function DeliveryPage() {
       setOperationId(null)
       setRefError(null)
       setResult(res)
-      setQty(0)
+      resetForm()
       setRef('')
       await load()
     } catch (e) {
@@ -302,8 +447,8 @@ export function DeliveryPage() {
         {pending && (
           <section aria-label="Hasil kiriman belum pasti" className="flex flex-col gap-gutter-sm rounded border border-error bg-error-container p-gutter-md text-on-error-container">
             <h2 className="font-title text-title-md">Hasil kiriman belum pasti</h2>
-            <p className="font-body text-body-sm">Shift #{pending.payload.shift} · ref {pending.payload.ref} · qty {pending.payload.qty} pcs</p>
-            <p className="font-body text-body-sm">Nomor referensi, jumlah, dan shift asli dikunci. Status hanya boleh menyelesaikan tuple persis ini.</p>
+            <p className="font-body text-body-sm">Shift #{pending.payload.shift} · ref {pending.payload.ref} · {isLegacyPayload(pending.payload) ? `qty ${pending.payload.qty} pcs (format lama)` : pending.payload.items.map((i) => `#${i.catalog_id}×${i.quantity}`).join(', ')}</p>
+            <p className="font-body text-body-sm">Nomor referensi, produk, jumlah, dan shift asli dikunci. Status hanya boleh menyelesaikan tuple persis ini.</p>
             <div>
               <Button type="button" variant="primary" onClick={() => void checkStatus()} loading={checkingStatus} disabled={checkingStatus}>Periksa status kiriman asli</Button>
             </div>
@@ -362,17 +507,61 @@ export function DeliveryPage() {
                 <p className="font-body text-body-sm text-on-surface-variant">Nomor kiriman dibuat otomatis oleh sistem.</p>
                 {refLoading && <p role="status" className="font-body text-body-sm text-on-surface-variant">Memuat nomor kiriman…</p>}
               </FormField>
-              <FormField label="Jumlah diterima (pcs)" required>
-                <IntegerInput
-                  label=""
-                  value={qty}
-                  onChange={setQty}
-                  min={1}
-                  placeholder="1"
-                  required
-                  aria-label="Jumlah kiriman"
-                  data-testid="delivery-qty"
-                />
+              <FormField label="Produk diterima" required>
+                <div className="flex flex-col gap-gutter-xs">
+                  {rows.map((row, idx) => (
+                    <div key={row.key} className="flex gap-gutter-sm items-end">
+                      <select
+                        value={row.catalog_id ?? ''}
+                        onChange={(e) => setRows((prev) => prev.map((r) => (r.key === row.key ? { ...r, catalog_id: e.target.value === '' ? null : Number(e.target.value) } : r)))}
+                        className="input-field min-h-[44px] flex-1 min-w-0"
+                        aria-label={`Produk baris ${idx + 1}`}
+                        data-testid={`delivery-catalog-${idx}`}
+                        disabled={locked || submitting}
+                      >
+                        <option value="">Pilih produk</option>
+                        {pickerItems.map((p) => (
+                          <option key={p.id} value={p.id}>{p.name} ({p.unit}){p.is_internal === 1 ? ' — internal' : ''}</option>
+                        ))}
+                      </select>
+                      <IntegerInput
+                        label=""
+                        value={row.quantity}
+                        onChange={(v) => setRows((prev) => prev.map((r) => (r.key === row.key ? { ...r, quantity: v } : r)))}
+                        min={1}
+                        placeholder="Jumlah"
+                        required
+                        aria-label={`Jumlah baris ${idx + 1}`}
+                        data-testid={`delivery-qty-${idx}`}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => setRows((prev) => prev.filter((r) => r.key !== row.key))}
+                        disabled={rows.length <= 1}
+                      >
+                        Hapus
+                      </Button>
+                    </div>
+                  ))}
+                  <div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => setRows((prev) => [...prev, { key: rowKeyRef.current++, catalog_id: null, quantity: null }])}
+                      disabled={pickerItems.length === 0}
+                    >
+                      Tambah baris produk
+                    </Button>
+                  </div>
+                  {pickerError && <p role="alert" className="font-body text-body-sm text-on-error-container">{pickerError}</p>}
+                </div>
+              </FormField>
+              <FormField label="Sumber kiriman (opsional)">
+                <TextInput label="" value={source} onChange={(e) => setSource(e.target.value)} aria-label="Sumber kiriman" data-testid="delivery-source" />
+              </FormField>
+              <FormField label="Catatan (opsional)">
+                <TextInput label="" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Catatan kiriman" data-testid="delivery-note" />
               </FormField>
               <div className="flex gap-gutter-sm">
                 <Button type="submit" variant="primary" loading={submitting} disabled={submitting || locked || refLoading || !!refError || !ref || !operationId}>Terima Kiriman</Button>

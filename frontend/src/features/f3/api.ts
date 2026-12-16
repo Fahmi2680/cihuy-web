@@ -5,6 +5,10 @@ import {
   allocateDeliveryReference,
   listStockMovements,
   listCatalog,
+  listKrmItems,
+  listCategories,
+  addProductCategory,
+  updateProductCategory,
   addCatalog,
   updateCatalog,
   listPackageComposition,
@@ -13,13 +17,22 @@ import {
   previewClose,
   closeShift,
   getDeliveryStatus,
+  getLegacyDeliveryStatus,
+  canonicalDeliveryPayload,
+  deliveryFingerprint,
 } from '@/api/client'
 
 export type {
   OpenShiftRequest,
   OpenShiftResponse,
+  OpenShiftCount,
+  ProductCategoryItem,
+  ProductCategoryResponse,
+  DeliveryItemInput,
   DeliveryRequest,
+  LegacyDeliveryRequest,
   DeliveryResponse,
+  DeliveryResponseItem,
   DeliveryReferenceRequest,
   DeliveryReferenceResponse,
   PreviewCloseResponse,
@@ -27,6 +40,8 @@ export type {
   CloseResponse,
   CatalogItem,
   CatalogResponse,
+  KrmItem,
+  KrmItemsResponse,
   PackageCompositionItem,
   PackageCompositionResponse,
   StockMovementItem,
@@ -36,6 +51,12 @@ export type {
   DeliveryStatusRequest,
   DeliveryStatusResponse,
   DeliveryStatusState,
+  LegacyDeliveryStatusRequest,
+  LegacyDeliveryStatusResponse,
+  LegacyDeliveryStatusState,
+  NewDeliveryStatusRequest,
+  NewDeliveryStatusResponse,
+  DeliveryFingerprintArgs,
 } from '@/api/client'
 
 export {
@@ -43,6 +64,10 @@ export {
   allocateDeliveryReference,
   listStockMovements,
   listCatalog,
+  listKrmItems,
+  listCategories,
+  addProductCategory,
+  updateProductCategory,
   addCatalog,
   updateCatalog,
   listPackageComposition,
@@ -51,6 +76,9 @@ export {
   previewClose,
   closeShift,
   getDeliveryStatus,
+  getLegacyDeliveryStatus,
+  canonicalDeliveryPayload,
+  deliveryFingerprint,
 }
 
 export interface ActiveShiftLike {

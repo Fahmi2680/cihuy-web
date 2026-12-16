@@ -58,6 +58,15 @@ _DELIVERY_GUARD_SQL = (
     "WHEN NOT EXISTS (SELECT 1 FROM duty WHERE id=NEW.duty_id AND user=NEW.receiver AND closed IS NULL) "
     "BEGIN SELECT RAISE(ABORT,'Shift kasir tidak aktif'); END"
 )
+_INVENTORY_BALANCE_SQL = (
+    "create view if not exists inventory_balance as "
+    "select c.id as catalog_id, "
+    "coalesce(sum(case m.type when 'awal' then m.quantity when 'masuk' then m.quantity "
+    "else -m.quantity end),0) as system_quantity "
+    "from catalog c left join stock_movement m "
+    "on m.catalog_id=c.id and m.branch_id='PLAJU' "
+    "where c.stock_mode='independent' group by c.id"
+)
 
 
 def _normalize_sql(sql):
@@ -248,6 +257,9 @@ def upgrade(d, assets):
                 _apply_f3_enh01(d)
             elif enh01_revision != F3_ENH01_REVISION:
                 raise MigrationError("Unknown F3 ENH01 marker revision")
+            if _f3_ext_marker_revision(d) is None:
+                # F3-EXT belum diterapkan: migrasi atomik penuh (plan §5).
+                _apply_f3_ext(d)
             _validate_v5(d)
             return  # user_version tetap 5; F4 berikutnya memakai versi 6.
         if version not in range(5):
@@ -268,6 +280,7 @@ def upgrade(d, assets):
             _apply_v41(d)
             _apply_f3_r02(d)
             _apply_f3_enh01(d)
+            _apply_f3_ext(d)
             _validate_v5(d)
             d.execute("pragma user_version=5")
             return
@@ -311,6 +324,7 @@ def upgrade(d, assets):
         _apply_v41(d)
         _apply_f3_r02(d)
         _apply_f3_enh01(d)
+        _apply_f3_ext(d)
         _validate_v5(d)
         d.execute("pragma user_version=5")
 
@@ -382,22 +396,467 @@ def _apply_f3_enh01(d):
     d.execute("insert or ignore into delivery_reference_marker values(1)")
 
 
+def _apply_f3_ext(d):
+    """Aktivasi F3-EXT penuh (implementation plan §5 langkah 2-10) dalam
+    transaksi BEGIN IMMEDIATE pemanggil. Fail-closed: kegagalan langkah apa
+    pun me-rollback seluruh migrasi termasuk marker. Marker revision 1 hanya
+    distempel pada langkah 9 setelah validasi langkah 8 bersih, lalu
+    validator EXT penuh (langkah 10) berjalan dalam transaksi yang sama.
+    """
+    tables = {r[0] for r in d.execute("select name from sqlite_master where type='table'")}
+    if _f3_ext_marker_revision(d) is not None:
+        raise MigrationError("F3-EXT marker revision 1 sudah ada; _apply_f3_ext tidak boleh dipanggil ulang")
+    stray = {"product_category", "duty_inventory_count", "delivery_item", "delivery_new", "delivery_legacy"} & tables
+    if stray:
+        raise MigrationError(f"Objek F3-EXT ada tanpa marker revision 1: {sorted(stray)}")
+    if "delivery" not in tables:
+        raise MigrationError("Tabel delivery lama tidak ditemukan untuk migrasi F3-EXT")
+    cat5 = d.execute("select name,unit from catalog where id=5").fetchone()
+    if cat5 is None:
+        raise MigrationError("Katalog internal id 5 tidak ditemukan untuk backfill F3-EXT")
+    # Langkah 3: tabel baru (marker dibuat KOSONG; stempel hanya langkah 9).
+    d.execute(
+        """create table product_category(
+            id integer primary key,
+            name text not null unique,
+            is_active integer not null default 1,
+            created_at text not null default current_timestamp
+        )"""
+    )
+    # Kategori awal aktif agar produk baru dapat memilih kategori sejak
+    # aktivasi; Owner dapat menambah/menonaktifkan lewat EP-NEW-008.
+    d.execute("insert into product_category(name,is_active) values('Dimsum',1)")
+    d.execute("insert into product_category(name,is_active) values('Lainnya',1)")
+    d.execute(
+        """create table duty_inventory_count(
+            id integer primary key,
+            duty_id integer not null references duty(id),
+            catalog_id integer not null references catalog(id),
+            stage text not null check(stage in ('open','close')),
+            system_quantity integer not null,
+            physical_quantity integer not null,
+            difference integer not null,
+            reason text,
+            counted_by text not null references cashier(user),
+            counted_at text not null default current_timestamp,
+            unique(duty_id, catalog_id, stage)
+        )"""
+    )
+    d.execute(
+        """create table delivery_new(
+            duty_id integer not null references duty(id),
+            ref text not null collate nocase,
+            receiver text not null references cashier(user),
+            source text,
+            received_at text not null,
+            operation_id text references delivery_reference_allocation(operation_id) unique,
+            payload_fingerprint text,
+            note text,
+            primary key(duty_id, ref)
+        )"""
+    )
+    d.execute(
+        """create table delivery_item(
+            duty_id integer not null,
+            ref text not null,
+            catalog_id integer not null references catalog(id),
+            quantity integer not null check(quantity > 0),
+            historical_name text not null,
+            unit_snapshot text not null,
+            stock_movement_id integer references stock_movement(id) unique,
+            primary key(duty_id, ref, catalog_id),
+            foreign key(duty_id, ref) references delivery_new(duty_id, ref)
+        )"""
+    )
+    d.execute("create table if not exists f3_ext_marker(revision integer primary key check(revision=1))")
+    # Langkah 2: kolom baru (R1: stock_mode nullable fisik; tanpa rebuild).
+    catalog_cols = {r[1] for r in d.execute("pragma table_info(catalog)")}
+    if "category_id" not in catalog_cols:
+        d.execute("alter table catalog add column category_id integer references product_category(id)")
+    if "stock_mode" not in catalog_cols:
+        d.execute("alter table catalog add column stock_mode text")
+    if "is_internal" not in catalog_cols:
+        d.execute("alter table catalog add column is_internal integer not null default 0")
+    disc_cols = {r[1] for r in d.execute("pragma table_info(stock_discrepancy)")}
+    for name, ddl in (
+        ("catalog_id", "alter table stock_discrepancy add column catalog_id integer references catalog(id)"),
+        ("inventory_count_id", "alter table stock_discrepancy add column inventory_count_id integer references duty_inventory_count(id)"),
+        ("anchor_physical", "alter table stock_discrepancy add column anchor_physical integer"),
+        ("anchor_book_stock", "alter table stock_discrepancy add column anchor_book_stock integer"),
+        ("case_version", "alter table stock_discrepancy add column case_version integer not null default 1"),
+        ("resolved_by", "alter table stock_discrepancy add column resolved_by text"),
+        ("resolved_at", "alter table stock_discrepancy add column resolved_at text"),
+        ("resolution_reason", "alter table stock_discrepancy add column resolution_reason text"),
+        ("superseded_by_id", "alter table stock_discrepancy add column superseded_by_id integer references stock_discrepancy(id)"),
+    ):
+        if name not in disc_cols:
+            d.execute(ddl)
+    # Langkah 4b-4c: arsip delivery lama; trigger ikut pindah lalu dilepas.
+    d.execute("alter table delivery rename to delivery_legacy")
+    d.execute("drop trigger if exists delivery_guard")
+    # Langkah 4d: backfill header+detail dengan mutual-uniqueness (§3.3 B).
+    legacy_rows = d.execute(
+        "select duty_id,receiver,ref,qty,source,received_at from delivery_legacy order by duty_id,ref"
+    ).fetchall()
+    krm_reasons = DELIVERY_REASONS[1:]
+    candidates = {}
+    movement_use_count = defaultdict(int)
+    for duty_id, receiver, ref, qty, _src, _ts in legacy_rows:
+        if ref == "@open":
+            rows = d.execute(
+                "select id from stock_movement where branch_id='PLAJU' and catalog_id=5 and type='masuk' "
+                "and quantity=? and actor=? and reference_id=? and reason=? order by id",
+                (qty, receiver, ref, DELIVERY_REASONS[0]),
+            ).fetchall()
+        else:
+            placeholders = ",".join("?" * len(krm_reasons))
+            rows = d.execute(
+                "select id from stock_movement where branch_id='PLAJU' and catalog_id=5 and type='masuk' "
+                f"and quantity=? and actor=? and reference_id=? and reason in ({placeholders}) order by id",
+                (qty, receiver, ref, *krm_reasons),
+            ).fetchall()
+        ids = [r[0] for r in rows]
+        candidates[(duty_id, ref)] = ids
+        for mid in ids:
+            movement_use_count[mid] += 1
+    for duty_id, receiver, ref, qty, source, received_at in legacy_rows:
+        alloc = d.execute(
+            "select operation_id from delivery_reference_allocation where consumed_at is not null "
+            "and reference=? and operator=? and shift_id=?",
+            (ref, receiver, duty_id),
+        ).fetchall()
+        operation_id = alloc[0][0] if len(alloc) == 1 else None
+        d.execute(
+            "insert into delivery_new(duty_id,ref,receiver,source,received_at,operation_id,payload_fingerprint,note) "
+            "values(?,?,?,?,?,?,null,null)",
+            (duty_id, ref, receiver, source, received_at, operation_id),
+        )
+        cands = candidates[(duty_id, ref)]
+        linked = cands[0] if len(cands) == 1 and movement_use_count[cands[0]] == 1 else None
+        d.execute(
+            "insert into delivery_item(duty_id,ref,catalog_id,quantity,historical_name,unit_snapshot,stock_movement_id) "
+            "values(?,?,5,?,?,?,?)",
+            (duty_id, ref, qty, cat5[0], cat5[1], linked),
+        )
+    # Langkah 4e-4f: swap nama; pasang penjaga baru pada header baru.
+    d.execute("alter table delivery_new rename to delivery")
+    d.execute(_DELIVERY_GUARD_SQL)
+    # Langkah 5 (bagian): observasi audit historis id 5 dari snapshot duty.
+    for r in d.execute(
+        "select id,user,sys_open,phys_open,sys_close,phys_close,opened,closed from duty order by id"
+    ).fetchall():
+        duty_id, user, sys_open, phys_open, sys_close, phys_close, opened, closed = r
+        if sys_open is not None and phys_open is not None:
+            d.execute(
+                "insert into duty_inventory_count(duty_id,catalog_id,stage,system_quantity,physical_quantity,difference,counted_by,counted_at) "
+                "values(?,5,'open',?,?,?,?,?)",
+                (duty_id, sys_open, phys_open, phys_open - sys_open, user, opened),
+            )
+        if sys_close is not None and phys_close is not None:
+            d.execute(
+                "insert into duty_inventory_count(duty_id,catalog_id,stage,system_quantity,physical_quantity,difference,counted_by,counted_at) "
+                "values(?,5,'close',?,?,?,?,?)",
+                (duty_id, sys_close, phys_close, phys_close - sys_close, user, closed or opened),
+            )
+    # Langkah 5-6: discrepancy — verifikasi seluruh pending, lalu dedupe (§6).
+    d.execute("update stock_discrepancy set catalog_id=5 where catalog_id is null")
+    duty_snap = {
+        r[0]: r
+        for r in d.execute(
+            "select id,sys_open,phys_open,sys_close,phys_close from duty"
+        ).fetchall()
+    }
+
+    def _stage_of(row):
+        snap = duty_snap.get(row[1])
+        if snap is None:
+            return None
+        if row[2] == snap[1] and row[3] == snap[2]:
+            return "open"
+        if snap[3] is not None and snap[4] is not None and row[2] == snap[3] and row[3] == snap[4]:
+            return "close"
+        return None
+
+    disc_rows = d.execute(
+        "select id,duty_id,sys_stock_at_audit,phys_stock_at_audit,diff,reported_at,check_status from stock_discrepancy order by id"
+    ).fetchall()
+    for row in disc_rows:
+        if row[6] == "pending" and _stage_of(row) is None:
+            raise MigrationError(f"pending discrepancy #{row[0]} tidak dapat diverifikasi terhadap snapshot duty")
+    migration_time = scalar(d, "select current_timestamp")
+    pendings = [r for r in disc_rows if r[6] == "pending"]
+    folded = 0
+    if pendings:
+        latest = max(r[5] for r in pendings)
+        winners = [r for r in pendings if r[5] == latest]
+        if len(winners) != 1:
+            raise MigrationError("reported_at pending terbaru seri; kasus aktif ambigu")
+        winner = winners[0]
+        for row in pendings:
+            if row[0] == winner[0]:
+                continue
+            d.execute(
+                "update stock_discrepancy set check_status='superseded', superseded_by_id=?, resolved_by='migrasi-f3-ext', "
+                "resolved_at=?, resolution_reason=? where id=?",
+                (winner[0], migration_time, f"Digabung ke kasus aktif #{winner[0]} oleh migrasi F3-EXT", row[0]),
+            )
+            folded += 1
+        d.execute(
+            "update stock_discrepancy set anchor_physical=?, anchor_book_stock=?, case_version=? where id=?",
+            (winner[3], winner[2], 1 + folded, winner[0]),
+        )
+    # Pemetaan inventory_count_id bila tahap padanan teridentifikasi pasti.
+    count_ids = {
+        (r[0], r[1]): r[2]
+        for r in d.execute("select duty_id,stage,id from duty_inventory_count where catalog_id=5").fetchall()
+    }
+    for row in disc_rows:
+        snap = duty_snap.get(row[1])
+        if snap is None:
+            continue
+        stages = []
+        if row[2] == snap[1] and row[3] == snap[2] and (row[1], "open") in count_ids:
+            stages.append("open")
+        if (
+            snap[3] is not None
+            and snap[4] is not None
+            and row[2] == snap[3]
+            and row[3] == snap[4]
+            and (row[1], "close") in count_ids
+        ):
+            stages.append("close")
+        if len(stages) == 1:
+            d.execute(
+                "update stock_discrepancy set inventory_count_id=? where id=?",
+                (count_ids[(row[1], stages[0])], row[0]),
+            )
+    # Langkah 6 (lanjutan): index aktif hanya setelah dedupe berhasil.
+    d.execute(
+        "create unique index if not exists one_active_discrepancy_per_catalog "
+        "on stock_discrepancy(catalog_id) where check_status in ('pending','recount_required')"
+    )
+    # Langkah 7: klasifikasi eksplisit (§6) — stock_mode tetap nullable fisik.
+    d.execute(
+        "update catalog set stock_mode=case when id between 0 and 4 then 'shared_pool' "
+        "when id=5 then 'independent' else 'untracked' end"
+    )
+    d.execute("update catalog set is_internal=case when id=5 then 1 else 0 end")
+    d.execute(_INVENTORY_BALANCE_SQL)
+    # Langkah 8: validasi hasil migrasi TANPA syarat marker (marker masih kosong).
+    _validate_ext(d, require_marker=False)
+    # Langkah 9: stempel marker — perubahan schema terakhir di dalam transaksi.
+    d.execute("insert into f3_ext_marker values(1)")
+    # Langkah 10: validator EXT penuh termasuk marker, masih satu transaksi.
+    _validate_ext(d, require_marker=True)
+
+
+def _validate_ext(d, require_marker=True):
+    """Validator startup F3-EXT (plan §3.3 C, §5 langkah 8/10, §6).
+
+    Read-only. Memeriksa struktur, linkage delivery<->movement, lifecycle
+    discrepancy per status, klasifikasi katalog, dan marker<->schema.
+    Tidak ada auto-repair; pelanggaran -> MigrationError.
+    """
+    if require_marker and _f3_ext_marker_revision(d) != F3_EXT_REVISION:
+        raise MigrationError("Validator EXT: f3_ext_marker revision 1 tidak ditemukan")
+    tables = {r[0] for r in d.execute("select name from sqlite_master where type='table'")}
+    required_tables = {
+        "branch", "catalog", "cashier", "session", "duty", "sale", "sale_item",
+        "stock_movement", "delivery", "delivery_item", "delivery_legacy",
+        "product_category", "duty_inventory_count", "stock_discrepancy",
+        "central_migration_v4", "delivery_reference_counter",
+        "delivery_reference_allocation", "delivery_reference_marker", "f3_ext_marker",
+    }
+    missing = sorted(required_tables - tables)
+    if missing:
+        raise MigrationError(f"Required EXT tables missing: {missing}")
+
+    def _cols(table):
+        return {r[1]: r for r in d.execute(f"pragma table_info({table})")}
+
+    delivery_cols = _cols("delivery")
+    if set(delivery_cols) != {"duty_id", "ref", "receiver", "source", "received_at", "operation_id", "payload_fingerprint", "note"}:
+        raise MigrationError("delivery columns do not match F3-EXT header contract")
+    if {name: c[5] for name, c in delivery_cols.items() if c[5]} != {"duty_id": 1, "ref": 2}:
+        raise MigrationError("delivery primary key must be (duty_id, ref)")
+    item_cols = _cols("delivery_item")
+    if set(item_cols) != {"duty_id", "ref", "catalog_id", "quantity", "historical_name", "unit_snapshot", "stock_movement_id"}:
+        raise MigrationError("delivery_item columns do not match F3-EXT contract")
+    if {name: c[5] for name, c in item_cols.items() if c[5]} != {"duty_id": 1, "ref": 2, "catalog_id": 3}:
+        raise MigrationError("delivery_item primary key must be (duty_id, ref, catalog_id)")
+    if set(_cols("delivery_legacy")) != {"duty_id", "receiver", "ref", "qty", "source", "received_at"}:
+        raise MigrationError("delivery_legacy columns do not match legacy contract")
+    if set(_cols("product_category")) != {"id", "name", "is_active", "created_at"}:
+        raise MigrationError("product_category columns do not match F3-EXT contract")
+    if set(_cols("duty_inventory_count")) != {"id", "duty_id", "catalog_id", "stage", "system_quantity", "physical_quantity", "difference", "reason", "counted_by", "counted_at"}:
+        raise MigrationError("duty_inventory_count columns do not match F3-EXT contract")
+    if scalar(d, "select count(*) from duty_inventory_count where difference != physical_quantity-system_quantity"):
+        raise MigrationError("duty_inventory_count difference invariant violated")
+    if scalar(
+        d,
+        "select count(*) from duty_inventory_count c join catalog k on k.id=c.catalog_id where k.stock_mode is not 'independent'",
+    ):
+        raise MigrationError("duty_inventory_count catalog must be independent")
+    catalog_cols = _cols("catalog")
+    for col in ("branch_id", "type", "unit", "is_active", "photo_ref", "category_id", "stock_mode", "is_internal"):
+        if col not in catalog_cols:
+            raise MigrationError(f"catalog.{col} missing")
+    if catalog_cols["stock_mode"][3] != 0:
+        raise MigrationError("catalog.stock_mode must remain physically nullable (R1)")
+    if catalog_cols["is_internal"][3] != 1 or "0" not in str(catalog_cols["is_internal"][4] or ""):
+        raise MigrationError("catalog.is_internal must be INTEGER NOT NULL DEFAULT 0")
+    if scalar(d, "select count(*) from catalog where stock_mode is not null and stock_mode not in ('independent','shared_pool','untracked')"):
+        raise MigrationError("catalog.stock_mode illegal value")
+    if scalar(d, "select count(*) from catalog where is_active=1 and stock_mode is null"):
+        raise MigrationError("active catalog without valid stock_mode")
+    if scalar(d, "select count(*) from catalog where is_internal not in (0,1)"):
+        raise MigrationError("catalog.is_internal domain violated")
+    if scalar(d, "select count(*) from catalog where is_internal=1 and id<>5"):
+        raise MigrationError("catalog.is_internal=1 hanya untuk id 5")
+    cat5 = d.execute("select stock_mode,is_internal from catalog where id=5").fetchone()
+    if cat5 is None or cat5[0] != "independent" or cat5[1] != 1:
+        raise MigrationError("catalog id 5 must be independent internal")
+    disc_cols = _cols("stock_discrepancy")
+    required_disc = {
+        "id", "duty_id", "sys_stock_at_audit", "phys_stock_at_audit", "diff",
+        "reason", "reporter", "reported_at", "check_status", "checker",
+        "checked_at", "decision_reason", "correction_ref_id", "idempotency_key",
+        "catalog_id", "inventory_count_id", "anchor_physical", "anchor_book_stock",
+        "case_version", "resolved_by", "resolved_at", "resolution_reason", "superseded_by_id",
+    }
+    if set(disc_cols) != required_disc:
+        raise MigrationError("stock_discrepancy columns do not match F3-EXT contract")
+    if scalar(d, "select count(*) from stock_discrepancy where diff != phys_stock_at_audit - sys_stock_at_audit"):
+        raise MigrationError("stock_discrepancy diff invariant violated")
+    if scalar(d, "select count(*) from stock_discrepancy where check_status not in ('pending','approved','rejected','recount_required','reconciled_without_adjustment','superseded')"):
+        raise MigrationError("stock_discrepancy check_status outside EXT lifecycle domain")
+    if scalar(d, "select count(*) from stock_discrepancy where catalog_id is null or case_version<1"):
+        raise MigrationError("stock_discrepancy catalog_id/case_version invalid")
+    if scalar(d, "select count(*) from stock_discrepancy where check_status in ('pending','recount_required') and (anchor_physical is null or anchor_book_stock is null)"):
+        raise MigrationError("active discrepancy requires anchors")
+    if scalar(d, "select count(*) from stock_discrepancy where (anchor_physical is null) != (anchor_book_stock is null) and check_status<>'superseded'"):
+        raise MigrationError("discrepancy anchors must be both present or both null")
+    if scalar(d, "select count(*) from stock_discrepancy where check_status='reconciled_without_adjustment' and anchor_physical<>anchor_book_stock"):
+        raise MigrationError("reconciled discrepancy anchor must be rebased to book stock")
+    if scalar(d, "select count(*) from stock_discrepancy where check_status='superseded' and (superseded_by_id is null or superseded_by_id=id)"):
+        raise MigrationError("superseded discrepancy requires valid superseded_by_id")
+    if scalar(d, "select count(*) from stock_discrepancy where check_status<>'superseded' and superseded_by_id is not null"):
+        raise MigrationError("superseded_by_id only allowed on superseded rows")
+    if scalar(
+        d,
+        "select count(*) from stock_discrepancy s left join stock_discrepancy t on t.id=s.superseded_by_id "
+        "where s.superseded_by_id is not null and (t.id is null or t.catalog_id<>s.catalog_id)",
+    ):
+        raise MigrationError("superseded_by_id target missing or different catalog")
+    for (sid,) in d.execute("select id from stock_discrepancy where superseded_by_id is not null").fetchall():
+        seen, cur = set(), sid
+        while cur is not None:
+            if cur in seen:
+                raise MigrationError("superseded_by_id cycle detected")
+            seen.add(cur)
+            row = d.execute("select superseded_by_id from stock_discrepancy where id=?", (cur,)).fetchone()
+            cur = row[0] if row else None
+    idx = d.execute(
+        "select sql from sqlite_master where type='index' and name='one_active_discrepancy_per_catalog'"
+    ).fetchone()
+    if idx is None or "unique" not in idx[0].lower():
+        raise MigrationError("one_active_discrepancy_per_catalog index missing")
+    # Invariant delivery<->movement (§3.3 C).
+    if scalar(d, "select count(*) from delivery h where not exists(select 1 from delivery_item i where i.duty_id=h.duty_id and i.ref=h.ref)"):
+        raise MigrationError("delivery header without detail")
+    bad_link = d.execute(
+        """select count(*) from delivery_item i
+           join delivery h on h.duty_id=i.duty_id and h.ref=i.ref
+           join stock_movement m on m.id=i.stock_movement_id
+           where m.catalog_id<>i.catalog_id or m.quantity<>i.quantity or m.quantity<=0
+              or m.reference_id<>h.ref or m.type<>'masuk' or m.branch_id<>'PLAJU'
+              or m.actor<>h.receiver
+              or (h.ref='@open' and m.reason<>'Stok masuk saat buka shift')
+              or (h.ref<>'@open' and m.reason not in (?,?,?))""",
+        tuple(DELIVERY_REASONS[1:]),
+    ).fetchone()[0]
+    if bad_link:
+        raise MigrationError("delivery_item <-> stock_movement linkage invariant violated")
+    if scalar(d, "select count(*) from delivery where ref='@open' and (operation_id is not null or payload_fingerprint is not null)"):
+        raise MigrationError("@open headers must have NULL operation_id and fingerprint")
+    if scalar(d, "select count(*) from delivery where payload_fingerprint is not null and operation_id is null"):
+        raise MigrationError("payload_fingerprint without operation_id is invalid")
+    era_new = d.execute(
+        "select duty_id,ref from delivery where operation_id is not null and payload_fingerprint is not null"
+    ).fetchall()
+    for duty_id, ref in era_new:
+        details = d.execute(
+            "select catalog_id,quantity,stock_movement_id from delivery_item where duty_id=? and ref=?",
+            (duty_id, ref),
+        ).fetchall()
+        linked_ids = []
+        for catalog_id, quantity, mid in details:
+            if mid is None:
+                raise MigrationError("era-baru KRM detail must be linked to a stock movement")
+            linked_ids.append(mid)
+        # Reverse linkage penuh: SETIAP stock_movement 'masuk' yang
+        # mereferensikan ref ini wajib tertaut ke detail header ini, dan
+        # tidak ada movement tertaut di luar himpunan itu. Ini menolak
+        # movement yatim/tambahan, quantity/catalog/branch/actor/reason
+        # yang menyimpang, serta linkage ganda — bukan hanya movement
+        # yang kebetulan cocok dengan sebuah detail.
+        candidate_ids = [
+            r[0] for r in d.execute(
+                "select id from stock_movement where reference_id=? and type='masuk'", (ref,)
+            ).fetchall()
+        ]
+        if sorted(candidate_ids) != sorted(linked_ids):
+            raise MigrationError("era-baru KRM has unlinked delivery movement (reverse linkage)")
+    # Keberadaan header untuk alokasi terkonsumsi tetap ditegakkan (legacy v5).
+    if scalar(
+        d,
+        """select count(*) from delivery_reference_allocation a
+           where a.consumed_at is not null and not exists(
+               select 1 from delivery dl where dl.duty_id = a.shift_id
+               and dl.receiver = a.operator and dl.ref = a.reference)""",
+    ):
+        raise MigrationError("consumed delivery allocation without delivery record")
+    if _f3_r02_marker_revision(d) != F3_R02_REVISION:
+        raise MigrationError("duty_f3_r02_marker revision missing or unknown")
+    if _delivery_reference_marker_revision(d) != F3_ENH01_REVISION:
+        raise MigrationError("delivery_reference_marker revision missing or unknown")
+    views = {r[0] for r in d.execute("select name from sqlite_master where type='view'")}
+    if not {"stock", "receipt", "summary", "inventory_balance"} <= views:
+        raise MigrationError("Required EXT views missing")
+    view_row = d.execute(
+        "select sql from sqlite_master where type='view' and name='inventory_balance'"
+    ).fetchone()
+    if view_row is None or _normalize_sql(view_row[0]).replace(
+        "create view if not exists", "create view", 1
+    ) != _normalize_sql(_INVENTORY_BALANCE_SQL).replace("create view if not exists", "create view", 1):
+        raise MigrationError("inventory_balance view definition does not match F3-EXT contract")
+    triggers = {r[0] for r in d.execute("select name from sqlite_master where type='trigger'")}
+    if not {"check_stock_non_negative", "check_sale_item_active"} <= triggers:
+        raise MigrationError("Required triggers missing")
+    for name, expected in (("one_open", _ONE_OPEN_SQL), ("delivery_guard", _DELIVERY_GUARD_SQL)):
+        row = d.execute(
+            "select sql from sqlite_master where type='trigger' and name=?", (name,)
+        ).fetchone()
+        if row is None or _normalize_sql(row[0]) != _normalize_sql(expected):
+            raise MigrationError(f"Required trigger {name} missing or invalid")
+    if d.execute("pragma foreign_key_check").fetchone():
+        raise MigrationError("Foreign key violations detected")
+    if scalar(d, "pragma integrity_check") != "ok":
+        raise MigrationError("Database integrity verification failed")
+
+
 def _validate_v5(d):
     """Validate required v5 objects and discrepancy invariants (AUD-13).
 
     Runs even when user_version is already 5 so a malformed/incomplete
     schema is detected instead of silently accepted. Read-only; preserves data.
     """
-    # Routing F3-EXT (migration infrastructure): tanpa marker revision 1
+    # Routing F3-EXT: marker revision 1 -> validator EXT penuh; tanpa marker
     # (tabel absen/kosong) validasi legacy di bawah berjalan persis seperti
-    # sebelumnya. Marker revision 1 tidak pernah dianggap valid pada tahap
-    # ini: validator EXT penuh belum tersedia -> fail closed, tanpa fallback
-    # diam-diam ke validasi legacy. Marker invalid melempar error di reader.
+    # sebelumnya. Marker invalid melempar error di reader (fail closed).
     if _f3_ext_marker_revision(d) is not None:
-        raise MigrationError(
-            "F3-EXT marker revision 1 terdeteksi tetapi validator EXT belum "
-            "tersedia; aktivasi migrasi F3-EXT belum diizinkan pada tahap ini"
-        )
+        _validate_ext(d)
+        return
     tables = {r[0] for r in d.execute("select name from sqlite_master where type='table'")}
     required_tables = {
         "branch", "catalog", "cashier", "session", "duty", "sale", "sale_item",
