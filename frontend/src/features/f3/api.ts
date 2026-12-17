@@ -18,6 +18,9 @@ import {
   closeShift,
   getDeliveryStatus,
   getLegacyDeliveryStatus,
+  listDeliveryHistory,
+  getDeliveryDetail,
+  listInventory,
   canonicalDeliveryPayload,
   deliveryFingerprint,
 } from '@/api/client'
@@ -57,6 +60,11 @@ export type {
   NewDeliveryStatusRequest,
   NewDeliveryStatusResponse,
   DeliveryFingerprintArgs,
+  DeliveryHistoryItem,
+  DeliveryHistoryResponse,
+  DeliveryHistoryDetail,
+  InventoryRow,
+  InventoryResponse,
 } from '@/api/client'
 
 export {
@@ -77,6 +85,9 @@ export {
   closeShift,
   getDeliveryStatus,
   getLegacyDeliveryStatus,
+  listDeliveryHistory,
+  getDeliveryDetail,
+  listInventory,
   canonicalDeliveryPayload,
   deliveryFingerprint,
 }

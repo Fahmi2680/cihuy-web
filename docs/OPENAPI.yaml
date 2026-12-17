@@ -1116,6 +1116,19 @@ paths:
             schema:
               type: object
               required: [shift, ref]
+              oneOf:
+                - properties:
+                    action:
+                      const: receive
+                  required: [action, shift, ref, operation_id, items]
+                - properties:
+                    action:
+                      const: status
+                  required: [action, shift, ref, operation_id]
+                - properties:
+                    action:
+                      enum: [list, detail]
+                  required: [action, shift, ref]
               properties:
                 action:
                   type: string
@@ -1224,7 +1237,7 @@ paths:
 
   /api/inventory:
     post:
-      summary: Saldo dan ketersediaan inventori per stock_mode (F3-EXT, proposed — belum terimplementasi)
+      summary: Saldo dan ketersediaan inventori per stock_mode (F3-EXT, implemented F-02)
       operationId: inventoryList
       tags: [Inventory]
       security:
@@ -1243,13 +1256,13 @@ paths:
                   enum: [list]
       responses:
         '200':
-          description: "Daftar holder/produk dengan system_quantity, book_stock, anchor_physical/anchor_book_stock, pending_delta, projected_physical, safe_available, available_quantity (null untuk untracked/internal dari sisi jual), can_receive, can_sell, serta case_status/case_version kasus discrepancy aktif bila ada (model A D1-D3). Seluruh nilai dihitung server."
+          description: "Daftar holder/produk dengan system_quantity, book_stock, pending_delta, projected_physical, safe_available, available_quantity (null untuk untracked/internal dari sisi jual), can_receive, can_sell, serta case_status/case_version kasus discrepancy aktif bila ada (model A D1-D3). Untuk shared_pool, available_quantity=0 dan can_sell=false bila ada komponen wajib nonaktif/tidak ditemukan/tidak valid; saldo ledger komponen tetap. Seluruh nilai dihitung server."
         '401':
           description: Tidak terautentikasi
 
   /api/product-category:
     post:
-      summary: Master kategori produk (F3-EXT, proposed — belum terimplementasi)
+      summary: Master kategori produk (F3-EXT, implemented F-02)
       operationId: productCategory
       tags: [Catalog]
       security:

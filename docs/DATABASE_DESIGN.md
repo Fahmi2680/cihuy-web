@@ -11,7 +11,7 @@ Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
 |---------|-------|
 | Nama dokumen | DATABASE_DESIGN — Dimsum Mentai Cihuy Web POS & Inventory |
 | Versi | 1.3 Draft |
-| Status | Draft teknis F3-EXT — belum diimplementasikan |
+| Status | Draft teknis F3-EXT — diimplementasikan pada backend/server.py (F-01/F-02, 17 Des 2026) |
 | Tanggal | 11 Des 2026 |
 | Repository target | C:\capstone\cihuy-web |
 | File output | C:\capstone\cihuy-web\docs\DATABASE_DESIGN.md |
@@ -22,8 +22,8 @@ Histori revisi:
 | Versi | Tanggal | Perubahan | Penulis | Status |
 |-------|---------|-----------|---------|--------|
 | 1.0 Draft | 11 Des 2026 | Dokumen desain database awal STAGE 4 berdasarkan MIGRATION_AUDIT.md v1.1 dan SYSTEM_ARCHITECTURE.md | Hermes Agent | Draft untuk review |
-| 1.2 Draft | 15 Des 2026 | Addendum F3-EXT: kategori, stock_mode, delivery header/detail, audit stok per produk, inventory_balance, marker migrasi, dan ERD target multiproduk | Tim pengembang proyek | Proposed / Not Implemented |
-| 1.3 Draft | 16 Des 2026 | Rekonsiliasi R1 F3-EXT: stock_mode nullable fisik permanen + validasi startup produk aktif, is_internal NOT NULL DEFAULT 0, tanpa rebuild catalog, guard aktivasi katalog + pilihan stock_mode form Owner (create aktif tanpa mode valid ditolak HTTP 400), produk draft/nonaktif boleh NULL | Tim pengembang proyek | Proposed / Not Implemented |
+| 1.2 Draft | 15 Des 2026 | Addendum F3-EXT: kategori, stock_mode, delivery header/detail, audit stok per produk, inventory_balance, marker migrasi, dan ERD target multiproduk | Tim pengembang proyek | Implemented F3-EXT (backend/server.py) |
+| 1.3 Draft | 16 Des 2026 | Rekonsiliasi R1 F3-EXT: stock_mode nullable fisik permanen + validasi startup produk aktif, is_internal NOT NULL DEFAULT 0, tanpa rebuild catalog, guard aktivasi katalog + pilihan stock_mode form Owner (create aktif tanpa mode valid ditolak HTTP 400), produk draft/nonaktif boleh NULL | Tim pengembang proyek | Implemented F3-EXT (backend/server.py) |
 
 Keterangan status:
 | Label | Arti |
@@ -632,7 +632,7 @@ Aturan: tanggal bisnis Asia/Jakarta dari jam server; branch PLAJU; mulai 01 seti
 15. TARGET SCHEMA F3-EXT — INVENTORI MULTIPRODUK DAN DELIVERY MULTI-ITEM
 ================================================================================
 
-Status: PROPOSED / NOT IMPLEMENTED. Bagian ini memperbarui target proposed ERD pada §4 dan data dictionary delivery pada §5.9. Existing schema inventory dan catatan F3-ENH-01 tetap menjadi catatan struktur sebelum F3-EXT.
+Status: IMPLEMENTED F3-EXT pada backend/server.py (revisi 17 Des 2026). Bagian ini memperbarui target proposed ERD pada §4 dan data dictionary delivery pada §5.9. Existing schema inventory dan catatan F3-ENH-01 tetap menjadi catatan struktur sebelum F3-EXT.
 
 15.1 Prinsip kompatibilitas
 
@@ -794,6 +794,7 @@ Tanpa kasus aktif: projected_physical = book_stock dan pending_delta = 0.
 **available quantity**
 - Independent yang dapat dijual: `safe_available` (§15.3a) — sama dengan system_quantity bila tidak ada discrepancy pending.
 - Shared Pool: minimum dari floor(safe_available komponen / quantity komposisi) untuk seluruh komponen.
+- Paket shared_pool hanya tersedia/terjual bila seluruh komponen wajib ada, aktif, dan berstock_mode independent. Bila ada komponen nonaktif/tidak ditemukan/tidak valid, available=0 dan can_sell=false; saldo ledger komponen tetap dipertahankan dan produk nonaktif tetap ditampilkan untuk audit. Reaktivasi seluruh komponen memulihkan available sesuai formula.
 - Untracked: null/tidak ditampilkan.
 - Item internal: tidak dapat dijual walaupun memiliki system_quantity.
 

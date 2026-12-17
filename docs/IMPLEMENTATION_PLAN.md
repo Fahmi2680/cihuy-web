@@ -696,6 +696,21 @@ Constraints:
 | Acceptance gate | P1 only, does not block P0 release |
 | Definition of done | P1 features complete (optional) |
 
+14.10 Ringkasan status implementasi (17 Des 2026)
+
+| Fase | Status ringkas | Catatan |
+|---|---|---|
+| F0–F2 | Selesai sesuai laporan kegiatan | Fondasi, backend/auth, frontend basis |
+| F3 — Shift, Inventory and Catalog | Selesai | Termasuk pemeriksaan/rekonsiliasi shift, katalog, stock_mode |
+| F3-EXT — Delivery, Inventory read-only, shared_pool, recovery 409 | SIAP COMMIT / FINAL; F3 TECHNICALLY CLOSED setelah verifikasi push | Dokumen: `F3_TECHNICAL_CLOSURE_REPORT.md`; UAT/business/academic approval tetap pending |
+| F4 — POS and Payment | RANCANGAN, belum disetujui/dimulai | `F4_EXECUTION_PLAN.md`; OD-EXT-1 pembayaran dan skema v4.2 masih perlu keputusan |
+| F5 — Owner Management | Belum dimulai | Approval/reject discrepancy dan adjustment tetap F5 |
+| F6 — History, Reports and Reconciliation | Belum diklaim selesai | Histori delivery ada di F3-EXT; laporan/rekonisi lengkap belum diklaim |
+| F7 — Integration, Responsive and Security Hardening | Belum dimulai | |
+| F8 — Optional P1 Features | Tidak dimulai | Foto/PDF opsional |
+
+Ringkasan ini hanya status teknis/buatan; UAT final, persetujuan mitra, dan persetujuan akademik belum. F3 technical closure bukan UAT final. F4 tidak dimulai; rinciannya ada di `F4_EXECUTION_PLAN.md` dan menunggu persetujuan.
+
 P0 completion does not depend on P1 completion.
 
 ================================================================================

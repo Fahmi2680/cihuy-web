@@ -52,6 +52,7 @@ from .csrf import (
 )
 from .dashboard import sales_report, dashboard_state
 from .database import connect_validated, resolve_database_path
+from . import inventory
 from .schema import MigrationError, initialize_database, stock
 from .rbac import (
     OWNER_ONLY_OPERATIONS,
@@ -972,6 +973,11 @@ def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
         _json_response(handler, 400, {"ok": False, "error": str(exc)})
         return
 
+    action = body.get("action", "receive")
+    if action in ("list", "detail"):
+        _handle_delivery_history(handler, body)
+        return
+
     shift = body.get("shift")
     ref = body.get("ref")
     if not _is_safe_int(shift, 0):
@@ -981,7 +987,6 @@ def _handle_delivery(handler: BaseHTTPRequestHandler) -> None:
         _json_response(handler, 400, {"ok": False, "error": "ref 1–48 karakter (huruf, angka, titik, garis)"})
         return
 
-    action = body.get("action", "receive")
     if action == "status":
         if "qty" in body:
             # Status legacy {shift, ref, qty}: dipertahankan selama masa
@@ -1863,6 +1868,156 @@ def _handle_stock_movement(handler: BaseHTTPRequestHandler) -> None:
         _json_response(handler, 503, {"ok": False, "error": "Riwayat stok tidak tersedia"})
 
 
+def _handle_delivery_history(handler: BaseHTTPRequestHandler, body: dict | None = None) -> None:
+    """POST /api/delivery action=list/detail — read-only KRM history (F-01)."""
+    parsed, err = _auth_ctx(handler)
+    if err:
+        return
+    db_path, ctx = parsed
+    if body is None:
+        try:
+            body = _parse_json(handler)
+        except ValueError as exc:
+            _json_response(handler, 400, {"ok": False, "error": str(exc)})
+            return
+    action = body.get("action")
+    if action not in ("list", "detail"):
+        _json_response(handler, 400, {"ok": False, "error": "action list atau detail diperlukan"})
+        return
+    owner = ctx["role"] == ROLE_OWNER
+    try:
+        with closing(connect_validated(db_path)) as d:
+            if action == "list":
+                limit = body.get("limit", 50)
+                offset = body.get("offset", 0)
+                if type(limit) is not int or isinstance(limit, bool) or not (1 <= limit <= 200):
+                    _json_response(handler, 400, {"ok": False, "error": "limit harus 1–200"})
+                    return
+                if type(offset) is not int or isinstance(offset, bool) or offset < 0:
+                    _json_response(handler, 400, {"ok": False, "error": "offset harus bilangan bulat >= 0"})
+                    return
+                scope = "1=1" if owner else "u.user=?"
+                args = () if owner else (ctx["user"],)
+                new_rows = d.execute(
+                    "select d.duty_id as shift_id,d.ref,d.receiver,d.received_at,d.source,d.note,"
+                    "d.operation_id,count(i.catalog_id) as item_count,"
+                    "coalesce(sum(i.quantity),0) as total_quantity "
+                    "from delivery d join duty u on u.id=d.duty_id "
+                    "left join delivery_item i on i.duty_id=d.duty_id and i.ref=d.ref "
+                    f"where {scope} group by d.duty_id,d.ref "
+                    "order by d.received_at desc, d.duty_id desc",
+                    args,
+                ).fetchall()
+                legacy_rows = d.execute(
+                    "select l.duty_id as shift_id,l.ref,l.receiver,l.received_at,l.source,"
+                    "null as note,null as operation_id,1 as item_count,l.qty as total_quantity "
+                    "from delivery_legacy l join duty u on u.id=l.duty_id "
+                    f"where {scope} order by l.received_at desc, l.duty_id desc",
+                    args,
+                ).fetchall()
+                rows = [dict(r) for r in new_rows] + [dict(r) for r in legacy_rows]
+                rows.sort(key=lambda r: (str(r["received_at"] or ""), int(r["shift_id"])), reverse=True)
+                page = rows[offset:offset + limit]
+                _json_response(
+                    handler,
+                    200,
+                    {
+                        "ok": True,
+                        "items": page,
+                        "total": len(rows),
+                        "limit": limit,
+                        "offset": offset,
+                    },
+                )
+                return
+
+            shift = body.get("shift")
+            ref = body.get("ref")
+            if not _is_safe_int(shift, 0):
+                _json_response(handler, 400, {"ok": False, "error": "shift harus bilangan bulat"})
+                return
+            if not isinstance(ref, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,47}", ref):
+                _json_response(handler, 400, {"ok": False, "error": "ref 1–48 karakter (huruf, angka, titik, garis)"})
+                return
+            scope = "1=1" if owner else "u.user=?"
+            args = () if owner else (ctx["user"],)
+            head = d.execute(
+                "select d.duty_id as shift_id,d.ref,d.receiver,d.received_at,d.source,d.note,"
+                "d.operation_id,d.payload_fingerprint "
+                "from delivery d join duty u on u.id=d.duty_id "
+                f"where d.duty_id=? and d.ref=? and {scope}",
+                (shift, ref, *args),
+            ).fetchone()
+            if head is not None:
+                items = d.execute(
+                    "select catalog_id,quantity,historical_name,unit_snapshot,stock_movement_id "
+                    "from delivery_item where duty_id=? and ref=? order by catalog_id",
+                    (shift, ref),
+                ).fetchall()
+                _json_response(
+                    handler,
+                    200,
+                    {
+                        "ok": True,
+                        "header": dict(head),
+                        "items": [dict(r) for r in items],
+                        "legacy": False,
+                    },
+                )
+                return
+            legacy = d.execute(
+                "select l.duty_id as shift_id,l.ref,l.receiver,l.qty,l.source,l.received_at "
+                "from delivery_legacy l join duty u on u.id=l.duty_id "
+                f"where l.duty_id=? and l.ref=? and {scope}",
+                (shift, ref, *args),
+            ).fetchone()
+            if legacy is None:
+                _json_response(handler, 404, {"ok": False, "error": "Penerimaan tidak ditemukan"})
+                return
+            _json_response(
+                handler,
+                200,
+                {
+                    "ok": True,
+                    "header": dict(legacy),
+                    "items": [
+                        {
+                            "catalog_id": 5,
+                            "quantity": int(legacy["qty"]),
+                            "historical_name": "Stok Gabungan Dimsum",
+                            "unit_snapshot": "buah",
+                            "stock_movement_id": None,
+                        }
+                    ],
+                    "legacy": True,
+                },
+            )
+    except sqlite3.Error:
+        _json_response(handler, 503, {"ok": False, "error": "Riwayat kiriman tidak tersedia"})
+
+
+def _handle_inventory(handler: BaseHTTPRequestHandler) -> None:
+    """POST /api/inventory action=list — read-only balance/availability (F-02)."""
+    parsed, err = _auth_ctx(handler)
+    if err:
+        return
+    db_path, ctx = parsed
+    try:
+        body = _parse_json(handler)
+    except ValueError as exc:
+        _json_response(handler, 400, {"ok": False, "error": str(exc)})
+        return
+    if body.get("action", "list") != "list":
+        _json_response(handler, 400, {"ok": False, "error": "action list diperlukan"})
+        return
+    try:
+        with closing(connect_validated(db_path)) as d:
+            rows = inventory.inventory_rows(d)
+            _json_response(handler, 200, {"ok": True, "inventory": rows})
+    except sqlite3.Error:
+        _json_response(handler, 503, {"ok": False, "error": "Inventori tidak tersedia"})
+
+
 def _handle_stock_discrepancy(handler: BaseHTTPRequestHandler) -> None:
     """POST /api/stock-discrepancy — daftar temuan selisih stok (EP-NEW-003), owner only.
 
@@ -2124,6 +2279,14 @@ class API(BaseHTTPRequestHandler):
                 self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_package_composition(self)
+            return
+
+        if op == "inventory":
+            origin = _get_origin(self)
+            if not _validate_origin(origin):
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
+                return
+            _handle_inventory(self)
             return
 
         if op == "stock-movement":

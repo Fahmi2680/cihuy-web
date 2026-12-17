@@ -590,6 +590,67 @@ export function listStockDiscrepancies(check_status?: string): Promise<StockDisc
   )
 }
 
+// F-01: riwayat kiriman read-only. Owner melihat semua KRM cabang PLAJU;
+// kasir hanya melihat miliknya (server men-scoping berdasarkan session).
+export interface DeliveryHistoryItem {
+  shift_id: number
+  ref: string
+  receiver: string
+  received_at: string
+  source: string | null
+  note: string | null
+  operation_id: string | null
+  item_count: number
+  total_quantity: number
+}
+export interface DeliveryHistoryResponse {
+  ok: true
+  items: DeliveryHistoryItem[]
+  total: number
+  limit: number
+  offset: number
+}
+export function listDeliveryHistory(limit = 50, offset = 0): Promise<DeliveryHistoryResponse | null> {
+  return apiPost<DeliveryHistoryResponse>('/delivery', { action: 'list', limit, offset })
+}
+export interface DeliveryHistoryDetail {
+  header: DeliveryHistoryItem & { payload_fingerprint?: string | null }
+  items: Array<{
+    catalog_id: number
+    quantity: number
+    historical_name?: string | null
+    unit_snapshot?: string | null
+    stock_movement_id?: number | null
+  }>
+  legacy: boolean
+}
+export function getDeliveryDetail(shift: number, ref: string): Promise<DeliveryHistoryDetail | null> {
+  return apiPost<DeliveryHistoryDetail>('/delivery', { action: 'detail', shift, ref })
+}
+
+// F-02: saldo & ketersediaan read-only (FR-EXT-INV-003). Tanpa endpoint mutasi.
+export interface InventoryRow {
+  catalog_id: number
+  name: string
+  unit: string
+  stock_mode: 'independent' | 'shared_pool' | 'untracked'
+  is_internal: boolean
+  system_quantity: number | null
+  book_stock: number | null
+  pending_delta: number | null
+  projected_physical: number | null
+  safe_available: number | null
+  available_quantity: number | null
+  can_receive: boolean
+  can_sell: boolean
+  case_status: string | null
+  case_version: number | null
+}
+export interface InventoryResponse { ok: true; inventory: InventoryRow[] }
+export function listInventory(): Promise<InventoryResponse | null> {
+  return apiPost<InventoryResponse>('/inventory', { action: 'list' })
+}
+
 // R03: status read-only. Legacy {shift, ref, qty} dipertahankan selama
 // kompatibilitas; status baru {shift, ref, operation_id} empat outcome.
 export interface LegacyDeliveryStatusRequest { shift: number; ref: string; qty: number }

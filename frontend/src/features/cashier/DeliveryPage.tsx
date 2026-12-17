@@ -22,7 +22,7 @@ import { fetchShiftState, type ShiftStateKind } from '@/features/f3/activeShift'
 import { Button, FormField, IntegerInput, TextInput, Alert, LoadingSkeleton, StatusBadge, EmptyState } from '@/components/ui'
 import { Header } from '@/components/layout/Header'
 import {
-  classifyMutationOutcome,
+  classifyDeliveryMutationOutcome,
   clearPendingMutation,
   currentPendingOwner,
   freezeExactPayload,
@@ -32,6 +32,7 @@ import {
   writePendingMutation,
   type PendingMutation,
 } from '@/features/f3/pendingMutation'
+import { PendingMutationPanel, type ManualOutcome } from '@/features/f3/PendingMutationPanel'
 import { stockMovementLabel, stockMovementVariant } from '@/features/f3/stockMovement'
 import {
   clearDeliveryAllocationDraft,
@@ -89,11 +90,37 @@ export function DeliveryPage() {
   const [statusText, setStatusText] = useState<string | null>(null)
   const [statusFailed, setStatusFailed] = useState(false)
   const [statusState, setStatusState] = useState<DeliveryStatusState | null>(null)
+  const [panelOutcome, setPanelOutcome] = useState<ManualOutcome | null>(null)
+  const [attested, setAttested] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [result, setResult] = useState<DeliveryResponse | null>(null)
   const [movements, setMovements] = useState<StockMovementItem[]>([])
   const locked = pending !== null
   const rowKeyRef = useRef(1)
+
+  useEffect(() => {
+    setPanelOutcome(null)
+    setAttested(false)
+  }, [pending?.payload.ref, pending?.payload.operation_id, statusState])
+
+  const expectedOutcome = statusState === 'recorded' || statusState === 'not_recorded' ? statusState : null
+  const showPanelOptions = expectedOutcome !== null
+  const panelCompleteDisabled = checkingStatus
+    || statusFailed
+    || expectedOutcome === null
+    || currentPendingOwner() !== pending?.owner
+
+  const escalationNote = pending && (statusState === 'conflict' || statusState === 'unverifiable')
+    ? [
+        'Eskalasi ke Owner dengan detail operasi asli ini. Jangan kirim ulang atau hapus pending sendiri.',
+        `Shift: #${pending.payload.shift}`,
+        `Ref: ${pending.payload.ref}`,
+        `Operation ID: ${pending.payload.operation_id ?? '(historis null)'}`,
+        `Payload: ${isLegacyPayload(pending.payload) ? `qty ${pending.payload.qty} (format lama)` : pending.payload.items.map((i) => `#${i.catalog_id}×${i.quantity}`).join(', ')}`,
+        `Status: ${statusState ?? 'belum diperiksa'}`,
+        'Kirim detail ini ke Owner untuk pemeriksaan manual; backend tidak memiliki resolusi otomatis.',
+      ].join('\n')
+    : null
 
   const allocationFlight = useRef<{ key: string; promise: Promise<boolean> } | null>(null)
   const pageStateRef = useRef<{ kind: ShiftStateKind | 'loading'; shiftId: number | null; pending: PendingMutation<DeliveryPayload> | null }>({
@@ -326,8 +353,9 @@ export function DeliveryPage() {
       }
       const res = await receiveDelivery(sendPayload)
       if (!res) {
-        clearLockedMutation()
-        setError('Sesi tidak berlaku. Silakan masuk kembali.')
+        setStatusState(null)
+        setStatusFailed(true)
+        setStatusText('Sesi tidak berlaku. Pending asli tetap terkunci; masuk kembali lalu periksa status tuple ini.')
         return
       }
       if (!validReceiveResponse(res)) {
@@ -342,10 +370,14 @@ export function DeliveryPage() {
       setNotice('Tuple kiriman asli terkirim ulang tepat satu kali dan tercatat di server. Formulir kosong aktif kembali.')
       void load()
     } catch (e) {
-      if (classifyMutationOutcome(e) === 'definitive') {
+      const outcome = classifyDeliveryMutationOutcome(e)
+      if (outcome === 'definitive') {
         clearLockedMutation()
         setError(mutationErrorMessage(e, 'Pengiriman ulang kiriman ditolak server.'))
         void load()
+      } else if (outcome === 'conflict') {
+        setStatusState('conflict')
+        setStatusText('Konflik server saat mengirim ulang tuple asli. Pending tetap terkunci; periksa status operasi sebelum tindakan apa pun.')
       } else {
         setStatusState(null)
         setStatusFailed(true)
@@ -403,8 +435,9 @@ export function DeliveryPage() {
     try {
       const res = await receiveDelivery(record.payload as DeliveryRequest)
       if (!res) {
-        clearPendingMutation(owner, 'delivery'); setPending(null)
-        setError('Sesi tidak berlaku. Silakan masuk kembali.')
+        setStatusState(null)
+        setStatusFailed(true)
+        setStatusText('Sesi tidak berlaku. Pending asli tetap terkunci; masuk kembali lalu periksa status tuple ini.')
         return
       }
       if (!validReceiveResponse(res)) {
@@ -419,11 +452,17 @@ export function DeliveryPage() {
       setRef('')
       await load()
     } catch (e) {
-      if (classifyMutationOutcome(e) === 'definitive') {
+      const outcome = classifyDeliveryMutationOutcome(e)
+      if (outcome === 'definitive') {
         clearPendingMutation(owner, 'delivery'); setPending(null)
         setError(mutationErrorMessage(e, 'Gagal menerima kiriman.'))
+      } else if (outcome === 'conflict') {
+        setStatusState('conflict')
+        setStatusText('Konflik server pada tuple ini. Pending asli tetap terkunci; periksa status operasi sebelum tindakan apa pun.')
       } else {
-        setError('Tuple kiriman ini belum memiliki hasil pasti. Tuple asli tetap terkunci sampai status tuple persis tercatat.')
+        setStatusState(null)
+        setStatusFailed(true)
+        setStatusText('Hasil pengiriman belum pasti. Pending asli tetap terkunci; periksa status operasi sebelum tindakan apa pun.')
       }
     } finally {
       setSubmitting(false)
@@ -445,28 +484,35 @@ export function DeliveryPage() {
       <main className="p-gutter-lg flex flex-col gap-gutter-md max-w-3xl">
         {notice && <Alert title="Status kiriman selesai" variant="success" message={notice} dismissible onDismiss={() => setNotice(null)} />}
         {pending && (
-          <section aria-label="Hasil kiriman belum pasti" className="flex flex-col gap-gutter-sm rounded border border-error bg-error-container p-gutter-md text-on-error-container">
-            <h2 className="font-title text-title-md">Hasil kiriman belum pasti</h2>
-            <p className="font-body text-body-sm">Shift #{pending.payload.shift} · ref {pending.payload.ref} · {isLegacyPayload(pending.payload) ? `qty ${pending.payload.qty} pcs (format lama)` : pending.payload.items.map((i) => `#${i.catalog_id}×${i.quantity}`).join(', ')}</p>
-            <p className="font-body text-body-sm">Nomor referensi, produk, jumlah, dan shift asli dikunci. Status hanya boleh menyelesaikan tuple persis ini.</p>
-            <div>
-              <Button type="button" variant="primary" onClick={() => void checkStatus()} loading={checkingStatus} disabled={checkingStatus}>Periksa status kiriman asli</Button>
-            </div>
-            {statusText && <p role="status" className={statusFailed ? 'font-body text-body-sm font-semibold' : 'font-body text-body-sm'}>{statusText}</p>}
-            {statusState === 'recorded' && (
-              <div>
-                <Button type="button" variant="secondary" onClick={completeRecorded}>Selesai — kiriman asli tercatat</Button>
-              </div>
+          <>
+            <PendingMutationPanel
+              title="Hasil kiriman belum pasti"
+              summary={`Shift #${pending.payload.shift} · ref ${pending.payload.ref} · ${isLegacyPayload(pending.payload) ? `qty ${pending.payload.qty} pcs (format lama)` : pending.payload.items.map((i) => `#${i.catalog_id}×${i.quantity}`).join(', ')}. Operasi asli, fingerprint dan payload dikunci; tidak ada kirim ulang otomatis.`}
+              checkLabel="Periksa status kiriman asli"
+              onCheck={() => void checkStatus()}
+              checking={checkingStatus}
+              evidenceText={statusText}
+              evidenceFailed={statusFailed}
+              outcome={panelOutcome}
+              onOutcomeChange={setPanelOutcome}
+              attested={attested}
+              onAttestedChange={setAttested}
+              onComplete={() => {
+                if (statusState === 'recorded') completeRecorded()
+                else if (statusState === 'not_recorded') void resubmitRecordedTuple()
+              }}
+              completeLabel={statusState === 'not_recorded' ? 'Selesai — kirim ulang tuple asli' : 'Selesai — kiriman asli tercatat'}
+              completeDisabled={panelCompleteDisabled}
+              expectedOutcome={expectedOutcome}
+              showOutcomeOptions={showPanelOptions}
+              note={escalationNote ?? 'Jangan kirim ulang atau hapus pending sampai status asli terverifikasi.'}
+            />
+            {escalationNote && (
+              <Button type="button" variant="ghost" onClick={() => void navigator.clipboard?.writeText(escalationNote)}>
+                Salin detail eskalasi
+              </Button>
             )}
-            {statusState === 'not_recorded' && (
-              <div className="flex flex-col gap-gutter-xs">
-                <p className="font-body text-body-sm">Status server menyatakan tuple ini belum tercatat. Satu-satunya pengiriman ulang yang diizinkan adalah tuple asli yang sama pada shift asli yang sama.</p>
-                <div>
-                  <Button type="button" variant="secondary" onClick={() => void resubmitRecordedTuple()} loading={checkingStatus} disabled={checkingStatus}>Kirim ulang tuple asli yang sama</Button>
-                </div>
-              </div>
-            )}
-          </section>
+          </>
         )}
         {kind === 'unavailable' && (
           <>

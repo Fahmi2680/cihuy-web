@@ -119,3 +119,20 @@ export function mutationErrorMessage(error: unknown, fallback: string): string {
   if (isApiError(error)) return error.message || fallback
   return error instanceof Error && error.message ? error.message : fallback
 }
+
+export type DeliveryMutationOutcome = 'definitive' | 'conflict' | 'uncertain'
+
+/**
+ * Klasifikasi khusus delivery. 409 adalah konflik, bukan bukti tidak ada
+ * side effect: pemilik dapat menentukan hasil lewat status operasi asli.
+ * Hanya 400/422 definitif yang boleh dibaca sebagai penolakan tanpa aplikasi.
+ */
+export function classifyDeliveryMutationOutcome(error: unknown): DeliveryMutationOutcome {
+  if (!isApiError(error)) return 'uncertain'
+  if (error.status === 409) return 'conflict'
+  if (error.status === 401 || error.status === 403 || error.status === 429 || error.status >= 500) {
+    return 'uncertain'
+  }
+  if (error.status >= 400 && error.status < 500) return 'definitive'
+  return 'uncertain'
+}

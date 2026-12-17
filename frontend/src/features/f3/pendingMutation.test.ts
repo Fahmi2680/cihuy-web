@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { createElement } from 'react'
 import { PendingMutationPanel } from './PendingMutationPanel'
 import {
+  classifyDeliveryMutationOutcome,
   classifyMutationOutcome,
   clearPendingMutation,
   freezeExactPayload,
@@ -24,6 +25,17 @@ describe('klasifikasi hasil mutasi R03', () => {
     expect(classifyMutationOutcome({ type: 'UNKNOWN', status: 409, message: 'x', retryable: false })).toBe('definitive')
     expect(classifyMutationOutcome({ type: 'UNAUTHENTICATED', status: 401, message: 'x', retryable: false })).toBe('definitive')
     expect(classifyMutationOutcome({ type: 'RATE_LIMITED', status: 429, message: 'x', retryable: true })).toBe('uncertain')
+  })
+
+  it('klasifikasi delivery memisahkan 409 dari penolakan definitif', () => {
+    expect(classifyDeliveryMutationOutcome({ type: 'UNKNOWN', status: 409, message: 'x', retryable: false })).toBe('conflict')
+    expect(classifyDeliveryMutationOutcome({ type: 'UNKNOWN', status: 400, message: 'x', retryable: false })).toBe('definitive')
+    expect(classifyDeliveryMutationOutcome({ type: 'UNKNOWN', status: 422, message: 'x', retryable: false })).toBe('definitive')
+    expect(classifyDeliveryMutationOutcome({ type: 'UNAUTHENTICATED', status: 401, message: 'x', retryable: false })).toBe('uncertain')
+    expect(classifyDeliveryMutationOutcome({ type: 'FORBIDDEN', status: 403, message: 'x', retryable: false })).toBe('uncertain')
+    expect(classifyDeliveryMutationOutcome({ type: 'RATE_LIMITED', status: 429, message: 'x', retryable: true })).toBe('uncertain')
+    expect(classifyDeliveryMutationOutcome({ type: 'BACKEND_UNAVAILABLE', status: 503, message: 'x', retryable: true })).toBe('uncertain')
+    expect(classifyDeliveryMutationOutcome(new Error('Respons sukses tidak lengkap'))).toBe('uncertain')
   })
 
   it('jaringan, 5xx, respons sukses malformed, dan error lokal tetap tidak pasti', () => {

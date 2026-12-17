@@ -1,9 +1,6 @@
 # F3-EXT — DATABASE & MIGRATION IMPLEMENTATION PLAN
 
-Status: DRAFT / NOT IMPLEMENTED. Dokumen ini adalah hasil audit read-only EXT-01
-(15 Des 2026) dan rencana implementasi. Belum ada kode, migrasi, atau database
-yang diubah oleh dokumen ini. Desain perilaku mengikuti keputusan final:
-DATABASE_DESIGN §15, PRD §26 (termasuk §26.11 D1-D3), API_CONTRACT §13.
+Status: DRAFT plan; implementasi F3-EXT telah diterapkan pada backend/server.py (F-01/F-02, 17 Des 2026). Dokumen ini tetap hasil audit read-only EXT-01 (15 Des 2026) dan rencana implementasi; §16 merekonsiliasikan status aktual. Dokumen ini sendiri tidak mengubah kode, migrasi, atau database. Desain perilaku mengikuti keputusan final: DATABASE_DESIGN §15, PRD §26 (termasuk §26.11 D1-D3), API_CONTRACT §13.
 
 Revisi plan 15 Des 2026 (EXT-01 review) — temuan yang diselesaikan di dokumen ini:
 1. Transaksi approval F5 diperjelas termasuk anchor rebasing (§3.1).
@@ -799,7 +796,11 @@ B. Backend compatibility (dalam slice yang sama): consumer delivery lama
    menegakkan invariant aktivasi — create aktif tanpa stock_mode
    valid (NULL/ilegal) ditolak HTTP 400, aktivasi produk NULL-mode
    ditolak HTTP 400, produk aktif tidak boleh tersimpan dengan
-   stock_mode NULL/ilegal (test #89/#90/#92); perubahan stock_mode
+   stock_mode NULL/ilegal (test #89/#90/#92); action=delivery-items
+   pada endpoint katalog yang sama menyediakan picker KRM dengan
+   eligibility server-side (PLAJU, aktif, independent — termasuk
+   ID 5 internal; test #93/#96; kontrak API_CONTRACT §13.4) tanpa
+   mengubah action list katalog POS; perubahan stock_mode
    setelah produk memiliki histori mengikuti PRD §26. Backend adalah
    otoritas validasi; tidak ada default stock_mode yang diasumsikan.
 C. Frontend compatibility (dalam slice yang sama): CatalogPage —
@@ -1051,6 +1052,16 @@ D. Testing: migration+rollback, historical backfill, backend catalog
 | 90 | Aktivasi produk NULL-mode ditolak backend | Owner mengaktifkan (action=update is_active 0->1) produk nonaktif ber-stock_mode NULL | Backend menolak (400) sampai stock_mode valid dipilih; produk tetap nonaktif |
 | 91 | Form katalog Owner menyediakan pilihan stock_mode [acceptance frontend: Vitest + Playwright E2E] | Form create/edit produk di CatalogPage | Ketiga enum independent/shared_pool/untracked tampil dengan label jelas; nilai terpilih terkirim ke backend; produk nonaktif NULL tetap dapat dikelola dan aktivasi mensyaratkan pilihan valid |
 | 92 | Update produk menegakkan stock_mode | action=update: (a) produk aktif diubah ke enum ilegal; (b) produk aktif diubah ke enum valid lain tanpa histori; (c) perubahan stock_mode pada produk yang telah memiliki sale_item/stock_movement | (a) HTTP 400; (b) berhasil; (c) ditolak mengikuti PRD §26 (perubahan sesudah histori dilarang via edit katalog biasa) |
+| 93 | KRM catalog picker eligibility | Endpoint picker delivery-items dipanggil kasir dan owner pada basis dengan ID5 internal, produk independent jual, shared_pool, untracked, nonaktif, dan lintas cabang | Hanya produk aktif independent PLAJU termasuk ID 5 yang dikembalikan server-side; list katalog biasa (termasuk filter kasir price>0) tidak berubah — assertion existing hijau persis |
+| 94 | Fingerprint normalization & collision semantics | Payload sama di-retry; items di-reorder; source omitted vs null vs string kosong; operation_id sama dengan items berbeda; duplikat catalog_id | Digest identik untuk payload ternormalisasi sama (backend ≡ TS pada golden vectors); duplikat ditolak sebelum fingerprint; operation sama + fingerprint beda → 409; tidak ada movement kedua |
+| 95 | Historical status by header class | Status baru pada header era-baru, backfilled ter-link alokasi, backfilled tanpa alokasi, dan @open | Hanya kelas terkorelasi terbukti yang recorded; fingerprint historis tetap null dan tidak pernah dikarang; @open di luar alur fingerprint |
+| 96 | Playwright picker→submit termasuk ID 5 | Dari form DeliveryPage multi-item: pilih produk termasuk ID 5 internal, submit, verifikasi movement; tolak independen oleh backend untuk catalog_id terlarang via API langsung | Satu header, movement per detail, alokasi consumed; penolakan backend tidak bergantung pemilih UI; assertion spec existing tidak dilemahkan |
+| 97 | Status protocol client-side comparison | Uncertain outcome: status baru mengembalikan fingerprint+items tersimpan; pending payload dipersistenkan | Fingerprint cocok → recorded tanpa submit baru; mismatch → conflict tanpa resubmit payload berbeda; backend tidak menghitung fingerprint pada jalur status |
+| 98 | Fingerprint reconstruction vectors | Golden vectors bersama backend/TypeScript: source omitted/null/kosong, items terurut ulang, note NFC composed vs decomposed, seluruh 8 input dipulihkan dari pending tersimpan (branch mirror PLAJU, receiver dari owner record, duty dari shift) | Digest byte-identik di kedua implementasi; tidak ada input yang diasumsikan dari server di luar payload tersimpan |
+| 99 | Historical fingerprint NULL recovery | Header historis fingerprint NULL di-query status baru; pending format items dan pending legacy {qty} pra-upgrade | Recorded hanya via identitas terverifikasi + kesamaan items; respons fingerprint tetap null (tidak dikarang di kedua sisi); mismatch → conflict tanpa movement baru |
+| 100 | Pending persistence & refresh recovery | Refresh halaman di tengah submit uncertain; pending tersimpan memuat operation_id+items+source+note persis | Recovery menghasilkan operation_id dan payload identik; submit ulang hanya pada not_recorded dengan payload asli; nol stock_movement ganda |
+| 101 | Historical identity uniqueness & NULL operation | PK (duty_id,ref) pada delivery legacy/header baru; header operation_id NULL dengan sub-kasus: alokasi pending unconsumed, alokasi consumed operasi lain, alokasi consumed operasi pending tetapi header tak tertaut, tanpa baris alokasi, @open | Identitas unik terbukti oleh PK; sub-kasus terbukti-bukan-pencipta → conflict; korelasi tak terbukti → unverifiable dengan pending terkunci untuk resolusi manual; tidak ada resubmit otomatis dan tidak ada movement kedua |
+| 102 | Four status outcomes & allocation gate | Status baru pada: header tidak ada; header operation cocok + alokasi konsisten penuh (ada, operation/reference/operator/shift cocok, consumed); header operation cocok tetapi alokasi inkonsisten; header operation beda; header NULL operation; respons frontend untuk recorded/not_recorded/unverifiable/conflict dan state tak dikenal | recorded/not_recorded/unverifiable = HTTP 200 dengan field persis API_CONTRACT §13.2 (unverifiable: fingerprint null, items []), conflict = HTTP 409; recorded mensyaratkan verifikasi alokasi penuh fail-closed; transisi frontend: recorded-match membersihkan pending, not_recorded boleh submit ulang payload asli, conflict/unverifiable/state-tak-dikenal mempertahankan pending terkunci untuk resolusi manual; nol stock_movement ganda pada semua jalur |
 
 ## 9. Risiko dan mitigasi
 
@@ -1107,4 +1118,47 @@ Dokumen: DATABASE_DESIGN §15 berubah status Proposed -> Implemented hanya
 setelah implementasi; PRD/API_CONTRACT/OPENAPI diselaraskan pada tahap itu.
 
 ---
+## 16. Rekonsiliasi implementasi F3-EXT (17 Des 2026, termasuk final blocker)
+
+Implementasi minimum F-01 dan F-02, keputusan teknis F-03, dan perbaikan F-04 telah dilakukan pada `backend/server.py`/`backend/inventory.py` tanpa perubahan schema. Bukti dan pemetaan:
+
+| Rencana | Status aktual | Bukti |
+|---|---|---|
+| §3 KRM header/detail, `delivery_legacy`, operation_id/fingerprint | Implemented | `delivery`, `delivery_item`, `delivery_legacy`; `_handle_delivery` list/detail/status; 7 test F-01/F-02 |
+| §5A catalog `stock_mode`/`is_internal`/guard | Implemented existing F3 | `backend/test_catalog_inventory.py`, `test_f3_ext_migration.py` |
+| §5 inventory read-only per stock_mode, safe_available | Implemented | `backend/inventory.py`, `_handle_inventory`, tests inventory |
+| §5A endpoint inventory (EP-NEW-007) | Implemented | `POST /api/inventory` action=list, read-only |
+| §5A delivery history list/detail (F-01) | Implemented | `POST /api/delivery` action=list/detail, scope owner/kasir, legacy fallback |
+| §5A recovery/409 | Implemented | 409 rollback tanpa delete; status recorded; test regression 409/definitive rejection/recorded recovery |
+| §5 shared_pool availability dengan komponen nonaktif (F-03) | Implemented | `backend/inventory.py::shared_pool_available`; 7 test active/multi-inactive/reactivation/not-found/zero/pending |
+| §5A recovery 409 final blocker (F-04) | Implemented | `classifyDeliveryMutationOutcome`, PendingMutationPanel, 1 unit + 3 E2E; pending tetap, status asli, recorded complete, not_recorded resubmit tuple asli, mismatch/unverifiable + escalation |
+
+Acceptance criteria F-01/F-02 (lulus pada test/UI di atas):
+1. Owner melihat seluruh KRM cabang PLAJU; kasir hanya miliknya (list dan detail 404 untuk milik orang lain).
+2. Legacy satu produk tampil dengan `legacy=true`, qty lama, dan tanpa detail baru.
+3. Detail multi-item menampilkan semua `delivery_item` dan kuantitasnya.
+4. Pagination list konsisten: `total`, `limit`, `offset`, dan halaman tidak melebihi total.
+5. Inventory independent memakai saldo ledger; shared_pool memakai komposisi/availability; untracked tanpa saldo.
+6. Discrepancy pending memakai `safe_available = max(0,min(book,projected))` dan `pending_delta`.
+7. 409 mempertahankan header/operation/payload asli, tidak menambah movement, dan status tetap `recorded`; resubmit sama tetap duplicate.
+8. Rejection definitif (produk bukan independent) menghasilkan 400 tanpa header/movement dan alokasi tidak terkonsumsi.
+9. UI daftar/detail, pagination, dan tabel inventory read-only; kasir tidak melihat ref owner di halaman riwayat.
+10. 409 delivery tidak menghapus pending; operation_id/tuple/fingerprint/payload asli dipertahankan; status asli dapat diperiksa; recorded cocok selesai; not_recorded mengulang tuple/operation_id asli sekali.
+11. Mismatch/unverifiable tidak dianggap sukses/gagal definitif; pending tetap; tanpa force retry/hapus; eskalasi Owner menampilkan referensi dan aksi yang diperlukan.
+
+UI: `frontend/src/features/history/DeliveryHistoryPage.tsx` (daftar/detail + pagination),
+`frontend/src/features/owner/InventoryPage.tsx` (tabel saldo/availability, read-only),
+menu/route `/inventory/history` untuk kasir dan owner. Typecheck, lint, build,
+Vitest 135/135, Playwright 121/121, backend 166/166 (termasuk 6 test F-03/F-04 baru)
+lulus; F1 integration runner aktual 59/59 PASS.
+
+Seluruh nilai inventory dihitung server (`backend/inventory.py`) dan tidak ada
+endpoint mutasi. Fungsi `independent_snapshot`, `shared_pool_available`, dan
+`inventory_rows` reusable untuk F4 tanpa duplikat business logic.
+
+Dokumen: DATABASE_DESIGN §15 berubah status Proposed -> Implemented;
+PRD/API_CONTRACT/OPENAPI diselaraskan pada tahap itu.
+
+---
+
 Akhir rencana. STOP — menunggu review pengguna sebelum implementasi apa pun.

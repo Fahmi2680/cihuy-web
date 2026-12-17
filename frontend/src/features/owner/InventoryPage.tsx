@@ -4,8 +4,10 @@ import { useOutletContext } from 'react-router-dom'
 import {
   listStockMovements,
   listStockDiscrepancies,
+  listInventory,
   type StockMovementItem,
   type StockDiscrepancyItem,
+  type InventoryRow,
 } from '@/features/f3/api'
 import { getState, type StateResponse } from '@/api/client'
 import { Button, Alert, LoadingSkeleton, StatusBadge, EmptyState, SummaryCard } from '@/components/ui'
@@ -18,12 +20,15 @@ const STATUS_LABEL: Record<string, string> = {
   rejected: 'Ditolak',
 }
 
+const formatQty = (value: number | null): string => (value === null ? '—' : String(value))
+
 export function InventoryPage() {
   const context = useOutletContext<{ toggleDrawer: () => void }>()
   const toggleDrawer = context?.toggleDrawer ?? (() => {})
   const [state, setState] = useState<StateResponse | null>(null)
   const [movements, setMovements] = useState<StockMovementItem[]>([])
   const [discrepancies, setDiscrepancies] = useState<StockDiscrepancyItem[]>([])
+  const [inventory, setInventory] = useState<InventoryRow[]>([])
   const [filter, setFilter] = useState<string>('')
   const [pendingTotal, setPendingTotal] = useState<number | null>(null)
   const [discLimit, setDiscLimit] = useState<number | null>(null)
@@ -33,14 +38,16 @@ export function InventoryPage() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [dash, mov, disc] = await Promise.all([
+      const [dash, mov, disc, inv] = await Promise.all([
         getState(),
         listStockMovements(50),
         listStockDiscrepancies(filter || undefined),
+        listInventory(),
       ])
       setState(dash)
       setMovements(mov?.stock_movement ?? [])
       setDiscrepancies(disc?.discrepancies ?? [])
+      setInventory(inv?.inventory ?? [])
       setPendingTotal(typeof disc?.pending_count === 'number' ? disc.pending_count : null)
       setDiscLimit(typeof disc?.limit === 'number' ? disc.limit : null)
       setError(null)
@@ -75,6 +82,48 @@ export function InventoryPage() {
         <SummaryCard label="Mutasi terbaru" value={`${movements.length}`} icon="receipt_long" />
         <SummaryCard label="Selisih pending" value={pendingTotal === null ? 'Tidak tersedia' : `${pendingTotal}`} icon="warning" variant={pendingTotal !== null && pendingTotal > 0 ? 'warning' : 'default'} />
       </div>
+
+      <section className="flex flex-col gap-gutter-sm">
+        <div className="flex items-center gap-gutter-sm">
+          <h2 className="font-title text-title-lg">Saldo & Ketersediaan Stok</h2>
+          <span className="font-body text-body-sm text-on-surface-variant">Hanya baca — tidak ada mutasi stok</span>
+        </div>
+        {inventory.length === 0 ? (
+          <EmptyState icon="inventory_2" title="Belum ada data inventori" description="Saldo dan ketersediaan stok akan muncul di sini." />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-body-sm">
+              <thead>
+                <tr className="text-left font-label text-label-md text-on-surface-variant">
+                  <th className="py-gutter-xs">Produk</th><th className="py-gutter-xs">Mode</th>
+                  <th className="py-gutter-xs">Saldo sistem</th><th className="py-gutter-xs">Ketersediaan aman</th>
+                  <th className="py-gutter-xs">Dapat dijual</th><th className="py-gutter-xs">Dapat diterima</th>
+                  <th className="py-gutter-xs">Catatan selisih</th>
+                </tr>
+              </thead>
+              <tbody>
+                {inventory.map((row) => (
+                  <tr key={row.catalog_id} className="border-t border-border-outline-variant">
+                    <td className="py-gutter-sm">{row.name}<span className="text-on-surface-variant"> · #{row.catalog_id}</span></td>
+                    <td className="py-gutter-sm">{row.stock_mode}</td>
+                    <td className="py-gutter-sm tabular-nums">{formatQty(row.system_quantity)}</td>
+                    <td className="py-gutter-sm tabular-nums">{formatQty(row.available_quantity)}</td>
+                    <td className="py-gutter-sm">{row.can_sell ? 'Ya' : 'Tidak'}</td>
+                    <td className="py-gutter-sm">{row.can_receive ? 'Ya' : 'Tidak'}</td>
+                    <td className="py-gutter-sm">
+                      {row.case_status ? `Pending (${row.case_status}${row.case_version ? ` v${row.case_version}` : ''})` : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="font-body text-body-sm text-on-surface-variant">
+          Independent memakai saldo ledger; shared_pool memakai komposisi dan aturan availability; untracked tanpa saldo stok.
+          Selisih pending memakai angka aman. Data ini tidak dapat mengubah stok.
+        </p>
+      </section>
 
       <section className="flex flex-col gap-gutter-sm">
         <div className="flex items-center gap-gutter-sm">

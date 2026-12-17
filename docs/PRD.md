@@ -1224,6 +1224,7 @@ Aturan penting:
 - Saldo dasar dihitung dari stock_movement untuk setiap item stock holder independent.
 - Saldo bukan angka yang diedit langsung; setiap perubahan harus memiliki stock_movement.
 - Ketersediaan produk shared_pool dihitung dari saldo komponen dan kuantitas komposisinya. Untuk satu komponen, available quantity = floor(saldo komponen / quantity komposisi). Untuk beberapa komponen, gunakan nilai minimum hasil pembagian seluruh komponen.
+- Keputusan teknis F3-EXT (17 Des 2026, bukan persetujuan bisnis/akademik): paket shared_pool hanya dapat dijual bila seluruh komponen wajib ada, aktif, dan berstock_mode independent. Bila ada komponen nonaktif, tidak ditemukan, atau tidak valid, available_quantity menjadi 0 dan can_sell=false; saldo ledger komponen tetap dipertahankan dan produk nonaktif tetap ditampilkan untuk audit. Reaktivasi seluruh komponen memulihkan ketersediaan sesuai rumus yang sama.
 - Produk untracked tidak memiliki saldo stok dan tidak mengurangi stok saat dijual.
 
 **FR-EXT-DEL-001 — Penerimaan kiriman multi-item**
@@ -1332,10 +1333,11 @@ Bila tidak ada kasus aktif: `projected_physical = book_stock`, `pending_delta = 
 | AC-EXT-21 | Pemeriksaan berikutnya membandingkan terhadap `projected_physical` sehingga discrepancy pending yang sama tidak terhitung dua kali. |
 | AC-EXT-22 | Persistensi persetujuan Owner atas discrepancy tercatat (F3-EXT); penerapan koreksi sebagai mutasi penyesuaian tercatat di histori adalah tanggung jawab F5 (AC-EXT-22b/F5, §26.9). |
 | AC-EXT-23 | Penjualan dan penerimaan konkuren tidak menghasilkan stok negatif dan tidak menggandakan mutasi. |
-| AC-EXT-24 | Produk untracked tidak pernah muncul di stock_movement, KRM, maupun audit stok fisik/discrepancy. |
-| AC-EXT-25 | Hanya satu kasus discrepancy aktif per produk; audit berikutnya saat kasus aktif memperbarui anchor kasus yang sama dan tidak membuat kasus kedua (tercakup di matriks §26.11). |
-| AC-EXT-26 | Reject Owner mencatat identitas/waktu/alasan, status menjadi `recount_required`, dan `safe_available` tidak meningkat; recount sama dengan book menutup kasus sebagai `reconciled_without_adjustment` tanpa movement. |
-| AC-EXT-27 | Approval dengan `case_version` usang ditolak 409 tanpa movement; approval versi terbaru membuat tepat satu movement penyesuaian dan menutup kasus secara atomik. |
+| AC-EXT-24 | Paket shared_pool aktif dengan seluruh komponen aktif/valid dapat dijual; bila ada komponen nonaktif/tidak ditemukan/tidak valid, available=0 dan can_sell=false tanpa menghapus ledger; reaktivasi memulihkan. |
+| AC-EXT-25 | Produk untracked tidak pernah muncul di stock_movement, KRM, maupun audit stok fisik/discrepancy. |
+| AC-EXT-26 | Hanya satu kasus discrepancy aktif per produk; audit berikutnya saat kasus aktif memperbarui anchor kasus yang sama dan tidak membuat kasus kedua (tercakup di matriks §26.11). |
+| AC-EXT-27 | Reject Owner mencatat identitas/waktu/alasan, status menjadi `recount_required`, dan `safe_available` tidak meningkat; recount sama dengan book menutup kasus sebagai `reconciled_without_adjustment` tanpa movement. |
+| AC-EXT-28 | Approval dengan `case_version` usang ditolak 409 tanpa movement; approval versi terbaru membuat tepat satu movement penyesuaian dan menutup kasus secara atomik. |
 
 26.6 Batasan F3-EXT
 

@@ -16,17 +16,18 @@ Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
 | Repository target | C:\capstone\cihuy-web |
 | File output | C:\capstone\cihuy-web\docs\API_CONTRACT.md |
 | Referensi wajib | PROJECT_SCOPE.md (v1.0 Draft), MIGRATION_AUDIT.md (v1.1), PRD.md (v1.3 Draft), SYSTEM_ARCHITECTURE.md, DATABASE_DESIGN.md (v1.2 Draft) |
-| Sumber audit | central/service.py (read-only), migration_v4.py (read-only), app/src/main/assets/*.sql (read-only) |
+| Sumber audit | backend/server.py (implementasi web), central/service.py (Android read-only reference), migration_v4.py (read-only), app/src/main/assets/*.sql (read-only) |
 | Pemilik dokumen | Tim pengembang capstone |
 
 Keterangan status endpoint:
 | Label | Arti |
 |-------|------|
-| Existing | Endpoint yang sudah ada di backend Android (central/service.py), diverifikasi terhadap source aktual |
-| Adapted | Endpoint existing yang disesuaikan untuk web (response format, auth scheme) |
-| Proposed new | Endpoint baru yang diusulkan untuk web, belum tersedia |
+Existing | Endpoint yang sudah ada di backend Android (central/service.py), diverifikasi terhadap source aktual |
+Adapted | Endpoint existing yang disesuaikan untuk web (response format, auth scheme) |
+Proposed new | Endpoint baru yang diusulkan untuk web, belum tersedia |
+Implemented F3-EXT | Endpoint baru yang sudah diimplementasikan pada backend/server.py (web); central/service.py hanyalah referensi Android |
 
-Catatan: Tidak ada klaim bahwa endpoint "Proposed new" telah tersedia. Semua endpoint "Existing" diverifikasi secara read-only terhadap central/service.py.
+Catatan: Tidak ada klaim bahwa endpoint "Proposed new" telah tersedia. Semua endpoint "Existing" diverifikasi secara read-only terhadap central/service.py. Implementasi web berada pada backend/server.py; central/service.py adalah referensi Android dan tidak dijalankan sebagai backend web.
 
 ================================================================================
 2. RESPONSE FORMAT (DARI SERVICE.PY AKTUAL)
@@ -77,7 +78,7 @@ Sumber: central/service.py, fungsi dispatch(d, op, b, token) di baris 144. Total
 | EP-002 | logout | /api/logout | POST | Ya | Semua | Hapus session | Existing | service.py:167-169 |
 | EP-003 | state | /api/state | POST | Ya | Semua | Dashboard, query transaksi by key, pending recovery | Existing | service.py:219-254 |
 | EP-004 | open | /api/open | POST | Ya | Semua | Buka shift (slot, incoming, physical, float_cash) | Existing | service.py:255-263 |
-| EP-005 | delivery | /api/delivery | POST | Ya | Semua | Terima kiriman stok (action=receive/status; shift, qty, ref hasil alokasi, operation_id wajib untuk receive) | Existing + F3-R2 status read-only + F3-ENH-01 alokasi wajib | service.py:264-279 |
+| EP-005 | delivery | /api/delivery | POST | Ya | Semua | Terima kiriman stok (action=receive/status; shift, qty, ref hasil alokasi, operation_id wajib untuk receive) + list/detail read-only F-01 | Existing + F3-R2 status read-only + F3-ENH-01 alokasi wajib + F-01 list/detail | backend/server.py `_handle_delivery` (web); service.py:264-279 (Android reference) |
 | EP-005A | delivery-reference | /api/delivery-reference | POST | Ya | Semua (shift aktif milik sendiri) | Alokasikan nomor kiriman otomatis KRM-DDMMYYYY-NN per branch/tanggal bisnis Asia/Jakarta; idempoten per operation_id (F3-ENH-01) | F3-ENH-01 | backend/server.py _handle_delivery_reference |
 | EP-006 | sale | /api/sale | POST | Ya | Semua | Catat penjualan (shift, key, confirmed, method, received, items) | Existing | service.py:282-412 |
 | EP-007 | close | /api/close | POST | Ya | Semua | Tutup shift (shift, physical, expenses, deposit, reason kondisional, preview_expected, preview_stock) | Existing + F3 snapshot wajib | service.py:413-429 |
@@ -114,10 +115,11 @@ Total: 20 endpoint logis (sudah diverifikasi terhadap source aktual).
 | EP-NEW-004 | Detail stock discrepancy | /api/stock-discrepancy/:id | POST | Ya | Owner only | Detail temuan selisih stok | Proposed new |
 | EP-NEW-005 | Approve stock discrepancy | /api/stock-discrepancy/:id | POST | Ya | Owner only | Persetujuan temuan selisih stok | Proposed new |
 | EP-NEW-006 | Reject stock discrepancy | /api/stock-discrepancy/:id | POST | Ya | Owner only | Penolakan temuan selisih stok | Proposed new |
-| EP-NEW-007 | Inventory list | /api/inventory | POST | Ya | Owner/Kasir | Saldo stock holder dan available quantity sesuai stock_mode | Proposed F3-EXT |
-| EP-NEW-008 | Product category | /api/product-category | POST | Ya | List: semua; add/update: Owner | Pengelolaan master kategori produk | Proposed F3-EXT |
+| EP-NEW-007 | Inventory list | /api/inventory | POST | Ya | Owner/Kasir | Saldo stock holder dan available quantity sesuai stock_mode | Implemented F3-EXT (F-02) |
+| EP-NEW-008 | Product category | /api/product-category | POST | Ya | List: semua; add/update: Owner | Pengelolaan master kategori produk | Implemented F3-EXT (F-02) |
+| EP-NEW-009 | Delivery history list/detail | /api/delivery | POST | Ya | Owner semua; kasir miliknya | Riwayat KRM read-only, termasuk legacy satu produk (F-01) | Implemented F3-EXT (F-01) |
 
-Total existing: 20. Total proposed new: 8. Grand total: 28 operasi logis. EP-005A adalah sub-operasi alokasi KRM F3-ENH-01.
+Total existing: 20. Total proposed new: 6 (EP-NEW-001 s.d. 006). Total implemented F3-EXT: 3 (007-009). Grand total: 29 operasi logis. EP-005A adalah sub-operasi alokasi KRM F3-ENH-01.
 
 ================================================================================
 5. REQUEST AND RESPONSE SCHEMA (PER ENDPOINT)
@@ -744,10 +746,11 @@ Bagian §4 sebelumnya merangkum EP-NEW-001 s.d. EP-NEW-004, sementara detail app
 F3-EXT menambahkan:
 | Endpoint ID | Operasi | Path | Method | Auth | Role | Deskripsi | Status |
 |---|---|---|---|---|---|---|---|
-| EP-NEW-007 | Inventory list | /api/inventory | POST | Ya | Owner/Kasir | Saldo stock holder dan available quantity produk berdasarkan stock_mode | Proposed F3-EXT |
-| EP-NEW-008 | Product category | /api/product-category | POST | Ya | List: semua; add/update: Owner | Daftar dan pengelolaan master kategori produk | Proposed F3-EXT |
+| EP-NEW-007 | Inventory list | /api/inventory | POST | Ya | Owner/Kasir | Saldo stock holder dan available quantity produk berdasarkan stock_mode | Implemented F3-EXT (F-02) |
+| EP-NEW-008 | Product category | /api/product-category | POST | Ya | List: semua; add/update: Owner | Daftar dan pengelolaan master kategori produk | Implemented F3-EXT (F-02) |
+| EP-NEW-009 | Delivery history list/detail | /api/delivery | POST | Ya | Owner semua; kasir miliknya | Riwayat KRM read-only, termasuk legacy satu produk | Implemented F3-EXT (F-01) |
 
-Jumlah kontrak: 20 endpoint existing + 8 proposed endpoint (EP-NEW-001 s.d. EP-NEW-008) = 28 operasi logis. EP-005A tetap sub-operasi alokasi KRM F3-ENH-01 dan tidak dihitung sebagai endpoint proposed baru.
+Jumlah kontrak: 20 endpoint existing + 6 proposed endpoint (EP-NEW-001 s.d. 006) + 3 endpoint implemented F3-EXT (007-009) = 29 operasi logis. EP-005A tetap sub-operasi alokasi KRM F3-ENH-01 dan tidak dihitung sebagai endpoint proposed baru.
 
 13.2 EP-005 — Delivery multi-item (kontrak web F3-EXT)
 
@@ -830,7 +833,20 @@ Response untuk `recorded` (menyelesaikan outcome uncertain — klien memverifika
   ]
 }
 ```
-Untuk `not_recorded`, `items` kosong dan `fingerprint` null. Bila header ada tetapi operator/shift/fingerprint tidak cocok dengan permintaan, state adalah `conflict` (HTTP 409) — klien tidak boleh mengirim ulang dengan payload baru.
+Untuk `not_recorded`, `items` kosong dan `fingerprint` null (HTTP 200). Status `action=status` memiliki tepat empat outcome:
+
+| state | HTTP | Respons | Perilaku klien |
+|---|---|---|---|
+| `recorded` | 200 | `fingerprint` tersimpan (boleh null untuk header historis), `items` dari detail | Verifikasi items (+fingerprint bila non-null) terhadap payload pending; cocok → pending dibersihkan, tanpa submit baru |
+| `not_recorded` | 200 | `fingerprint` null, `items` [] | Boleh mengirim ulang payload pending asli yang identik (operation_id, items, source, note sama persis) |
+| `unverifiable` | 200 | `fingerprint` null, `items` [] | Pending tetap terkunci; tidak ada pengiriman ulang otomatis; resolusi manual wajib |
+| `conflict` | 409 | `{"ok":false, "action":"status", "state":"conflict", "ref":<ref>}` tanpa fingerprint/items rekaman | Pending tetap terkunci; tidak boleh mengirim payload baru; resolusi manual wajib |
+
+Bila header ada tetapi operator/shift/operation_id tidak cocok dengan permintaan yang terbukti dari data tersimpan, state adalah `conflict` (HTTP 409) — klien tidak boleh mengirim ulang dengan payload baru. `unverifiable` dipakai bila header ditemukan tetapi korelasinya dengan operation_id permintaan tidak dapat dibuktikan (header historis ber-operation_id NULL dengan kaitan alokasi yang tidak konsisten atau tidak ada); NULL tidak pernah diperlakukan sebagai wildcard.
+
+Sebelum menyatakan `recorded` untuk header ber-operation_id non-null, server wajib memverifikasi alokasi terkait konsisten: baris `delivery_reference_allocation` dengan operation_id yang sama ada, `reference` == ref, `operator` == receiver header == operator sesi, `shift_id` == duty header, dan `consumed_at` terisi. Verifikasi alokasi yang gagal karena kaitan inkonsisten dibalas `unverifiable` (fail-closed), kecuali bila alokasi membuktikan operasi lain yang mengonsumsi ref — maka `conflict`. Fingerprint historis tetap null dan tidak pernah dikarang server maupun klien; untuk header historis ber-fingerprint null, recorded ditentukan oleh identitas yang terverifikasi server ditambah kesamaan items yang diverifikasi klien. State status yang tidak dikenal klien wajib diperlakukan sebagai `unverifiable` (pending tetap terkunci, resolusi manual).
+
+Backend tidak menghitung fingerprint pada jalur status: respons `recorded` menyertakan fingerprint tersimpan apa adanya (historis boleh null) dan items tersimpan, dan frontend membandingkan keduanya terhadap payload pending persis yang tersimpan. Jika cocok, pending dibersihkan, operasi ditandai berhasil, dan tidak ada stock_movement baru. Jika tidak cocok, pending dipertahankan, UI memasuki keadaan conflict sisi-klien, tidak ada resubmit, pending tidak dibersihkan otomatis, dan resolusi manual diperlukan.
 
 Status hanya read-only. Request status lama yang membawa qty tetap dapat digunakan untuk membaca delivery historis satu-produk selama masa kompatibilitas; request qty lama tidak boleh dipakai untuk membuat penerimaan baru setelah cutover F3-EXT. Untuk delivery historis, response recorded menyertakan satu item ID 5 dengan quantity lama.
 
@@ -868,6 +884,8 @@ Request action=add menambahkan field:
 
 Response/list harus menyertakan category_id, category_name, stock_mode, dan is_internal selain field katalog existing.
 
+Picker penerimaan KRM (`action=delivery-items` pada endpoint ini): request `{"action": "delivery-items"}`; dapat dibaca owner dan kasir dengan autentikasi/sesi, CSRF, dan proteksi Origin yang sama dengan action list endpoint katalog existing. Eligibility ditetapkan server-side: `branch_id = 'PLAJU'` AND `is_active = 1` AND `stock_mode = 'independent'`; produk `is_internal = 1` (termasuk catalog ID 5) tetap muncul bila memenuhi filter tersebut. Response `{"ok": true, "catalog": [{"id": ..., "name": ..., "unit": ..., "stock_mode": "independent", "is_internal": 0|1}]}` terurut berdasarkan ID. Produk `shared_pool`, `untracked`, nonaktif, dan cabang lain tidak pernah dikembalikan. Action ini tidak mengubah action `list` katalog POS existing. Picker frontend bukan otoritas validasi: backend memvalidasi ulang setiap `catalog_id` pada penerimaan KRM (§13.2).
+
 Aturan:
 - category_id wajib dan harus aktif untuk produk baru.
 - stock_mode wajib salah satu independent/shared_pool/untracked.
@@ -892,20 +910,35 @@ Response:
   "ok": true,
   "inventory": [
     {
-      "catalog_id": 5,
-      "name": "Stok Gabungan Dimsum",
-      "unit": "buah",
-      "stock_mode": "independent",
-      "is_internal": true,
-      "system_quantity": 100,
-      "book_stock": 100,
-      "pending_delta": 0,
-      "projected_physical": 100,
-      "safe_available": 100,
-      "available_quantity": null,
-      "can_receive": true,
-      "can_sell": false
-    },
+          "catalog_id": 5,
+          "name": "Stok Gabungan Dimsum",
+          "unit": "buah",
+          "stock_mode": "independent",
+          "is_internal": true,
+          "system_quantity": 100,
+          "book_stock": 100,
+          "pending_delta": 0,
+          "projected_physical": 100,
+          "safe_available": 100,
+          "available_quantity": null,
+          "can_receive": true,
+          "can_sell": false
+        },
+        {
+          "catalog_id": 4,
+          "name": "Nasi",
+          "unit": "porsi",
+          "stock_mode": "independent",
+          "is_internal": false,
+          "system_quantity": 80,
+          "book_stock": 80,
+          "pending_delta": 0,
+          "projected_physical": 80,
+          "safe_available": 80,
+          "available_quantity": 80,
+          "can_receive": true,
+          "can_sell": true
+        },
     {
       "catalog_id": 6,
       "name": "Air Mineral",
@@ -944,6 +977,8 @@ Response:
 ```
 
 system_quantity adalah saldo ledger untuk stock holder independent. available_quantity untuk shared_pool dihitung dari komposisi. Nilai null berarti tidak ada saldo mandiri yang relevan, bukan stok 0. Endpoint ini read-only.
+
+Untuk shared_pool, bila ada komponen wajib yang nonaktif/tidak ditemukan/tidak valid, available_quantity=0 dan can_sell=false; saldo ledger komponen tetap dipertahankan. Ini keputusan teknis F3-EXT 17 Des 2026, bukan persetujuan bisnis/akademik.
 
 13.5a Stok aman saat discrepancy pending (keputusan final pengguna)
 

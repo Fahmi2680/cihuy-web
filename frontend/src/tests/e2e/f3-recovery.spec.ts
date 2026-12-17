@@ -90,6 +90,9 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
     expect(statusBodies).toHaveLength(1)
     expect(receiveBodies).toHaveLength(1)
     expect(statusBodies[0]).toEqual({ action: 'status', shift: 42, ref: ref1, operation_id: receiveBodies[0].operation_id })
+    await page.getByLabel('Sudah tercatat di server').check()
+    await page.getByLabel(/Saya sudah memeriksa bukti/).check()
+    await expect(page.getByRole('button', { name: 'Selesai — kiriman asli tercatat' })).toBeEnabled()
     await page.getByRole('button', { name: 'Selesai — kiriman asli tercatat' }).click()
 
     await expect(page.getByTestId('delivery-ref')).toHaveValue(/^KRM-\d{8}-\d{2,}$/)
@@ -166,16 +169,19 @@ test.describe('R03 delivery: commit lalu respons hilang', () => {
 
     await page.getByRole('button', { name: 'Periksa status kiriman asli' }).click()
     await expect(page.getByText(/Pemeriksaan status kiriman gagal/)).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Selesai — kiriman asli tercatat' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Selesai — kiriman asli tercatat' })).toBeDisabled()
 
     statusMode = 'abort'
     await page.getByRole('button', { name: 'Periksa status kiriman asli' }).click()
     await expect(page.getByText(/Pemeriksaan status kiriman gagal/)).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Selesai — kiriman asli tercatat' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Selesai — kiriman asli tercatat' })).toBeDisabled()
 
     statusMode = 'real'
     await page.getByRole('button', { name: 'Periksa status kiriman asli' }).click()
     await expect(page.getByText(/Kiriman asli tercatat di server/)).toBeVisible()
+    await page.getByLabel('Sudah tercatat di server').check()
+    await page.getByLabel(/Saya sudah memeriksa bukti/).check()
+    await expect(page.getByRole('button', { name: 'Selesai — kiriman asli tercatat' })).toBeEnabled()
     await page.getByRole('button', { name: 'Selesai — kiriman asli tercatat' }).click()
     await expect(page.getByRole('button', { name: 'Terima Kiriman', exact: true })).toBeEnabled()
   })

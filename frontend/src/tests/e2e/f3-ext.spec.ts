@@ -122,7 +122,7 @@ test.describe('F3-EXT recovery unverifiable', () => {
     await expect(page.getByText('Hasil kiriman belum pasti')).toBeVisible()
     await page.getByRole('button', { name: 'Periksa status kiriman asli' }).click()
     await expect(page.getByText(/tidak dapat dibuktikan/)).toBeVisible()
-    await expect(page.getByRole('button', { name: /Selesai/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Selesai/ })).toBeDisabled()
     await expect(page.getByRole('button', { name: /Kirim ulang/ })).toHaveCount(0)
     await page.reload()
     await expect(page.getByText('Hasil kiriman belum pasti')).toBeVisible()

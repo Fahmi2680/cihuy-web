@@ -20,6 +20,7 @@ interface PendingMutationPanelProps {
   completeLabel?: string
   completeDisabled?: boolean
   expectedOutcome?: ManualOutcome | null
+  showOutcomeOptions?: boolean
   note?: string
 }
 
@@ -39,10 +40,12 @@ export function PendingMutationPanel({
   completeLabel = 'Selesai — mulai dari formulir kosong',
   completeDisabled = false,
   expectedOutcome = null,
+  showOutcomeOptions = true,
   note,
 }: PendingMutationPanelProps) {
   const evidenceReady = Boolean(evidenceText) && !evidenceFailed && expectedOutcome !== null
   const canComplete = evidenceReady && outcome !== null && attested && !completeDisabled && outcome === expectedOutcome
+  const showOptions = showOutcomeOptions !== false
   return (
     <section aria-label={title} className="flex flex-col gap-gutter-sm rounded border border-error bg-error-container p-gutter-md text-on-error-container">
       <h2 className="font-title text-title-md">{title}</h2>
@@ -58,17 +61,19 @@ export function PendingMutationPanel({
       {!evidenceReady && (
         <p className="font-body text-body-sm">Penyelesaian hanya aktif setelah pemeriksaan bukti berhasil dan hasilnya tidak bertentangan.</p>
       )}
-      <fieldset className="flex flex-col gap-gutter-xs">
-        <legend className="font-label text-label-md">Hasil pemeriksaan bukti</legend>
-        <label className="flex min-h-[44px] items-center gap-gutter-sm font-body text-body-sm">
-          <input type="radio" name={`pending-outcome-${title}`} checked={outcome === 'recorded'} onChange={() => onOutcomeChange('recorded')} />
-          Sudah tercatat di server
-        </label>
-        <label className="flex min-h-[44px] items-center gap-gutter-sm font-body text-body-sm">
-          <input type="radio" name={`pending-outcome-${title}`} checked={outcome === 'not_recorded'} onChange={() => onOutcomeChange('not_recorded')} />
-          Belum tercatat di server
-        </label>
-      </fieldset>
+      {showOptions && (
+        <fieldset className="flex flex-col gap-gutter-xs">
+          <legend className="font-label text-label-md">Hasil pemeriksaan bukti</legend>
+          <label className="flex min-h-[44px] items-center gap-gutter-sm font-body text-body-sm">
+            <input type="radio" name={`pending-outcome-${title}`} checked={outcome === 'recorded'} onChange={() => onOutcomeChange('recorded')} />
+            Sudah tercatat di server
+          </label>
+          <label className="flex min-h-[44px] items-center gap-gutter-sm font-body text-body-sm">
+            <input type="radio" name={`pending-outcome-${title}`} checked={outcome === 'not_recorded'} onChange={() => onOutcomeChange('not_recorded')} />
+            Belum tercatat di server
+          </label>
+        </fieldset>
+      )}
       {expectedOutcome && outcome && outcome !== expectedOutcome && (
         <p className="font-body text-body-sm font-semibold">Pilihan hasil harus sesuai bukti pemeriksaan terakhir.</p>
       )}
