@@ -31,7 +31,7 @@ const NAV_ITEMS: Record<'kasir' | 'owner', NavItem[]> = {
     { href: '/inventory/delivery', label: 'Terima Kiriman Stok', icon: 'inventory_2' },
     { href: '/inventory/history', label: 'Riwayat Kiriman', icon: 'history' },
     { href: '/inventory/close', label: 'Tutup Shift', icon: 'lock_clock' },
-    { href: '', label: 'Catat Penjualan', icon: 'point_of_sale', unavailable: true },
+    { href: '/pos', label: 'Catat Penjualan', icon: 'point_of_sale' },
     { href: '', label: 'Riwayat Transaksi', icon: 'receipt_long', unavailable: true },
   ],
   owner: [
@@ -40,7 +40,7 @@ const NAV_ITEMS: Record<'kasir' | 'owner', NavItem[]> = {
     { href: '/owner/catalog', label: 'Produk', icon: 'restaurant_menu' },
     { href: '/owner/inventory', label: 'Inventori', icon: 'inventory_2' },
     { href: '/inventory/history', label: 'Riwayat Kiriman', icon: 'history' },
-    { href: '', label: 'Kasir / POS', icon: 'point_of_sale', unavailable: true },
+    { href: '/pos', label: 'Kasir / POS', icon: 'point_of_sale' },
     { href: '', label: 'Akun Kasir', icon: 'badge', unavailable: true },
     { href: '', label: 'Riwayat', icon: 'receipt_long', unavailable: true },
     { href: '', label: 'Koreksi', icon: 'tune', unavailable: true },

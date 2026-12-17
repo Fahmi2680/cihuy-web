@@ -147,6 +147,8 @@ export interface ClassifiedApiError {
   status: number;
   retryable: boolean;
   code?: string;
+  rejection?: SaleRejection;
+  detail?: unknown;
 }
 
 /** Rupiah adalah satuan bulat. Pemformatan tidak boleh membulatkan data yang rusak. */
@@ -169,4 +171,75 @@ export function parseStockQuantity(raw: string): number | null {
   return Number.isSafeInteger(n) ? n : null
 }
 
-export type PeriodOption = 'today' | 'yesterday' | 'last7days' | 'thismonth';
+export type PeriodOption = 'today' | 'yesterday' | 'last7days' | 'thismonth'
+
+export type SalePaymentMethod = 'Tunai' | 'QRIS' | 'Kombinasi'
+
+export interface SaleItemInput {
+  catalog_id: number
+  qty: number
+}
+
+export interface SaleRequest {
+  key: string
+  shift: number
+  items: SaleItemInput[]
+  payment_method: SalePaymentMethod
+  cash_amount: number
+  qr_amount: number
+  received: number
+  confirmed: boolean
+  expected_total: number
+  qr_photo_ref?: string | null
+}
+
+export interface SaleItemResult {
+  catalog_id: number
+  name: string
+  unit: string
+  stock_mode: string
+  quantity: number
+  unit_price: number
+  subtotal: number
+}
+
+export interface SaleResult {
+  id: string
+  shift_id: number
+  seller: string
+  created: string
+  payment_method: SalePaymentMethod
+  cash_amount: number
+  qr_amount: number
+  received: number
+  change_due: number
+  subtotal: number
+  total: number
+  status: string
+  items: SaleItemResult[]
+}
+
+export interface SaleResponse {
+  ok: true
+  duplicate: boolean
+  sale: SaleResult
+}
+
+export interface SaleRejection {
+  idempotency_key: string
+  fingerprint: string
+  owner: string
+  rejection_status: string
+  error_code: string
+  rejected_at: string
+}
+
+export interface SaleStatusResponse {
+  ok: true
+  state: 'recorded' | 'conflict' | 'not_recorded' | 'definitive_rejection'
+  duplicate?: boolean
+  sale?: SaleResult
+  stored_fingerprint?: string
+  fingerprint?: string
+  rejection?: SaleRejection
+};

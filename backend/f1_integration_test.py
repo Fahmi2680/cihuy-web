@@ -805,7 +805,7 @@ try:
         conn.close()
     check("Unknown operation denied (403)", status == 403, f"status={status} data={data}")
 
-    # 20. Unauthorized business mutations blocked (501)
+    # 20. F4 sale endpoint is operational and rejects malformed input (not 501)
     conn = make_conn(PORT_A)
     try:
         status, hdrs, data = req(
@@ -818,10 +818,10 @@ try:
         )
     finally:
         conn.close()
-    check("Unauthorized business mutation blocked (501)", status == 501, 'body present')
+    check("F4 sale malformed payload rejected (not 501)", status in (400, 422), f"status={status} data={data}")
     check(
-        "Business mutation not_implemented flag",
-        data.get("not_implemented") is True,
+        "F4 sale malformed payload has no not_implemented flag",
+        data.get("not_implemented") is not True,
         'body present',
     )
 

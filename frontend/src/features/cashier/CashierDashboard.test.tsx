@@ -60,7 +60,7 @@ describe('CashierDashboard server-derived states', () => {
     expect(screen.getAllByText('Rp30.000').length).toBeGreaterThan(0)
     expect(screen.getByText('TRX-0001')).toBeInTheDocument()
     expect(screen.getByText('Slot Pagi')).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: /Catat Penjualan/ })[0]).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: /Catat Penjualan/ })[0]).not.toBeDisabled()
   })
 
   it('renders another operator shift warning and blocks cashier actions', async () => {

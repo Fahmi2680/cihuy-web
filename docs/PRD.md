@@ -813,7 +813,7 @@ Kebijakan operasional (PENDING MITRA APPROVAL):
 4. Lihat subtotal dan total → Konfirmasi transaksi
 5. Pilih metode pembayaran (Tunai / QRIS / Kombinasi)
    - Tunai: Input nominal terima → Sistem hitung kembalian (hanya dari tunai)
-   - QRIS: Nominal otomatis sesuai total → Konfirmasi merchant → Unggah bukti (opsional)
+   - QRIS: Nominal otomatis sesuai total → Konfirmasi merchant → Unggah bukti (opsional; F4: upload UI belum tersedia, hanya `qr_photo_ref` opsional di API)
    - Kombinasi: Input tunai dan QRIS → Sistem validasi dan hitung kembalian
 6. Transaksi sukses → Struk ditampilkan (historical snapshot)
 7. Lakukan transaksi berikutnya atau tutup shift
@@ -1249,8 +1249,8 @@ Aturan penting:
 - F3-EXT mencakup POS web sederhana: pemilihan produk aktif, input kuantitas per baris, keranjang belanja, perhitungan subtotal dan total, penyelesaian transaksi (checkout), dan histori penjualan yang dapat dibaca kembali.
 - Satu transaksi/keranjang dapat berisi produk `shared_pool` (dimsum) dan produk `untracked` (mis. kopi, mie ayam) sekaligus; dampak stok per baris mengikuti `stock_mode` baris tersebut dalam satu transaksi penjualan atomik.
 - Produk `untracked` wajib dapat dijual tanpa komposisi dan tanpa mutasi stok; produk `is_internal=1` tidak pernah dapat dipilih/dijual.
-- Metode pembayaran dan kebijakan pembayaran (pilihan metode yang diizinkan, uang diterima/kembalian, aturan kombinasi) adalah OPEN DECISION OD-EXT-1 — belum diputuskan dan tidak boleh diasumsikan dalam implementasi; field pembayaran baseline existing hanya boleh dipakai ulang setelah keputusan itu disetujui.
-- Pencatatan penjualan web (`POST /api/sale`) saat ini belum terimplementasi di backend web (operator sale mengembalikan 501); FR ini menetapkan kontrak target F3-EXT, bukan klaim kondisi existing.
+- Metode pembayaran dan kebijakan pembayaran (pilihan metode yang diizinkan, uang diterima/kembalian, aturan kombinasi) telah diputuskan F4: Tunai/QRIS/Kombinasi, `received=cash_amount+qr_amount>=total`, kembalian `received-total`; `expected_total` wajib dan server menolak 409 `PRICE_CHANGED` bila total berbeda tanpa sale. OD-EXT-1 tidak lagi open.
+- Pencatatan penjualan web (`POST /api/sale`) terimplementasi di backend web F4; endpoint ini bukan 501. Status requirement upload bukti QRIS di UI F4: belum tersedia (hanya field opsional `qr_photo_ref` di API/opsional); UI F4 belum mengimplementasikan upload. Ini requirement PRD/UI yang masih terbuka, bukan klaim F4 sudah lengkap.
 
 **FR-EXT-SHIFT-001 — Audit stok per produk**
 - Audit pembukaan dan penutupan shift mencatat stok sistem dan stok fisik untuk setiap stock holder independent, termasuk item internal. Pemeriksaan fisik pada BUKA shift wajib sama seperti tutup shift (keputusan final pengguna): sistem menampilkan stok aplikasi, operator menghitung fisik dan memasukkan hasil, sistem membandingkan; sama = shift berjalan normal, berbeda = discrepancy `pending` untuk Owner.
@@ -1380,7 +1380,7 @@ Roadmap existing menempatkan approval dan penyesuaian stok (stock adjustment) di
 
 | ID | Keputusan | Status |
 |---|---|---|
-| OD-EXT-1 | Metode pembayaran yang diizinkan dan kebijakannya (tunai/QRIS/kombinasi, uang diterima & kembalian, pencatatan selisih pembayaran) untuk POS web | Belum diputuskan; field baseline existing tidak mengikat keputusan ini |
+| OD-EXT-1 | Metode pembayaran yang diizinkan dan kebijakannya (tunai/QRIS/kombinasi, uang diterima & kembalian, pencatatan selisih pembayaran) untuk POS web | Diterapkan F4: Tunai/QRIS/Kombinasi; `expected_total` + 409 `PRICE_CHANGED`; field baseline tidak lagi mengikat |
 | OD-EXT-2 | Produk kemasan apa saja (jika ada) yang ditetapkan Owner sebagai independent tracked di luar internal ID 5 | Belum ada daftar; default seluruh non-dimsum untracked |
 | OD-EXT-3 | Jadwal penerapan F5 untuk approval+adjustment (AC-EXT-22b) dan perlakuan discrepancy pending yang menumpuk sampai F5 | Mengikuti roadmap F5; `safe_available` berlaku sejak F3-EXT |
 

@@ -33,7 +33,7 @@ import unicodedata
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from contextlib import closing
 
 from .auth import authenticate, revoke_session, validate_session
@@ -285,7 +285,30 @@ def _json_response(
         )
 
     handler.end_headers()
-    handler.wfile.write(data)
+    try:
+        handler.wfile.write(data)
+    except (BrokenPipeError, ConnectionAbortedError):
+        # Klien memutuskan sebelum membaca respons; commit sudah selesai.
+        return
+
+
+def _db_unavailable_body() -> dict[str, Any]:
+    """Structured 503 body for transient SQLite contention.
+
+    The message is generic by design: it must not expose SQL, paths or tracebacks.
+    ``retryable`` lets the frontend keep the pending journal and retry with the
+    original idempotency key after the lock is released.
+    """
+    return {
+        "ok": False,
+        "error": "Database sementara tidak tersedia. Coba kembali.",
+        "code": "DB_UNAVAILABLE",
+        "retryable": True,
+    }
+
+
+def _json_db_unavailable(handler: BaseHTTPRequestHandler) -> None:
+    _json_response(handler, 503, _db_unavailable_body())
 
 
 def _read_body(handler: BaseHTTPRequestHandler) -> bytes:
@@ -2074,11 +2097,638 @@ def _handle_stock_discrepancy(handler: BaseHTTPRequestHandler) -> None:
 
 
 # ---------------------------------------------------------------------------
+# F4 POS: POST /api/sale with idempotent, atomic sale + inventory ledger
+# ---------------------------------------------------------------------------
+class DefinitiveRejection(Exception):
+    def __init__(self, status: int, code: str, message: str, detail: dict | None = None):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+        self.detail = detail or {}
+
+
+SALE_FINGERPRINT_V = "f4sale-v1"
+
+
+def _canonical_json(value: Any) -> str:
+    return json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+
+
+def _sale_fingerprint(
+    shift: int,
+    items: list[dict[str, int]],
+    method: str | None,
+    cash: int | None,
+    qr: int | None,
+    received: int | None,
+    confirmed: bool | None,
+    actor: str,
+    qr_photo_ref: str | None,
+) -> str:
+    """Server-side canonical fingerprint for a POS sale.
+
+    The key is deliberately excluded: it is the sale id/replay key. The
+    fingerprint covers shift, operator, aggregated items, payment method and
+    amounts, confirmation, and optional QRIS proof reference.
+    """
+    payload = {
+        "v": SALE_FINGERPRINT_V,
+        "branch_id": APPROVED_BRANCH,
+        "shift": shift,
+        "seller": actor,
+        "items": [
+            {"catalog_id": int(item["catalog_id"]), "qty": int(item["qty"])}
+            for item in sorted(items, key=lambda x: int(x["catalog_id"]))
+        ],
+        "payment_method": method,
+        "cash_amount": cash,
+        "qr_amount": qr,
+        "received": received,
+        "confirmed": confirmed,
+        "qr_photo_ref": qr_photo_ref or None,
+    }
+    return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
+
+
+def _normalize_sale_items(raw: Any) -> list[dict[str, int]]:
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("items harus berupa array tidak kosong")
+    aggregated: dict[int, int] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError("setiap item harus berupa objek")
+        catalog_id = item.get("catalog_id")
+        qty = item.get("qty")
+        if not _is_safe_int(catalog_id, 1):
+            raise ValueError("catalog_id harus bilangan bulat positif")
+        if not _is_safe_int(qty, 1, 1000):
+            raise ValueError("qty harus bilangan bulat 1..1000")
+        aggregated[int(catalog_id)] = aggregated.get(int(catalog_id), 0) + int(qty)
+    return [
+        {"catalog_id": catalog_id, "qty": aggregated[catalog_id]}
+        for catalog_id in sorted(aggregated)
+    ]
+
+
+def _sale_payment_fields(body: dict) -> tuple[str | None, int | None, int | None, int | None, bool | None, str | None]:
+    method = body.get("payment_method", body.get("method"))
+    if method is not None and not isinstance(method, str):
+        raise ValueError("metode pembayaran tidak valid")
+    cash = body.get("cash_amount")
+    qr = body.get("qr_amount")
+    received = body.get("received")
+    confirmed = body.get("confirmed")
+    qr_photo_ref = body.get("qr_photo_ref")
+    if qr_photo_ref is not None and not isinstance(qr_photo_ref, str):
+        raise ValueError("qr_photo_ref harus string atau null")
+    return method, cash, qr, received, confirmed, (qr_photo_ref or None)
+
+
+def _canonical_sale_payment(body: dict, total: int) -> dict[str, Any]:
+    """Validate and canonicalize OD-EXT-1 payment for a known total."""
+    method, cash, qr, received, confirmed, qr_photo_ref = _sale_payment_fields(body)
+    if method not in ("Tunai", "QRIS", "Kombinasi"):
+        raise ValueError("metode pembayaran harus Tunai, QRIS, atau Kombinasi")
+    if not _is_safe_int(cash, 0) or not _is_safe_int(qr, 0) or not _is_safe_int(received, 0):
+        raise ValueError("cash_amount, qr_amount, dan received harus bilangan bulat")
+    if confirmed is not True:
+        raise ValueError("confirmed harus true")
+    if method == "Tunai":
+        if qr != 0:
+            raise ValueError("pembayaran tunai tidak boleh memiliki QRIS")
+        if cash != received:
+            raise ValueError("cash_amount harus sama dengan received untuk tunai")
+        if cash < total:
+            raise ValueError("uang diterima kurang dari total")
+        canonical_cash, canonical_qr, canonical_received = cash, 0, cash
+    elif method == "QRIS":
+        if cash != 0 or qr != total or received != total:
+            raise ValueError("QRIS penuh harus qr_amount=total, cash_amount=0, received=total")
+        canonical_cash, canonical_qr, canonical_received = 0, total, total
+    else:
+        if cash <= 0 or qr <= 0 or qr >= total:
+            raise ValueError("kombinasi harus cash>0, 0<qr<total, dan cash+qr>=total")
+        if received < total:
+            raise ValueError("total pembayaran kurang dari total tagihan")
+        if cash + qr != received:
+            raise ValueError("cash_amount + qr_amount harus sama dengan received")
+        canonical_cash, canonical_qr, canonical_received = cash, qr, received
+    change = canonical_received - total
+    if change < 0:
+        raise ValueError("kembalian tidak boleh negatif")
+    return {
+        "payment_method": method,
+        "cash_amount": int(canonical_cash),
+        "qr_amount": int(canonical_qr),
+        "received": int(canonical_received),
+        "change_due": int(change),
+        "confirmed": True,
+        "qr_photo_ref": qr_photo_ref,
+    }
+
+
+def _record_sale_rejection(
+    db_path: str,
+    key: str,
+    fingerprint: str,
+    owner: str,
+    rejection: DefinitiveRejection,
+) -> dict[str, Any] | None:
+    """Persist a definitive rejection tombstone after the sale rollback.
+
+    Returns the tombstone, or None when the key already has a replay or a
+    different fingerprint (caller must return idempotency conflict). Transient
+    SQLite failures are re-raised so the caller can return 503 without creating
+    a tombstone for a request that was never definitively rejected.
+    """
+    try:
+        with closing(connect_validated(db_path)) as d, d:
+            d.execute("BEGIN IMMEDIATE")
+            existing_replay = d.execute(
+                "select fingerprint from replay where id=?", (key,)
+            ).fetchone()
+            if existing_replay is not None:
+                # A sale won the race: never write a tombstone for the same key.
+                return None
+            existing = d.execute(
+                "select idempotency_key,fingerprint,owner,rejection_status,error_code,rejected_at "
+                "from rejected_uuid where idempotency_key=?",
+                (key,),
+            ).fetchone()
+            if existing is not None:
+                if existing["fingerprint"] == fingerprint:
+                    return dict(existing)
+                return None
+            d.execute(
+                "insert into rejected_uuid(idempotency_key,fingerprint,owner,rejection_status,error_code,rejected_at) "
+                "values(?,?,?,?,?,?)",
+                (
+                    key,
+                    fingerprint,
+                    owner,
+                    "definitive_rejection",
+                    rejection.code,
+                    datetime.now(_JAKARTA_TZ).isoformat(timespec="seconds"),
+                ),
+            )
+            row = d.execute(
+                "select idempotency_key,fingerprint,owner,rejection_status,error_code,rejected_at "
+                "from rejected_uuid where idempotency_key=?",
+                (key,),
+            ).fetchone()
+            return dict(row) if row is not None else None
+    except sqlite3.IntegrityError as exc:
+        if "UNIQUE" in str(exc).upper() or "constraint failed" in str(exc).lower():
+            return None
+        raise
+    except sqlite3.Error:
+        raise
+
+
+def _handle_sale_status(
+    handler: BaseHTTPRequestHandler,
+    db_path: str,
+    ctx: dict[str, str],
+    body: dict,
+) -> None:
+    key = body.get("key")
+    fingerprint = body.get("fingerprint")
+    if not isinstance(key, str):
+        _json_response(handler, 400, {"ok": False, "error": "key wajib string"})
+        return
+    try:
+        uuid.UUID(key)
+    except (ValueError, AttributeError, TypeError):
+        _json_response(handler, 400, {"ok": False, "error": "key harus UUID"})
+        return
+    if not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+        _json_response(handler, 400, {"ok": False, "error": "fingerprint harus SHA-256 hex"})
+        return
+    try:
+        with closing(connect_validated(db_path)) as d:
+            # BEGIN IMMEDIATE serializes with any in-flight sale so not_recorded
+            # is only returned after the writer has committed or rolled back.
+            d.execute("BEGIN IMMEDIATE")
+            sale = d.execute(
+                "select fingerprint,result from replay where id=?", (key,)
+            ).fetchone()
+            if sale is not None:
+                if sale["fingerprint"] == fingerprint:
+                    try:
+                        result = json.loads(sale["result"])
+                    except (TypeError, ValueError):
+                        _json_response(handler, 503, {"ok": False, "error": "Hasil transaksi tidak terbaca"})
+                        return
+                    seller = result.get("sale", {}).get("seller") or result.get("seller")
+                    if ctx["role"] == ROLE_KASIR and seller != ctx["user"]:
+                        _json_response(handler, 403, {"ok": False, "error": "Akses ditolak"})
+                        d.commit()
+                        return
+                    _json_response(
+                        handler,
+                        200,
+                        {"ok": True, "state": "recorded", "duplicate": True, **result},
+                    )
+                else:
+                    _json_response(
+                        handler,
+                        200,
+                        {
+                            "ok": True,
+                            "state": "conflict",
+                            "stored_fingerprint": sale["fingerprint"],
+                            "fingerprint": fingerprint,
+                        },
+                    )
+                d.commit()
+                return
+            rejection = d.execute(
+                "select idempotency_key,fingerprint,owner,rejection_status,error_code,rejected_at "
+                "from rejected_uuid where idempotency_key=?",
+                (key,),
+            ).fetchone()
+            if rejection is not None:
+                if rejection["fingerprint"] != fingerprint:
+                    _json_response(
+                        handler,
+                        200,
+                        {
+                            "ok": True,
+                            "state": "conflict",
+                            "stored_fingerprint": rejection["fingerprint"],
+                            "fingerprint": fingerprint,
+                        },
+                    )
+                    d.commit()
+                    return
+                if ctx["role"] == ROLE_KASIR and rejection["owner"] != ctx["user"]:
+                    _json_response(handler, 403, {"ok": False, "error": "Akses ditolak"})
+                    d.commit()
+                    return
+                _json_response(handler, 200, {"ok": True, "state": "definitive_rejection", "rejection": dict(rejection)})
+                d.commit()
+                return
+            _json_response(handler, 200, {"ok": True, "state": "not_recorded"})
+            d.commit()
+    except sqlite3.Error:
+        _json_db_unavailable(handler)
+
+
+def _handle_sale(
+    handler: BaseHTTPRequestHandler,
+    db_path: str,
+    ctx: dict[str, str],
+) -> None:
+    """POST /api/sale — atomic POS sale with idempotency and recovery status.
+
+    Request: { action?: 'sale'|'status', key: UUID, shift: int,
+              items: [{catalog_id,qty}], payment_method, cash_amount,
+              qr_amount, received, confirmed, qr_photo_ref? }
+    Response: recorded sale, replay, or definitive rejection metadata.
+    """
+    try:
+        body = _parse_json(handler)
+    except ValueError as exc:
+        _json_response(handler, 400, {"ok": False, "error": str(exc)})
+        return
+    action = body.get("action", "sale")
+    if action == "status":
+        _handle_sale_status(handler, db_path, ctx, body)
+        return
+    if action != "sale":
+        _json_response(handler, 400, {"ok": False, "error": "action sale atau status"})
+        return
+
+    key = body.get("key")
+    if not isinstance(key, str):
+        _json_response(handler, 400, {"ok": False, "error": "key wajib string"})
+        return
+    try:
+        uuid.UUID(key)
+    except (ValueError, AttributeError, TypeError):
+        _json_response(handler, 400, {"ok": False, "error": "key harus UUID"})
+        return
+    shift = body.get("shift")
+    if not _is_safe_int(shift, 1):
+        _json_response(handler, 400, {"ok": False, "error": "shift harus bilangan bulat positif"})
+        return
+    try:
+        items = _normalize_sale_items(body.get("items"))
+    except ValueError as exc:
+        _json_response(handler, 422, {"ok": False, "error": str(exc), "code": "INVALID_ITEM"})
+        return
+    method, cash, qr, received, confirmed, qr_photo_ref = _sale_payment_fields(body)
+    expected_total = body.get("expected_total")
+    if not _is_safe_int(expected_total, 0):
+        _json_response(
+            handler,
+            422,
+            {
+                "ok": False,
+                "error": "expected_total wajib bilangan bulat tidak negatif",
+                "code": "INVALID_PAYMENT",
+            },
+        )
+        return
+    fingerprint = _sale_fingerprint(
+        int(shift), items, method, cash, qr, received, confirmed, ctx["user"], qr_photo_ref
+    )
+
+    try:
+        with closing(connect_validated(db_path)) as d:
+            d.execute("BEGIN IMMEDIATE")
+            try:
+                prior = d.execute(
+                    "select fingerprint,result from replay where id=?", (key,)
+                ).fetchone()
+                if prior is not None:
+                    if prior["fingerprint"] != fingerprint:
+                        d.rollback()
+                        _json_response(
+                            handler,
+                            409,
+                            {
+                                "ok": False,
+                                "error": "Idempotency key sudah dipakai dengan payload berbeda",
+                                "code": "IDEMPOTENCY_CONFLICT",
+                                "retryable": False,
+                            },
+                        )
+                        return
+                    try:
+                        result = json.loads(prior["result"])
+                    except (TypeError, ValueError):
+                        d.rollback()
+                        _json_response(handler, 503, {"ok": False, "error": "Hasil transaksi tidak terbaca"})
+                        return
+                    seller = result.get("sale", {}).get("seller") or result.get("seller")
+                    if ctx["role"] == ROLE_KASIR and seller != ctx["user"]:
+                        d.rollback()
+                        _json_response(handler, 403, {"ok": False, "error": "Akses ditolak"})
+                        return
+                    d.commit()
+                    _json_response(handler, 200, {"ok": True, "duplicate": True, **result})
+                    return
+
+                rejected = d.execute(
+                    "select idempotency_key,fingerprint,owner,rejection_status,error_code,rejected_at "
+                    "from rejected_uuid where idempotency_key=?",
+                    (key,),
+                ).fetchone()
+                if rejected is not None:
+                    if rejected["fingerprint"] != fingerprint:
+                        d.rollback()
+                        _json_response(
+                            handler,
+                            409,
+                            {
+                                "ok": False,
+                                "error": "Idempotency key sudah dipakai dengan payload berbeda",
+                                "code": "IDEMPOTENCY_CONFLICT",
+                                "retryable": False,
+                            },
+                        )
+                        return
+                    if ctx["role"] == ROLE_KASIR and rejected["owner"] != ctx["user"]:
+                        d.rollback()
+                        _json_response(handler, 403, {"ok": False, "error": "Akses ditolak"})
+                        return
+                    d.rollback()
+                    _json_response(
+                        handler,
+                        409,
+                        {
+                            "ok": False,
+                            "error": "Transaksi ini sudah ditolak definitif",
+                            "code": "DEFINITIVE_REJECTION",
+                            "retryable": False,
+                            "rejection": dict(rejected),
+                        },
+                    )
+                    return
+
+                duty = d.execute(
+                    "select id,user,closed from duty where id=? and branch_id='PLAJU'",
+                    (int(shift),),
+                ).fetchone()
+                if duty is None or duty["closed"] is not None:
+                    raise DefinitiveRejection(409, "INVALID_SHIFT", "Shift tidak aktif atau tidak ditemukan")
+                if ctx["role"] == ROLE_KASIR and duty["user"] != ctx["user"]:
+                    raise DefinitiveRejection(403, "FORBIDDEN", "Shift bukan milik kasir yang login")
+
+                catalog_rows: dict[int, sqlite3.Row] = {}
+                for item in items:
+                    row = d.execute(
+                        "select id,name,price,stock_mode,is_internal,is_active,type,unit "
+                        "from catalog where id=?",
+                        (int(item["catalog_id"]),),
+                    ).fetchone()
+                    if row is None:
+                        raise DefinitiveRejection(422, "INVALID_PRODUCT", "Produk tidak ditemukan")
+                    if not bool(row["is_active"]) or bool(row["is_internal"]):
+                        raise DefinitiveRejection(422, "INVALID_PRODUCT", "Produk tidak aktif atau internal")
+                    catalog_rows[int(item["catalog_id"])] = row
+
+                requirements, invalid, component_ids = inventory.expand_sale_requirements(d, items)
+                if invalid:
+                    catalog_id, reason = invalid[0]
+                    raise DefinitiveRejection(422, "INVALID_PRODUCT", reason, {"catalog_id": catalog_id})
+                for holder, needed in requirements.items():
+                    available = inventory.safe_available(d, holder)
+                    if available is None:
+                        continue
+                    if needed > int(available):
+                        raise DefinitiveRejection(
+                            409,
+                            "INSUFFICIENT_STOCK",
+                            "Stok tidak mencukupi",
+                            {
+                                "catalog_id": int(holder),
+                                "required": int(needed),
+                                "safe_available": int(available),
+                            },
+                        )
+
+                total = sum(
+                    int(catalog_rows[int(item["catalog_id"])]["price"]) * int(item["qty"])
+                    for item in items
+                )
+                if int(expected_total) != total:
+                    raise DefinitiveRejection(
+                        409,
+                        "PRICE_CHANGED",
+                        "Harga katalog berubah sejak konfirmasi. Perbarui keranjang dan konfirmasi ulang.",
+                    )
+                try:
+                    payment = _canonical_sale_payment(body, total)
+                except ValueError as exc:
+                    raise DefinitiveRejection(422, "INVALID_PAYMENT", str(exc)) from None
+
+                created_rows: list[dict[str, Any]] = []
+                for item in items:
+                    catalog_id = int(item["catalog_id"])
+                    row = catalog_rows[catalog_id]
+                    price = int(row["price"])
+                    qty = int(item["qty"])
+                    created_rows.append(
+                        {
+                            "catalog_id": catalog_id,
+                            "name": row["name"],
+                            "unit": row["unit"],
+                            "stock_mode": row["stock_mode"],
+                            "quantity": qty,
+                            "unit_price": price,
+                            "subtotal": price * qty,
+                        }
+                    )
+                subtotal = sum(row["subtotal"] for row in created_rows)
+                if subtotal != total:
+                    raise DefinitiveRejection(503, "SERVER_ERROR", "Total kalkulasi tidak konsisten")
+
+                legacy_method = "QRIS" if payment["payment_method"] == "QRIS" else "Tunai"
+                d.execute(
+                    """insert into sale(
+                        id,duty_id,seller,branch_id,menu,qty,method,received,
+                        payment_method,cash_amount,qr_amount,qr_photo_ref,status,confirmed,
+                        idempotency_key,fingerprint
+                    ) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        key,
+                        int(shift),
+                        ctx["user"],
+                        "PLAJU",
+                        0,
+                        sum(int(item["qty"]) for item in items),
+                        legacy_method,
+                        payment["received"],
+                        payment["payment_method"],
+                        payment["cash_amount"],
+                        payment["qr_amount"],
+                        payment["qr_photo_ref"],
+                        "aktif",
+                        1,
+                        key,
+                        fingerprint,
+                    ),
+                )
+                for row in created_rows:
+                    d.execute(
+                        "insert into sale_item(sale_id,catalog_id,quantity,historical_price,subtotal,historical_name) "
+                        "values(?,?,?,?,?,?)",
+                        (
+                            key,
+                            row["catalog_id"],
+                            row["quantity"],
+                            row["unit_price"],
+                            row["subtotal"],
+                            row["name"],
+                        ),
+                    )
+                for holder, needed in sorted(requirements.items()):
+                    d.execute(
+                        "insert into stock_movement(branch_id,catalog_id,type,quantity,actor,reference_id,reason) "
+                        "values('PLAJU',?,'keluar',?,?,?,?)",
+                                                (
+                                                    int(holder),
+                                                    int(needed),
+                            ctx["user"],
+                            key,
+                            "Penjualan paket" if int(holder) in component_ids else "Penjualan eceran",
+                        ),
+                    )
+                result = {
+                    "sale": {
+                        "id": key,
+                        "shift_id": int(shift),
+                        "seller": ctx["user"],
+                        "created": d.execute("select created from sale where id=?", (key,)).fetchone()[0],
+                        "payment_method": payment["payment_method"],
+                        "cash_amount": payment["cash_amount"],
+                        "qr_amount": payment["qr_amount"],
+                        "received": payment["received"],
+                        "change_due": payment["change_due"],
+                        "subtotal": subtotal,
+                        "total": subtotal,
+                        "status": "aktif",
+                        "items": created_rows,
+                    }
+                }
+                d.execute(
+                    "insert into replay(id,fingerprint,result) values(?,?,?)",
+                    (key, fingerprint, json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":"))),
+                )
+                d.commit()
+                _json_response(handler, 200, {"ok": True, "duplicate": False, **result})
+            except DefinitiveRejection as rejection:
+                d.rollback()
+                tombstone = _record_sale_rejection(
+                    db_path, key, fingerprint, ctx["user"], rejection
+                )
+                if tombstone is None:
+                    _json_response(
+                        handler,
+                        409,
+                        {
+                            "ok": False,
+                            "error": "Idempotency key sudah dipakai dengan payload berbeda",
+                            "code": "IDEMPOTENCY_CONFLICT",
+                            "retryable": False,
+                        },
+                    )
+                    return
+                _json_response(
+                    handler,
+                    rejection.status,
+                    {
+                        "ok": False,
+                        "error": rejection.message,
+                        "code": rejection.code,
+                        "retryable": False,
+                        "rejection": tombstone,
+                        "detail": rejection.detail,
+                        **rejection.detail,
+                    },
+                )
+            except sqlite3.IntegrityError:
+                d.rollback()
+            # Concurrent duplicate: replay or conflict, never a second sale.
+            with closing(connect_validated(db_path)) as check:
+                prior = check.execute(
+                    "select fingerprint,result from replay where id=?", (key,)
+                ).fetchone()
+                if prior is not None and prior["fingerprint"] == fingerprint:
+                    try:
+                        result = json.loads(prior["result"])
+                    except (TypeError, ValueError):
+                        _json_response(handler, 503, {"ok": False, "error": "Hasil transaksi tidak terbaca"})
+                        return
+                    _json_response(handler, 200, {"ok": True, "duplicate": True, **result})
+                    return
+            _json_response(
+                handler,
+                409,
+                {
+                    "ok": False,
+                    "error": "Idempotency key sudah dipakai dengan payload berbeda",
+                    "code": "IDEMPOTENCY_CONFLICT",
+                    "retryable": False,
+                },
+            )
+    except sqlite3.Error:
+        # The with-block has closed the connection; do not call rollback on it.
+        # Return a structured 503 so the pending journal can retry with the
+        # original key after the lock is released.
+        _json_db_unavailable(handler)
+
+
+# ---------------------------------------------------------------------------
 # Protected domain boundaries — NOT authorized in F1
 # ---------------------------------------------------------------------------
 _UNAUTHORIZED_OPERATIONS = frozenset(
     {
-        "sale",
         "correction",
         "qr-reconciliation",
         "cashier",
@@ -2137,7 +2787,11 @@ class API(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         self._body_started = False
-        self._dispatch_post()
+        try:
+            self._dispatch_post()
+        except sqlite3.Error:
+            # Unexpected SQLite contention: structured 503, no traceback/path.
+            _json_db_unavailable(self)
         # Sebagian respons (termasuk 401/403) tidak perlu mem-parsing JSON.
         # Respons sudah dikirim dan transaksi selesai. Jangan tutup soket
         # dengan body kecil yang masih di perjalanan: Winsock dapat me-reset
@@ -2315,14 +2969,23 @@ class API(BaseHTTPRequestHandler):
 
         # Authentication required.
         token = _get_session_token(self)
-        ctx = validate_session(db_path, token) if token else None
+        try:
+            ctx = validate_session(db_path, token) if token else None
+        except sqlite3.Error:
+            _json_db_unavailable(self)
+            return
         if not ctx:
             self._send_error(401, "Sesi tidak berlaku; silakan masuk kembali")
             return
 
         # CSRF validation for state-changing requests — session-bound token.
         if require_csrf_for("POST"):
-            if not _check_csrf(self, token):
+            try:
+                csrf_ok = _check_csrf(self, token)
+            except sqlite3.Error:
+                _json_db_unavailable(self)
+                return
+            if not csrf_ok:
                 return
 
         # Check not-implemented domain operations BEFORE RBAC deny-by-default.
@@ -2348,7 +3011,10 @@ class API(BaseHTTPRequestHandler):
             self._send_error(403, str(e), code="forbidden", retryable=False)
             return
 
-        # All registered non-domain operations should be implemented by now.
+        if op == "sale":
+            _handle_sale(self, db_path, ctx)
+            return
+
         # If we reach here, something is misconfigured.
         self._send_error(501, "Operasi belum diimplementasikan dalam fase F1")
 
@@ -2376,7 +3042,7 @@ def server(
 
     # Always upgrade/validate an existing database before binding; a malformed
     # v5 schema must fail closed instead of silently serving requests (R06).
-    initialize_database(resolved)
+    initialize_database(resolved, schema_version=6)
 
     http = ThreadingHTTPServer(("127.0.0.1", port), API)
     http.db_path = str(resolved)

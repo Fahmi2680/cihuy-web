@@ -636,6 +636,7 @@ Validasi: Hanya owner. check_status tidak boleh 'approved' atau 'rejected'. Idem
 | INSUFFICIENT_STOCK | Business rule | Stok tidak mencukupi | 409 | Tidak |
 | INVALID_SHIFT | Business rule | Shift tidak aktif / tidak ditemukan | 409 | Tidak |
 | SERVER_ERROR | Server | Kesalahan server internal | 503 | Ya (terbatas) |
+| DB_UNAVAILABLE | Database | Gangguan SQLite sementara (busy/locked) pada session validation/sale; 503 JSON tanpa traceback/path; pending dipertahankan; retry memakai key asli | 503 | Ya, setelah lock dilepas |
 
 ================================================================================
 8. IDEMPOTENCY
@@ -645,7 +646,7 @@ Validasi: Hanya owner. check_status tidak boleh 'approved' atau 'rejected'. Idem
 - Key sama dan fingerprint identik: kembalikan hasil sebelumnya dari replay, tanpa mutasi baru.
 - Key sama dengan fingerprint berbeda: 409 conflict, tidak diproses.
 - Definitive rejection: ditandai di rejected_uuid dengan metadata lengkap (idempotency key, fingerprint, owner, status, error code, timestamp), tidak dapat dicoba lagi. rejected_key saja tidak cukup sebagai bukti definitive rejection.
-- Generic error: bukan definitive rejection, masuk recovery flow.
+- Generic error dan `DB_UNAVAILABLE` (503) bukan definitive rejection; jangan menulis tombstone dan masuk recovery flow. Retry setelah lock dilepas memakai key dan payload asli.
 - rejected_uuid adalah tombstone terpisah dari replay karena replay punya FK ke sale(id).
 
 ================================================================================
@@ -1027,7 +1028,7 @@ Request penjualan tetap menggunakan items yang sudah ada. Perilaku stok ditentuk
 - Keranjang campuran shared_pool + untracked dalam satu transaksi sah; dampak stok mengikuti mode tiap baris.
 - Semua validasi dan mutasi terjadi dalam transaksi yang sama dengan sale. Kegagalan tidak boleh menyisakan mutasi parsial. Penjualan tetap diizinkan saat discrepancy pending selama kebutuhan tidak melebihi `safe_available`.
 
-Status existing yang jujur: pencatatan penjualan web belum terimplementasi — operator `sale` pada backend web saat ini mengembalikan 501. §13.11 menetapkan kontrak target F3-EXT; tidak ada klaim endpoint ini sudah berjalan.
+Status: terimplementasi di backend web F4. Endpoint ini bukan 501. Harga, subtotal, total, kebutuhan stok, pembayaran, dan kembalian dihitung server; harga dari klien tidak dipercaya. `expected_total` wajib dan harus sama dengan total server saat transaksi diproses; bila berbeda, server menolak 409 `PRICE_CHANGED` tanpa sale/movement.
 
 13.9 Data mutation dan otorisasi
 
@@ -1062,28 +1063,79 @@ Seluruh operasi mutasi wajib menggunakan autentikasi cookie + CSRF + pemeriksaan
 
 --- Akhir Addendum F3-EXT API Contract ---
 
-13.11 POS sederhana — POST /api/sale (kontrak target F3-EXT, keputusan final pengguna)
+13.11 POS — POST /api/sale dan status recovery (F4, OD-EXT-1 final)
 
-Catatan status: endpoint ini BELUM terimplementasi di backend web saat ini (operator `sale` = 501). Bagian ini mengunci kontrak target F3-EXT, bukan mendeskripsikan perilaku existing.
+Status: terimplementasi di backend web F4. Endpoint ini bukan 501. Harga, subtotal, total, kebutuhan stok, pembayaran, dan kembalian dihitung server; harga dari klien tidak dipercaya.
 
 Request:
 ```json
 {
+  "key": "<uuid v4 stabil dari klien; sama untuk seluruh retry transaksi yang sama>",
   "shift": 17,
-  "key": "<idempotency key stabil dari klien, sama untuk seluruh retry transaksi yang sama>",
   "items": [
     {"catalog_id": 1, "qty": 2},
     {"catalog_id": 9, "qty": 1}
-  ]
+  ],
+  "payment_method": "Tunai | QRIS | Kombinasi",
+  "cash_amount": 25000,
+  "qr_amount": 0,
+  "received": 25000,
+  "confirmed": true,
+  "expected_total": 20000,
+  "qr_photo_ref": null
 }
 ```
+`expected_total` wajib; itu total yang disetujui pengguna setelah refresh katalog. Server menghitung total ulang dari katalog dan membandingkan; jika berbeda, transaksi ditolak 409 `PRICE_CHANGED` tanpa sale/stock movement/replay. Harga final tetap dihitung backend.
 
-- Server mengambil harga dari katalog aktif saat checkout (bukan harga dari klien), menyimpan snapshot harga per baris (`sale_item.historical_price`) dan subtotal per baris (`sale_item.subtotal`) dari harga katalog tersebut, menghitung total transaksi, memvalidasi stok per §13.8 (termasuk agregasi komponen dan `safe_available`), lalu menyimpan sale + sale_item + mutasi stok dalam SATU transaksi BEGIN IMMEDIATE. Satu keranjang boleh mencampur shared_pool dan untracked.
-- Nilai yang dihitung server — `book_stock`, `pending_delta`, `projected_physical`, `safe_available`, harga, subtotal, dan total — tidak pernah diterima dari klien. Field harga/total/stok yang dikirim klien bila ada diabaikan server (tidak menjadi sumber perhitungan) atau ditolak bila kontrak baseline mewajibkannya konsisten; klien hanya mengirim input transaksi (`shift`, `key`, `items[].catalog_id/qty`) dan jumlah fisik pada pemeriksaan stok.
-- Idempotency mengikuti mekanisme replay baseline EP-006: `key` yang sama dengan fingerprint payload identik mengembalikan hasil transaksi sebelumnya tanpa mutasi baru; `key` sama dengan fingerprint berbeda ditolak konflik (409). Field pembayaran baseline (`method`, `received`, `cash_amount`, `qr_amount`, `confirmed`) tidak diaktifkan pada kontrak ini sampai OD-EXT-1 diputuskan (§13.8).
-- Produk ditolak bila tidak aktif, tidak ditemukan, `is_internal=1`, atau kuantitas bukan integer positif. Baris untracked tidak pernah menghasilkan stock_movement.
-- Response sukses memuat id sale, daftar baris dengan harga/total per baris, dan total transaksi. Histori penjualan dibaca melalui mekanisme existing (`/api/state`, `/api/report`) — tidak ada endpoint histori baru pada kontrak ini.
-- Metode dan kebijakan pembayaran (field pembayaran mana yang wajib, tunai/QRIS/kombinasi, uang diterima/kembalian) adalah OPEN DECISION OD-EXT-1 (PRD §26.10). Sampai keputusan itu disetujui, implementasi POS tidak boleh mengasumsikan kebijakan pembayaran; field pembayaran baseline existing hanya referensi.
+`key` wajib UUID; `shift` wajib shift aktif milik owner/kasir yang berkewenangan; `items` tidak kosong, `qty` integer 1..1000, dan dukungan `catalog_id` digabung server. `confirmed` wajib true. Untuk QRIS penuh: `cash_amount=0`, `qr_amount=total`, `received=total`; tidak ada input nominal manual di klien. Untuk kombinasi: `cash_amount>0`, `qr_amount>0`, `qr_amount<total`, `received=cash_amount+qr_amount>=total`. Untuk tunai: `qr_amount=0`, `cash_amount=received>=total`. Semua nominal integer rupiah; kembalian = `received-total` (0 bila tidak ada kelebihan).
+
+Response sukses HTTP 200:
+```json
+{
+  "ok": true,
+  "duplicate": false,
+  "sale": {
+    "id": "<key>",
+    "shift_id": 17,
+    "seller": "kasir",
+    "created": "2026-12-17T10:00:00+07:00",
+    "payment_method": "Tunai",
+    "cash_amount": 25000,
+    "qr_amount": 0,
+    "received": 25000,
+    "change_due": 5000,
+    "subtotal": 20000,
+    "total": 20000,
+    "status": "completed",
+    "items": [
+      {"catalog_id": 1, "name": "Dimsum Mentai", "unit": "paket", "stock_mode": "shared_pool", "quantity": 2, "unit_price": 10000, "subtotal": 20000}
+    ]
+  }
+}
+```
+`duplicate=true` pada replay key identik; response memakai hasil asli tanpa mutasi baru. `sale.items` adalah snapshot server (nama/unit/stock_mode/harga/quantity/subtotal), bukan harga klien. Struk digital tidak dicetak; frontend menampilkan respons ini.
+
+Aturan stok (memakai `backend/inventory.py`):
+- `independent`: validasi `safe_available` holder itu sendiri, lalu kurangi catalog_id produk.
+- `shared_pool`: kebutuhan per komponen DIAGREGASI dari seluruh baris keranjang, divalidasi terhadap `safe_available` agregat komponen, lalu kurangi semua component_id sesuai komposisi. Satu komponen kurang membatalkan seluruh transaksi.
+- `untracked`: tanpa validasi kapasitas dan tanpa `stock_movement`.
+- Produk nonaktif, tidak ditemukan, atau `is_internal=1` ditolak; komponen wajib nonaktif/tidak valid membuat paket tidak tersedia.
+- Discrepancy pending tetap boleh dijual selama kebutuhan tidak melebihi `safe_available`; `pending_delta`/`projected_physical` tidak ditimpa klien.
+- Seluruh `sale`, `sale_item`, dan `stock_movement` disimpan dalam satu `BEGIN IMMEDIATE`; kegagalan satu baris membatalkan transaksi (atomic rollback).
+
+Idempotency dan recovery:
+- Key sama + fingerprint identik: replay hasil lama, `duplicate=true`, tanpa sale/movement baru.
+- Key sama + fingerprint berbeda: 409 `IDEMPOTENCY_CONFLICT`, tidak diproses; klien tidak membuat key baru.
+- Fingerprint mencakup versi, cabang, shift, seller, item teragregasi, metode, cash/qr/received, confirmed, dan `qr_photo_ref` bila ada; key tidak termasuk fingerprint.
+- `POST /api/sale` dengan `{"action":"status","key":...,"fingerprint":...}` mengembalikan:
+  - `{"ok":true,"state":"recorded","duplicate":false,"sale":{...}}` bila transaksi tersimpan;
+  - `{"ok":true,"state":"conflict","stored_fingerprint":"..."}` bila key ada tapi fingerprint berbeda;
+  - `{"ok":true,"state":"not_recorded"}` bila key tidak ada;
+  - `{"ok":true,"state":"definitive_rejection","rejection":{...}}` bila ada tombstone definitif.
+- `rejection` memuat `idempotency_key`, `fingerprint`, `owner`, `rejection_status`, `error_code`, `rejected_at`. HTTP 409/422 bukan otomatis definitif; hanya tombstone metadata lengkap yang cocok key/fingerprint/owner/operasi menjadi definitif. Error generik, jaringan, timeout, dan konflik tanpa bukti tetap pending di klien.
+- Klien menyimpan request asli + fingerprint di IndexedDB per operator/shift, tanpa password/session token/CSRF. `recorded` cocok diselesaikan; `not_recorded` boleh kirim ulang dengan key asli; `conflict`/`unverifiable` ditahan dan dieskalasi; tidak ada force retry/force delete. IndexedDB tidak menjamin recovery lintas perangkat; backend sumber status.
+
+Error praktis: 400 validasi, 401/403 auth/RBAC/shift lain, 409 idempotency/stok/`PRICE_CHANGED`, 422 produk/qty/pembayaran/`expected_total` tidak valid, 503 `DB_UNAVAILABLE` transien/retryable (bukan definitif), dan 5xx/offline tidak definitif. `INSUFFICIENT_STOCK` memuat `detail.required` dan `detail.safe_available`; `INVALID_PRODUCT` untuk nonaktif/internal; `IDEMPOTENCY_CONFLICT` untuk fingerprint berbeda; `PRICE_CHANGED` untuk total server berbeda dari `expected_total` tanpa penulisan sale.
 
 13.12 Dependensi F5 — verifikasi discrepancy dan koreksi stok
 

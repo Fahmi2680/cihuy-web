@@ -20,6 +20,7 @@ import { DeliveryHistoryPage } from '@/features/history/DeliveryHistoryPage'
 import { CloseShiftPage } from '@/features/cashier/CloseShiftPage'
 import { CatalogPage } from '@/features/owner/CatalogPage'
 import { InventoryPage } from '@/features/owner/InventoryPage'
+import { PosPage } from '@/features/cashier/PosPage'
 import { AppShell } from '@/components/layout'
 import Button from '@/components/ui/Button'
 import type { AuthSession } from '@/types/index'
@@ -131,6 +132,7 @@ function AppRoutes() {
         <Route path="/inventory/close" element={<CloseShiftPage />} />
         <Route path="/owner/catalog" element={authState.role === 'owner' ? <CatalogPage /> : <Navigate to="/dashboard" replace />} />
         <Route path="/owner/inventory" element={authState.role === 'owner' ? <InventoryPage /> : <Navigate to="/dashboard" replace />} />
+        <Route path="/pos" element={<PosPage />} />
       </Route>
       <Route path="/" element={<RoleRedirect />} />
       <Route path="*" element={<Navigate to="/login" replace />} />

@@ -1,4 +1,4 @@
-# DATABASE_DESIGN.md — Versi 1.3 Draft (F3-EXT)
+# DATABASE_DESIGN.md — Versi 1.4 Draft (F3-EXT + catatan F4 schema v6)
 
 # STAGE 4 — DATABASE DESIGN
 Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
@@ -10,8 +10,8 @@ Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
 | Atribut | Nilai |
 |---------|-------|
 | Nama dokumen | DATABASE_DESIGN — Dimsum Mentai Cihuy Web POS & Inventory |
-| Versi | 1.3 Draft |
-| Status | Draft teknis F3-EXT — diimplementasikan pada backend/server.py (F-01/F-02, 17 Des 2026) |
+| Versi | 1.4 Draft |
+| Status | Draft teknis F3-EXT + catatan F4 schema v6 (backend/server.py, 17 Des 2026); migrasi v5→v6 tidak dijalankan pada database operasional |
 | Tanggal | 11 Des 2026 |
 | Repository target | C:\capstone\cihuy-web |
 | File output | C:\capstone\cihuy-web\docs\DATABASE_DESIGN.md |
@@ -24,6 +24,7 @@ Histori revisi:
 | 1.0 Draft | 11 Des 2026 | Dokumen desain database awal STAGE 4 berdasarkan MIGRATION_AUDIT.md v1.1 dan SYSTEM_ARCHITECTURE.md | Hermes Agent | Draft untuk review |
 | 1.2 Draft | 15 Des 2026 | Addendum F3-EXT: kategori, stock_mode, delivery header/detail, audit stok per produk, inventory_balance, marker migrasi, dan ERD target multiproduk | Tim pengembang proyek | Implemented F3-EXT (backend/server.py) |
 | 1.3 Draft | 16 Des 2026 | Rekonsiliasi R1 F3-EXT: stock_mode nullable fisik permanen + validasi startup produk aktif, is_internal NOT NULL DEFAULT 0, tanpa rebuild catalog, guard aktivasi katalog + pilihan stock_mode form Owner (create aktif tanpa mode valid ditolak HTTP 400), produk draft/nonaktif boleh NULL | Tim pengembang proyek | Implemented F3-EXT (backend/server.py) |
+| 1.4 Draft | 17 Des 2026 | F4: catatan runtime schema v6 (`rejected_uuid`, `sale.idempotency_key`, `sale.fingerprint`), default init 5 bukan F4-ready, migrasi v5→v6 fail-closed, operasional v5/v6 tidak diubah | Tim pengembang proyek | Implemented/dicatat F4 (backend/server.py, backend/schema.py) |
 
 Keterangan status:
 | Label | Arti |
@@ -33,17 +34,23 @@ Keterangan status:
 | Pending approval | Perubahan schema yang menunggu persetujuan |
 
 Catatan: Tidak ada migration dijalankan pada tahap ini. Database existing (.local/plaju-central.sqlite) tidak diubah.
+Catatan schema v6 F4:
+- Runtime F4 memakai `PRAGMA user_version=6`; kolom/tabel F4: `rejected_uuid`, `sale.idempotency_key`, `sale.fingerprint` (lihat `backend/schema.py`).
+- `initialize_database` default `user_version=5` bukan F4-ready; deployment F4 harus memakai schema v6 atau menjalankan migrasi v5→v6. Default global tidak diubah karena alasan kompatibilitas.
+- Migrasi v5→v6 fail-closed (`MigrationError`); tidak ada penulisan operasional dan tidak ada penyesuaian otomatis.
+- F5 tetap memakai v6; approval/reject discrepancy, stock adjustment, retur, dan fungsi Owner wajib belum diimplementasikan.
+
 
 ================================================================================
 2. EXISTING SCHEMA INVENTORY
 ================================================================================
 
-Database SQLite existing (user_version=3, upgrade ke v4 oleh service.py init via migration_v4.py). Satu file untuk satu cabang (PLAJU).
+Database SQLite existing (user_version=3; F4 runtime memakai user_version=6 sesuai catatan di atas; default init 5 bukan F4-ready)
 
 Runtime-created tables (tidak ada di file SQL assets .sql, dibuat oleh service.py init()):
 | Tabel | Kunci utama | Keterangan | Status |
 |-------|-------------|------------|--------|
-| rejected_uuid | key (PK) | Tombstone UUID dengan metadata definitive rejection: idempotency key, fingerprint, owner, status, error code, timestamp (PROPOSED) | Runtime |
+| rejected_uuid | key (PK) | Tombstone UUID dengan metadata definitive rejection: idempotency key, fingerprint, owner, status, error code, timestamp | Runtime F4 |
 | central_migration_v4 | revision (PK) | Marker migrasi v4, source_version | Runtime |
 | central_migration_sale | sale_id (PK) | Pelacakan migrasi jualan historis | Runtime |
 
@@ -56,7 +63,9 @@ Runtime-created tables (tidak ada di file SQL assets .sql, dibuat oleh service.p
 | catalog | id (PK) | branch_id → branch | Produk, harga, type (eceran/paket), unit, is_active, photo_ref | Existing |
 | package_composition | (package_id, component_id) PK | package_id → catalog, component_id → catalog | Resep paket (8 unit stok gabungan) | Existing |
 | duty | id (PK) | user → cashier, branch_id → branch | Shift (Pagi/Sore), buka/tutup, saldo kas | Existing |
-| sale | id (PK) | duty_id → duty, seller → cashier, branch_id → branch | Transaksi, metode, tunai/qr, qr_photo_ref, status | Existing |
+| sale | id (PK) | duty_id → duty, seller → cashier, branch_id → branch | Transaksi, metode, tunai/qr, qr_photo_ref, status, idempotency_key, fingerprint | Existing + F4 |
+| sale.idempotency_key | id (sale) | Idempotency key F4; nullable untuk transaksi lama | Runtime F4 |
+| sale.fingerprint | id (sale) | Fingerprint server F4; nullable untuk transaksi lama | Runtime F4 |
 | sale_item | (sale_id, catalog_id) PK | sale_id → sale, catalog_id → catalog | Item detail, historical_price, subtotal | Existing |
 | stock_movement | id (PK) | branch_id → branch, catalog_id → catalog, actor → cashier | Pergerakan stok (awal/masuk/keluar/penyesuaian), reference_id | Existing |
 | delivery | (duty_id, ref) PK | duty_id → duty, receiver → cashier | Kiriman stok | Existing |

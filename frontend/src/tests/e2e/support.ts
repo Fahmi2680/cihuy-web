@@ -1,4 +1,6 @@
 import { test as base, expect, type Page } from '@playwright/test'
+
+export type { Page }
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
@@ -9,7 +11,7 @@ import path from 'node:path'
 export const frontend = fileURLToPath(new URL('../../../', import.meta.url))
 export type Role = 'owner' | 'kasir'
 const defaultUsers: Record<Role, string> = { owner: 'e2e.owner', kasir: 'e2e.kasir' }
-type Command = (op: string, arg?: string) => Promise<unknown>
+type Command = (op: string, arg?: unknown) => Promise<unknown>
 export const test = base.extend<{ control: Command; shift: Role | 'none'; users: Record<Role, string> }>({
   shift: ['none', { option: true }],
   users: [defaultUsers, { option: true }],

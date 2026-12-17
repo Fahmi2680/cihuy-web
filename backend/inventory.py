@@ -180,3 +180,107 @@ def inventory_rows(d) -> list[dict[str, Any]]:
                 }
             )
     return result
+
+
+def catalog_row(d, catalog_id: int) -> dict[str, Any] | None:
+    """Read one catalog row as a dict, or None."""
+    row = d.execute(
+        "select id,name,price,type,unit,branch_id,is_active,stock_mode,is_internal "
+        "from catalog where id=?",
+        (int(catalog_id),),
+    ).fetchone()
+    if row is None:
+        return None
+    return {key: row[key] for key in row.keys()}
+
+
+def safe_available(d, catalog_id: int) -> int | None:
+    """Safe sellable quantity for one holder.
+
+    Returns None for untracked products (no capacity constraint), 0 for
+    inactive/internal/non-existent products, and the F3 safe projection for
+    independent/shared_pool holders. Pending discrepancy is included through
+    independent_snapshot/shared_pool_available.
+    """
+    row = catalog_row(d, catalog_id)
+    if row is None:
+        return 0
+    if not bool(row["is_active"]) or bool(row["is_internal"]):
+        # Internal products are not sellable, but can be components of a
+        # shared package; callers that need components use expand_sale_requirements.
+        if catalog_id != SHARED_STOCK_ID:
+            return 0
+    mode = row["stock_mode"]
+    if mode == "independent":
+        return int(independent_snapshot(d, int(catalog_id))["safe_available"])
+    if mode == "shared_pool":
+        return int(shared_pool_available(d, int(catalog_id)))
+    if mode == "untracked":
+        return None
+    return 0
+
+
+def expand_sale_requirements(
+    d, items: list[dict[str, int]]
+) -> tuple[dict[int, int], list[tuple[int, str]], set[int]]:
+    """Aggregate cart demand by physical holder before stock validation.
+
+    Independent products consume themselves. Shared_pool packages expand to
+    their independent components and aggregate with any other line using the
+    same holder. Untracked products require no stock and create no movement.
+    Returns (requirements, invalid_lines); invalid_lines uses catalog_id and a
+    human-readable reason. A package with an inactive/missing/non-independent
+    component is invalid as a whole.
+    """
+    requirements: dict[int, int] = {}
+    invalid: list[tuple[int, str]] = []
+    component_ids: set[int] = set()
+    for item in items:
+        catalog_id = int(item["catalog_id"])
+        qty = int(item["qty"])
+        row = catalog_row(d, catalog_id)
+        if row is None:
+            invalid.append((catalog_id, "produk tidak ditemukan"))
+            continue
+        if not bool(row["is_active"]) or bool(row["is_internal"]):
+            invalid.append((catalog_id, "produk tidak aktif atau internal"))
+            continue
+        mode = row["stock_mode"]
+        if mode == "independent":
+            requirements[catalog_id] = requirements.get(catalog_id, 0) + qty
+        elif mode == "untracked":
+            continue
+        elif mode == "shared_pool":
+            components = d.execute(
+                "select component_id,quantity from package_composition where package_id=?",
+                (catalog_id,),
+            ).fetchall()
+            if not components:
+                invalid.append((catalog_id, "paket tanpa komposisi"))
+                continue
+            component_ids.update(int(component_id) for component_id, _ in components)
+            package_invalid = False
+            for component_id, component_qty in components:
+                component_id = int(component_id)
+                component_qty = int(component_qty)
+                if component_qty <= 0:
+                    invalid.append((catalog_id, "komponen paket tidak valid"))
+                    package_invalid = True
+                    break
+                component = catalog_row(d, component_id)
+                if component is None or not bool(component["is_active"]):
+                    invalid.append((catalog_id, "komponen paket tidak aktif/tidak ditemukan"))
+                    package_invalid = True
+                    break
+                if component["stock_mode"] != "independent":
+                    invalid.append((catalog_id, "komponen paket bukan holder independent"))
+                    package_invalid = True
+                    break
+                requirements[component_id] = (
+                    requirements.get(component_id, 0) + qty * component_qty
+                )
+            if package_invalid:
+                continue
+        else:
+            invalid.append((catalog_id, "stock_mode tidak dikenal"))
+    return requirements, invalid, component_ids

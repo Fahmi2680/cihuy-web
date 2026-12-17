@@ -195,7 +195,9 @@ describe('DeliveryPage F3-EXT multi-item', () => {
     fireEvent.change(screen.getByRole('radio', { name: 'Belum tercatat di server' }), { target: { checked: true } })
     fireEvent.click(screen.getByRole('checkbox', { name: /Saya sudah memeriksa bukti/ }))
     fireEvent.change(screen.getByRole('checkbox', { name: /Saya sudah memeriksa bukti/ }), { target: { checked: true } })
-    expect(await screen.findByRole('button', { name: /Selesai — kirim ulang tuple asli/ })).toBeEnabled()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Selesai — kirim ulang tuple asli/ })).toBeEnabled(),
+    )
     fireEvent.click(screen.getByRole('button', { name: /Selesai — kirim ulang tuple asli/ }))
     expect(mockedStatus).toHaveBeenCalledTimes(1)
     expect(mockedStatus).toHaveBeenCalledWith({ shift: 7, ref: payload.ref, operation_id: payload.operation_id })

@@ -460,6 +460,179 @@ components:
               example: "photo/550e8400-e29b-41d4-a716-446655440000.jpg"
 
     # ---------------------------------------------------------------
+    # F4 POS sale / status
+    # ---------------------------------------------------------------
+    SaleRequestF4:
+      type: object
+      required: [key, shift, items, payment_method, cash_amount, qr_amount, received, confirmed, expected_total]
+      properties:
+        key:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+          description: "Idempotency key, stabil untuk seluruh retry transaksi yang sama"
+        shift:
+          type: integer
+          example: 17
+          description: "ID duty (shift) aktif milik owner/kasir yang berkewenangan"
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SaleItemRequest'
+        payment_method:
+          type: string
+          enum: [Tunai, QRIS, Kombinasi]
+          example: "Kombinasi"
+        cash_amount:
+          type: integer
+          minimum: 0
+          example: 50000
+          description: "Nominal tunai; 0 untuk QRIS penuh"
+        qr_amount:
+          type: integer
+          minimum: 0
+          example: 100000
+          description: "Nominal QRIS; 0 untuk Tunai"
+        received:
+          type: integer
+          minimum: 0
+          example: 150000
+          description: "Total diterima; harus >= total server"
+        confirmed:
+          type: boolean
+          const: true
+          example: true
+          description: "Wajib true; konfirmasi pembayaran"
+        expected_total:
+          type: integer
+          minimum: 0
+          example: 150000
+          description: "Total yang disetujui pengguna; wajib sama dengan total server"
+        qr_photo_ref:
+          type: string
+          nullable: true
+          description: "Ref bukti QRIS opsional; belum ada upload UI pada F4"
+
+    SaleStatusRequest:
+      type: object
+      required: [action, key, fingerprint]
+      properties:
+        action:
+          type: string
+          const: status
+          example: status
+        key:
+          type: string
+          format: uuid
+        fingerprint:
+          type: string
+          description: "Fingerprint client SHA-256 untuk membedakan conflict key yang sama"
+
+    SaleF4Item:
+      type: object
+      required: [catalog_id, name, unit, stock_mode, quantity, unit_price, subtotal]
+      properties:
+        catalog_id:
+          type: integer
+        name:
+          type: string
+        unit:
+          type: string
+        stock_mode:
+          type: string
+          enum: [independent, shared_pool, untracked]
+        quantity:
+          type: integer
+        unit_price:
+          type: integer
+        subtotal:
+          type: integer
+
+    SaleF4:
+      type: object
+      required: [id, shift_id, seller, created, payment_method, cash_amount, qr_amount, received, change_due, subtotal, total, status, items]
+      properties:
+        id:
+          type: string
+          description: "Idempotency key yang dipakai sebagai id transaksi"
+        shift_id:
+          type: integer
+        seller:
+          type: string
+        created:
+          type: string
+          format: date-time
+        payment_method:
+          type: string
+          enum: [Tunai, QRIS, Kombinasi]
+        cash_amount:
+          type: integer
+        qr_amount:
+          type: integer
+        received:
+          type: integer
+        change_due:
+          type: integer
+        subtotal:
+          type: integer
+        total:
+          type: integer
+        status:
+          type: string
+          enum: [completed, pending]
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SaleF4Item'
+
+    SaleResponseF4:
+      type: object
+      required: [ok, duplicate, sale]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          required: [duplicate, sale]
+          properties:
+            duplicate:
+              type: boolean
+            sale:
+              $ref: '#/components/schemas/SaleF4'
+
+    SaleStatusResponseF4:
+      type: object
+      required: [ok, state]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          required: [state]
+          properties:
+            state:
+              type: string
+              enum: [recorded, conflict, not_recorded, definitive_rejection]
+            duplicate:
+              type: boolean
+            sale:
+              $ref: '#/components/schemas/SaleF4'
+            stored_fingerprint:
+              type: string
+            rejection:
+              type: object
+              properties:
+                idempotency_key:
+                  type: string
+                fingerprint:
+                  type: string
+                owner:
+                  type: string
+                rejection_status:
+                  type: string
+                error_code:
+                  type: string
+                rejected_at:
+                  type: string
+
+    # ---------------------------------------------------------------
     # Catalog
     # ---------------------------------------------------------------
     CatalogItem:
@@ -1294,9 +1467,9 @@ paths:
 
   /api/sale:
     post:
-      summary: Catat penjualan (Tunai/QRIS/Kombinasi) dengan idempotensi
+      summary: Catat penjualan atau cek status penjualan F4 (Tunai/QRIS/Kombinasi) dengan idempotensi
       operationId: createSale
-      description: "Baseline Android. Untuk web F3-EXT berlaku kontrak POS sederhana API_CONTRACT §13.11: keranjang campuran shared_pool+untracked, validasi safe_available agregat per komponen secara atomik; endpoint web belum terimplementasi (501) sampai F3-EXT-04. Metode/kebijakan pembayaran adalah open decision OD-EXT-1."
+      description: "F4 web. Sale menghitung harga/subtotal/total/stok/pembayaran/kembalian server; expected_total wajib dan harus sama dengan total server, jika berbeda 409 PRICE_CHANGED tanpa sale. Status memeriksa key+fingerprint dan mengembalikan recorded/conflict/not_recorded/definitive_rejection tanpa menulis. Baseline Android memakai schema SaleRequest/SaleResponse lama; F4 memakai SaleRequestF4/SaleStatusRequest/SaleResponseF4/SaleStatusResponseF4. Endpoint ini bukan 501."
       tags: [POS]
       security:
         - cookieAuth: []
@@ -1306,21 +1479,33 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SaleRequest'
+              oneOf:
+                - $ref: '#/components/schemas/SaleRequestF4'
+                - $ref: '#/components/schemas/SaleStatusRequest'
       responses:
         '200':
-          description: Transaksi berhasil dicatat (atau replay hasil sebelumnya)
+          description: Transaksi berhasil dicatat, replay hasil sebelumnya, atau status cek
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SaleResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/SaleResponseF4'
+                  - $ref: '#/components/schemas/SaleStatusResponseF4'
         '400':
-          description: Validasi gagal (item tidak valid, harga nol, dll.)
+          description: Validasi gagal (item tidak valid, key/fingerprint tidak lengkap, dll.)
+        '401':
+          description: Belum autentikasi
+        '403':
+          description: RBAC, shift bukan milik kasir, atau business lain terlarang
         '409':
           description: |
             Idempotensi conflict (key sama, fingerprint berbeda), definitive rejection,
             stok tidak mencukupi, uang tunai kurang, QRIS tidak sama dengan total,
-            atau expected_total tidak cocok.
+            atau expected_total tidak cocok (PRICE_CHANGED tanpa penulisan sale).
+        '422':
+          description: Produk/qty/pembayaran/expected_total tidak valid
+        '503':
+          description: Database sementara tidak tersedia (DB_UNAVAILABLE, retryable, bukan definitif)
 
   /api/close:
     post:

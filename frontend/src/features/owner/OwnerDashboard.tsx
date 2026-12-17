@@ -204,7 +204,7 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
                         </div>
           </div>
           <div className="flex flex-wrap items-center gap-gutter-sm">
-            <Button type="button" variant="primary" disabled><span className="material-symbols-outlined text-[22px]" aria-hidden="true">point_of_sale</span><span>Catat Penjualan</span></Button>
+            <Button type="button" variant="primary" onClick={() => navigate('/pos')}><span className="material-symbols-outlined text-[22px]" aria-hidden="true">point_of_sale</span><span>Catat Penjualan</span></Button>
             <Button type="button" variant="secondary" onClick={() => navigate('/inventory/delivery')}><span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">inventory_2</span><span>Terima Kiriman Stok</span></Button>
             <Button type="button" variant="outline" onClick={() => navigate('/inventory/close')}><span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">lock_clock</span><span>Tutup Shift</span></Button>
           </div>
@@ -331,10 +331,10 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
           <span className="font-label text-label-lg text-on-surface tabular-nums">{totalSales === null ? '-' : formatCurrency(totalSales)}</span>
         </div>
         {isOwn && (
-          <Button type="button" variant="primary" onClick={() => {}}>
-            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">point_of_sale</span>
-            <span>Catat Penjualan</span>
-          </Button>
+          <Button type="button" variant="primary" onClick={() => navigate('/pos')}>
+                      <span className="material-symbols-outlined text-[20px]" aria-hidden="true">point_of_sale</span>
+                      <span>Catat Penjualan</span>
+                    </Button>
         )}
       </div>
     </div>

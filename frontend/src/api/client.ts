@@ -1,5 +1,5 @@
 /** Same-origin cookie authentication. One guarded CSRF refresh/retry only. */
-import type { ClassifiedApiError, LoginResponse, LogoutResponse, SessionResponse } from '@/types/index'
+import type { ClassifiedApiError, LoginResponse, LogoutResponse, SaleRejection, SaleRequest, SaleResponse, SaleStatusResponse, SessionResponse } from '@/types/index'
 import { ApiErrorType } from '@/types/index'
 
 const API_BASE = '/api'
@@ -78,6 +78,16 @@ function malformed(status: number) {
   return classifyApiError(status, { error: 'Respons server tidak valid' })
 }
 
+function saleErrorMetadata(body: unknown): { rejection?: SaleRejection; detail?: unknown } {
+  if (!record(body)) return {}
+  const rejection = record(body.rejection) ? (body.rejection as unknown as SaleRejection) : undefined
+  const detail = record(body.detail) ? body.detail : undefined
+  return {
+    ...(rejection ? { rejection } : {}),
+    ...(detail ? { detail } : {}),
+  }
+}
+
 function staleBinding(): ClassifiedApiError {
   return {
     type: 'SESSION_CHANGED', message: 'Sesi berubah; muat ulang sesi',
@@ -125,13 +135,14 @@ async function request(path: string, init: RequestInit = {}) {
     try { body = JSON.parse(text) } catch { body = null }
     if (!response.ok) {
       const error = classifyApiError(response.status, body)
+      const metadata = saleErrorMetadata(body)
       if (path === '/login' && response.status === 401) {
         const stale = body && record(body) && body.code === 'bootstrap_stale'
         throw stale
-          ? { ...error, type: 'UNAUTHENTICATED', message: 'Sesi lama tidak berlaku; silakan masuk lagi.' }
-          : { ...error, type: 'INVALID_CREDENTIALS', message: 'Username atau kata sandi tidak sesuai.' }
+          ? { ...error, ...metadata, type: 'UNAUTHENTICATED', message: 'Sesi lama tidak berlaku; silakan masuk lagi.' }
+          : { ...error, ...metadata, type: 'INVALID_CREDENTIALS', message: 'Username atau kata sandi tidak sesuai.' }
       }
-      throw error
+      throw { ...error, ...metadata }
     }
     if (!record(body) || body.ok !== true) throw malformed(response.status)
     return { body, status: response.status }
@@ -538,6 +549,14 @@ export function listCatalog(): Promise<CatalogResponse | null> {
 
 export function listKrmItems(): Promise<KrmItemsResponse | null> {
   return apiPost<KrmItemsResponse>('/catalog', { action: 'delivery-items' })
+}
+
+export async function submitSale(payload: SaleRequest): Promise<SaleResponse> {
+  return apiPost<SaleResponse>('/sale', payload)
+}
+
+export async function getSaleStatus(payload: { key: string; fingerprint: string }): Promise<SaleStatusResponse> {
+  return apiPost<SaleStatusResponse>('/sale', { action: 'status', key: payload.key, fingerprint: payload.fingerprint })
 }
 
 export interface ProductCategoryItem { id: number; name: string; is_active: number }

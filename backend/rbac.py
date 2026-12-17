@@ -61,8 +61,10 @@ OPERATION_PERMISSIONS: dict[str, frozenset[str]] = {
     "catalog": frozenset({ROLE_OWNER, ROLE_KASIR}),
     "package-composition": frozenset({ROLE_OWNER}),
     # F3-B/C: inventori dan mutasi stok (baca).
-    "stock-movement": frozenset({ROLE_OWNER, ROLE_KASIR}),
-    # F3-C: daftar selisih stok (BUG-10) — owner only.
+        "stock-movement": frozenset({ROLE_OWNER, ROLE_KASIR}),
+        # F4 POS: transaksi penjualan atomik/idempoten — owner dan kasir.
+        "sale": frozenset({ROLE_OWNER, ROLE_KASIR}),
+        # F3-C: daftar selisih stok (BUG-10) — owner only.
     "stock-discrepancy": frozenset({ROLE_OWNER}),
 }
 

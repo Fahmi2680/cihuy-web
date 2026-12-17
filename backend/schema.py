@@ -48,6 +48,9 @@ F3_ENH01_REVISION = 1
 # saja pada tahap ini; belum ada migrasi yang diaktifkan). Marker eksplisit
 # membedakan database yang sudah bermigrasi EXT dari yang belum. Versi 6 F4.
 F3_EXT_REVISION = 1
+# Revisi F4 v4.2: metadata penolakan definitif dan kolom idempotency pada sale.
+F4_REJECTED_REVISION = 1
+F4_SCHEMA_VERSION = 6
 _ONE_OPEN_SQL = (
     "CREATE TRIGGER one_open BEFORE INSERT ON duty "
     "WHEN EXISTS(SELECT 1 FROM duty WHERE closed IS NULL) "
@@ -232,18 +235,37 @@ def legacy_layers(d, assets, version):
     return initial_balance
 
 
-def upgrade(d, assets):
-    """Run the full schema upgrade to version 4 inside a transaction.
+def _finish_v5(d, target_version):
+    """Validate v5, then optionally apply the F4 v4.2/v6 migration."""
+    _validate_v5(d)
+    if target_version >= 6:
+        _apply_f4_v6(d)
+        _validate_v6(d)
+        d.execute("pragma user_version=6")
+    else:
+        d.execute("pragma user_version=5")
 
-    Transactional: all changes commit together or roll back together.
-    Foreign keys enforced. Integrity verified before stamping user_version=4.
+
+def upgrade(d, assets, target_version=5):
+    """Run the schema upgrade through the requested technical version.
+
+    target_version 5 preserves the F3 baseline; target_version 6 applies the
+    F4 v4.2 rejected_uuid/idempotency migration. All work is transactional;
+    a failure rolls back the whole upgrade, including marker stamping.
     """
+    if target_version not in (5, 6):
+        raise MigrationError("Unsupported target schema version")
     with d:
         d.execute("BEGIN IMMEDIATE")
         version = scalar(d, "pragma user_version")
         # Preflight F3-EXT: satu titik bersama ketiga jalur, sebelum dispatch
         # dan sebelum _apply_* mana pun mengubah schema/data (plan §5 langkah 0).
         _preflight_f3_ext(d)
+        if version == 6:
+            _validate_v6(d)
+            return
+        if version > 6:
+            raise MigrationError(f"Unsupported central schema version {version}")
         if version == 5:
             revision = _f3_r02_marker_revision(d)
             if revision is None:
@@ -260,8 +282,8 @@ def upgrade(d, assets):
             if _f3_ext_marker_revision(d) is None:
                 # F3-EXT belum diterapkan: migrasi atomik penuh (plan §5).
                 _apply_f3_ext(d)
-            _validate_v5(d)
-            return  # user_version tetap 5; F4 berikutnya memakai versi 6.
+            _finish_v5(d, target_version)
+            return
         if version not in range(5):
             raise MigrationError(f"Unsupported central schema version {version}")
         if version == 4 and scalar(
@@ -281,8 +303,7 @@ def upgrade(d, assets):
             _apply_f3_r02(d)
             _apply_f3_enh01(d)
             _apply_f3_ext(d)
-            _validate_v5(d)
-            d.execute("pragma user_version=5")
+            _finish_v5(d, target_version)
             return
         expected = legacy_layers(d, assets, version) if version <= 2 else None
         opening = d.execute(
@@ -325,8 +346,7 @@ def upgrade(d, assets):
         _apply_f3_r02(d)
         _apply_f3_enh01(d)
         _apply_f3_ext(d)
-        _validate_v5(d)
-        d.execute("pragma user_version=5")
+        _finish_v5(d, target_version)
 
 
 def _apply_f3_r02(d):
@@ -845,6 +865,70 @@ def _validate_ext(d, require_marker=True):
         raise MigrationError("Database integrity verification failed")
 
 
+def _add_sale_column_if_missing(d, name: str, declaration: str) -> None:
+    cols = {r[1] for r in d.execute("pragma table_info(sale)")}
+    if name not in cols:
+        d.execute(f"alter table sale add column {name} {declaration}")
+
+
+def _apply_f4_v6(d):
+    """v4.2/v6: idempotency columns on sale and rejected_uuid tombstone.
+
+    Additive and idempotent. Historical sales keep NULL idempotency/fingerprint
+    and confirmed=0; no historical row is rewritten. The tombstone is separate
+    from replay because replay has an FK to sale(id).
+    """
+    _add_sale_column_if_missing(d, "idempotency_key", "TEXT")
+    _add_sale_column_if_missing(d, "fingerprint", "TEXT")
+    _add_sale_column_if_missing(d, "confirmed", "INTEGER NOT NULL DEFAULT 0")
+    d.execute(
+        """create table if not exists rejected_uuid(
+            idempotency_key TEXT PRIMARY KEY,
+            fingerprint TEXT NOT NULL,
+            owner TEXT NOT NULL,
+            rejection_status TEXT NOT NULL,
+            error_code TEXT NOT NULL,
+            rejected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )"""
+    )
+    d.execute(
+        "create table if not exists f4_rejected_marker(revision integer primary key check(revision=1))"
+    )
+    d.execute("insert or ignore into f4_rejected_marker values(1)")
+
+
+def _validate_v6(d):
+    """Validate F4 v4.2/v6 schema and invariants after v5 validation."""
+    _validate_v5(d)
+    marker = scalar(d, "select revision from f4_rejected_marker")
+    if marker != F4_REJECTED_REVISION:
+        raise MigrationError("f4_rejected_marker revision missing or unknown")
+    sale_cols = {r[1] for r in d.execute("pragma table_info(sale)")}
+    if not {"idempotency_key", "fingerprint", "confirmed"} <= sale_cols:
+        raise MigrationError("sale idempotency columns missing")
+    rej_cols = {r[1] for r in d.execute("pragma table_info(rejected_uuid)")}
+    required_rej = {
+        "idempotency_key",
+        "fingerprint",
+        "owner",
+        "rejection_status",
+        "error_code",
+        "rejected_at",
+    }
+    if rej_cols != required_rej:
+        raise MigrationError("rejected_uuid columns do not match v4.2 contract")
+    if d.execute(
+        "select count(*) from rejected_uuid "
+        "where trim(idempotency_key)='' or trim(fingerprint)='' "
+        "or trim(owner)='' or trim(rejection_status)='' or trim(error_code)=''"
+    ).fetchone()[0]:
+        raise MigrationError("rejected_uuid metadata invariant violated")
+    if d.execute("pragma foreign_key_check").fetchone():
+        raise MigrationError("Foreign key violations detected")
+    if scalar(d, "pragma integrity_check") != "ok":
+        raise MigrationError("Database integrity verification failed")
+
+
 def _validate_v5(d):
     """Validate required v5 objects and discrepancy invariants (AUD-13).
 
@@ -1161,12 +1245,15 @@ OBJECTS = (
 )
 
 
-def initialize_database(db_path: str | Path) -> None:
+def initialize_database(db_path: str | Path, schema_version: int = 5) -> None:
     """Initialize the schema for a database file.
 
     Creates the schema assets directory from the Android SQL assets (read-only
     copy), then runs the v0→v4 upgrade. Synthetic fixtures (owner + cashier
     accounts) are inserted only in development/test mode — never in production.
+
+    schema_version=5 preserves the F3 baseline; 6 applies the F4 v4.2
+    rejected_uuid/idempotency migration. The production server uses 6.
 
     Raises:
         MigrationError: If the schema cannot be verified.
@@ -1179,7 +1266,7 @@ def initialize_database(db_path: str | Path) -> None:
     _copy_schema_assets()
 
     with closing(connect_validated(resolved)) as d:
-        upgrade(d, ASSETS_DIR)
+        upgrade(d, ASSETS_DIR, schema_version)
 
     # Insert synthetic test fixtures only in development/test mode.
     # Production mode must not silently create default accounts.

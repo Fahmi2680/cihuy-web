@@ -134,10 +134,10 @@ export function CashierDashboard({ operatorName, greetingName, role }: CashierDa
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-gutter-sm">
-              <Button type="button" variant="primary" disabled>
-                <span className="material-symbols-outlined text-[22px]" aria-hidden="true">point_of_sale</span>
-                <span>Catat Penjualan</span>
-              </Button>
+              <Button type="button" variant="primary" onClick={() => navigate('/pos')}>
+                              <span className="material-symbols-outlined text-[22px]" aria-hidden="true">point_of_sale</span>
+                              <span>Catat Penjualan</span>
+                            </Button>
               <Button type="button" variant="secondary" onClick={() => navigate('/inventory/delivery')}>
                 <span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">inventory_2</span>
                 <span>Terima Kiriman Stok</span>
@@ -254,10 +254,10 @@ export function CashierDashboard({ operatorName, greetingName, role }: CashierDa
           <span className="font-label text-label-md text-on-surface-variant">Shift {active?.slot ?? 'Belum ditetapkan'} • {systemStock === null ? '-' : systemStock} buah</span>
           <span className="font-label text-label-lg text-on-surface tabular-nums">{totalSales === null ? '-' : formatCurrency(totalSales)}</span>
         </div>
-        <Button type="button" variant="primary" disabled>
-          <span className="material-symbols-outlined text-[20px]" aria-hidden="true">point_of_sale</span>
-          <span>Catat Penjualan</span>
-        </Button>
+        <Button type="button" variant="primary" onClick={() => navigate('/pos')}>
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">point_of_sale</span>
+                  <span>Catat Penjualan</span>
+                </Button>
       </div>
     </div>
   )
