@@ -445,8 +445,8 @@ Source: service.py:683-706
 
 5.16 EP-016 Photo-upload (bukti QRIS)
 
-Request (multipart/form-data): sale_key: string (UUID), photo: file (JPEG, max 5 MB)
-Response: `{ok: true, photo_ref: "photo/<sale_key>.jpg"}`
+Request (multipart/form-data): sale_key: string (sale ID), photo: file (JPEG/PNG/PDF, max 5 MB; validasi magic bytes, bukan hanya ekstensi)
+Response: `{ok: true, sale_id, photo_ref, original_name, content_type, size_bytes, sha256, uploaded_by, uploaded_at, review_status, download_url}`
 
 Source: service.py:777-815
 
@@ -716,8 +716,8 @@ Semua endpoint existing dirujuk ke central/service.py:
 | FR-CATALOG-001 | EP-009 | /api/catalog | Manajemen katalog |
 | FR-CORRECTION-001 | EP-011 | /api/correction | Koreksi transaksi |
 | FR-RECON-001 | EP-014 | /api/qr-reconciliation | Rekonsiliasi QRIS |
-| FR-HISTORY-001 | EP-003 | /api/state | Riwayat transaksi |
-| FR-REPORT-001 | EP-012 | /api/report | Laporan keuangan |
+| FR-HISTORY-001 | EP-003, EP-016/EP-020 | /api/history, /api/transaction-detail, /api/shift-history | Riwayat transaksi, detail snapshot dan riwayat shift |
+| FR-REPORT-001 | EP-012 | /api/report (format=f6) | Laporan keuangan F6; format legacy untuk dashboard |
 | FR-REPORT-002 | — | — | Ekspor PDF (P1, belum ada endpoint) |
 | FR-ACCOUNT-001 | EP-013 | /api/cashier | Manajemen akun |
 
@@ -1150,3 +1150,98 @@ Mengikuti roadmap existing (DATABASE_DESIGN baseline: "Approval selisih stok dan
   - `POST /api/correction` dengan `action=list|add`; `add` memakai `operation_id`, `reference_type` (`sale`/`stock_movement`), `reference_id`, `reason`, `act_koreksi` (`batal`/`retur`/`penyesuaian`), `items` untuk sale, serta `qty_kembali`/`direction` untuk `stock_movement`. Respons memuat `correction` beserta `items`; replay identik mengembalikan `duplicate=true` tanpa mutasi baru.
   - `POST /api/cashier` dengan `action=list|add|update`; `add` memakai `user`, `password`, `role`; `update` memakai `user`, `is_active`. Proteksi last owner dan active shift dipegang server.
 - Selama koreksi belum diterapkan, discrepancy pending terus dibatasi melalui `safe_available`; penjualan dan penerimaan tetap berjalan normal dalam batas itu. Setelah implementasi F5, approve/reject/recount adalah jalur yang mengubah status/kasus; F3-EXT tetap tidak membuat penyesuaian otomatis.
+
+================================================================================
+14. ADDENDUM API F6 — RIWAYAT, LAPORAN, QRIS, BUKTI, BACKUP
+================================================================================
+
+Status: IMPLEMENTED F6 pada backend/f6.py dan backend/server.py.
+Semua endpoint berikut memakai sesi HttpOnly + CSRF POST (kecuali unduh
+foto yang memakai cookie dan path referensi), cabang PLAJU, dan pembatasan
+server-side. Kasir hanya melihat transaksi/shift yang menjadi kewenangannya;
+owner melihat seluruh cabang. Foto bukti tidak tersedia publik tanpa auth.
+
+14.1 `POST /api/history` — riwayat transaksi dan detail
+- Body: `{action: "list"|"detail", date?, period?, shift_id?, operator?,
+  payment_method?, status?, limit?, offset?, sale_key?}`.
+- `list` mengembalikan `{ok, items[], total, limit, offset, scope}`; item
+  memuat snapshot harga historis, kombinasi tunai/QRIS, status, jumlah koreksi
+  dan bukti. `detail` (atau `/api/transaction-detail` dengan `sale_key`)
+  mengembalikan `{ok, sale, items[], stock_movements[], corrections[],
+  evidence, totals}`.
+- Batas periode Asia/Jakarta; `date` dan `period` tidak boleh dicampur.
+- Kasir: `d.user = sesi.user` pada duty; akses detail transaksi milik
+  orang lain 404 (bukan 403) agar tidak membocorkan keberadaan data.
+- Endpoint read-only; tidak ada aksi delete/update transaksi asli.
+
+14.2 `POST /api/shift-history` — riwayat shift
+- Body: `{date?, period?, shift_id?, operator?, slot?, status: "open"|"closed"?,
+  limit?, offset?}`.
+- Mengembalikan shift yang terbuka/tutup, kasir, slot, omzet, refund, net,
+  jumlah transaksi, dengan scope kasir pada duty miliknya.
+
+14.3 `POST /api/report` — laporan keuangan
+- Body legacy default: `{date?, period?, shift_id?, branch_id?}`; mengembalikan
+  bentuk `sales_report` F2 (`count`, `total`, `tunai`, `qr`, `items` object,
+  `recent_transactions`) untuk kompatibilitas dashboard.
+- Body F6: tambahkan `format: "f6"`; mengembalikan
+  `{ok, report: {gross_sales, tunai, qr, refund_total, net_sales, total,
+  transaction_count, item_count, correction_count, stock_adjustment_units,
+  pending_discrepancy_count, items[], stock[], refunds[],
+  stock_adjustments[], attribution_policy, generated_at}}`.
+- Semua perhitungan backend, memakai snapshot `sale_item.historical_price`/
+  `historical_name`; refund Tunai dihitung sekali pada `correction_item`
+  (`refund_method='Tunai'`, `refund_amount>0`), sedangkan koreksi tanpa
+  refund dana (`Penyesuaian stok`) hanya memengaruhi stok, bukan omzet.
+- Atribusi usulan teknis: penjualan pada `sale.created`; refund/koreksi pada
+  `correction.time` (tanggal kejadian) dengan `original_sale_id`/referensi
+  sebagai keterkaitan. Kebijakan ini belum persetujuan bisnis dan dilaporkan
+  eksplisit di `attribution_policy`.
+- Pending discrepancy tidak dihitung sebagai adjustment approved; stok
+  internal/untracked tidak menambah omzet.
+
+14.4 `POST /api/qr-reconciliation` — rekonsiliasi QRIS manual
+- Body `action: "add"`: `{period: YYYY-MM, merchant_qr_total: integer >= 0,
+  note?, branch_id?}`. Server menghitung POS QRIS dari transaksi aktif
+  (`payment_method` QRIS/Kombinasi) pada periode, menyimpan/memperbarui satu
+  baris per cabang/periode, dan menulis `qr_reconciliation_event` dalam
+  transaksi yang sama. `difference = pos_qr_total - merchant_qr_total`;
+  review_status `sesuai` hanya bila selisih nol, selain itu
+  `perlu_peninjauan` (tanpa threshold bisnis).
+- Body `action: "list"`: `{period?, limit?, offset?}`; `action: "events"`:
+  `{period?, reconciliation_id?, limit?, offset?}`.
+- Owner-only. Kasir 403. Tidak ada penurunan nilai merchant karena refund
+  tunai; tidak ada gateway/webhook/automasi refund.
+
+14.5 `POST /api/photo-upload` — bukti pembayaran QRIS/kombinasi
+- Multipart: `sale_key` (ID sale) + `photo` (JPEG/PNG/PDF, maks 5 MB; validasi
+  magic bytes/conten type, bukan hanya ekstensi). Nama/path dijadikan referensi
+  aman `photo/...`; file tidak di-serve publik.
+- Hubungkan ke `sale_id` yang sudah ada; kasir hanya untuk transaksi miliknya.
+  Gagal validasi/upload tidak menulis ulang sale (tidak ada duplicate sale).
+  Upload kedua untuk sale yang sama 409; foto lama tidak dihapus otomatis.
+- `POST /api/photo-download/{photo_ref}` (atau `GET` dengan cookie) memerlukan
+  sesi dan kewenangan; respon `Cache-Control: no-store`, `X-Content-Type-Options:
+  nosniff`. Owner/kasir yang berwenang dapat melihat; kasir lain 404.
+
+14.6 `POST /api/backup` — backup, verifikasi, restore terisolasi (owner-only)
+- `action: "create"`: backup SQLite via backup API, salin bukti QRIS, hitung
+  SHA-256, `integrity_check`, `foreign_key_check`, counts, manifest JSON.
+- `action: "list"`: daftar manifest.
+- `action: "verify"`: `{backup_path}`; verifikasi ulang manifest/integritas.
+- `action: "restore"`: `{backup_path, target_path}`; restore ke path target
+  terpisah, jalankan smoke test dan counts. Target harus berada di dalam
+  direktori backup terisolasi (`backup/`), tidak boleh ada, dan tidak boleh
+  database operasional/aktif atau hardlink ke sana; path luar 403, target
+  sudah ada 409, operasional 403. Tidak ada UI restore yang menimpa produksi.
+- Backup/restore hanya owner; kliensi tidak dapat memilih path database aktif.
+- Backup file bukti QRIS disalin agar referensi tetap valid; manifest memuat
+  `photos_copied`, `photos_verified`, counts, dan path foto. Backup gagal
+  verifikasi foto jika bukti hilang/berubah.
+
+14.7 Perubahan schema/marker F6
+- `PRAGMA user_version=7` dengan marker `f6_schema_marker(revision=1)`.
+- Tabel: `qr_reconciliation` (audit columns/backfill), `qr_reconciliation_event`,
+  `qr_payment_evidence`, `f6_schema_marker`.
+- Upgrade v5→v6→v7 aditif/transaksional/fail-closed; idempotent; data historis
+  dipertahankan; test memakai fixture `.local/test/`, bukan database operasional.

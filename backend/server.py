@@ -52,7 +52,7 @@ from .csrf import (
 )
 from .dashboard import sales_report, dashboard_state
 from .database import connect_validated, resolve_database_path
-from . import f5, inventory
+from . import f5, f6, inventory
 from .schema import MigrationError, initialize_database, stock
 from .rbac import (
     OWNER_ONLY_OPERATIONS,
@@ -594,24 +594,156 @@ def _handle_report(handler: BaseHTTPRequestHandler) -> None:
     except ValueError as exc:
         _json_response(handler, 400, {"ok": False, "error": str(exc)})
         return
-    unknown = body.keys() - {"date", "period", "shift_id", "branch_id"}
+    requested_format = body.get("format", "legacy")
+    if requested_format not in {"legacy", "f6"}:
+        _json_response(handler, 400, {"ok": False, "error": "format laporan tidak valid"})
+        return
+    unknown = body.keys() - {"date", "period", "shift_id", "branch_id", "format"}
     if unknown:
         _json_response(handler, 400, {"ok": False, "error": "Parameter laporan tidak dikenal"})
         return
 
     filters = {k: v for k, v in body.items() if k in ("date", "period", "shift_id", "branch_id")}
     try:
-        _json_response(
-            handler,
-            200,
-            {"ok": True, "report": sales_report(connect_validated(db_path), filters)},
-        )
+        with closing(connect_validated(db_path)) as db:
+            if requested_format == "f6":
+                report = f6.financial_report(db, ctx, filters)
+                _json_response(handler, 200, {"ok": True, "report": report["report"]})
+                return
+            report = sales_report(db, filters)
+        _json_response(handler, 200, {"ok": True, "report": report})
     except PermissionError as exc:
         _forbidden_response(handler, str(exc))
     except sqlite3.Error as exc:
         _json_response(handler, 503, {"ok": False, "error": "Metrik tidak tersedia"})
     except ValueError as exc:
         _json_response(handler, 400, {"ok": False, "error": str(exc)})
+    except f6.F6Error as exc:
+        _json_response(handler, exc.status, {"ok": False, "error": exc.message, "code": exc.code})
+
+
+# ---------------------------------------------------------------------------
+# F6: riwayat, laporan, rekonsiliasi QRIS, bukti pembayaran, backup
+# ---------------------------------------------------------------------------
+
+def _f6_context(handler: BaseHTTPRequestHandler) -> tuple[str, dict[str, str]] | None:
+    db_path = _get_db_path(handler)
+    token = _get_session_token(handler)
+    if not token:
+        _json_response(handler, 401, {"ok": False, "error": "Sesi tidak berlaku"})
+        return None
+    try:
+        ctx = validate_session(db_path, token)
+    except sqlite3.Error:
+        _json_db_unavailable(handler)
+        return None
+    if not ctx:
+        _json_response(handler, 401, {"ok": False, "error": "Sesi tidak berlaku"})
+        return None
+    if not _check_csrf(handler, token):
+        return None
+    return db_path, ctx
+
+
+def _handle_f6_json(handler: BaseHTTPRequestHandler, operation: str) -> None:
+    db_path, ctx = _f6_context(handler)
+    if db_path is None:
+        return
+    try:
+        body = _parse_json(handler)
+    except ValueError as exc:
+        _json_response(handler, 400, {"ok": False, "error": str(exc)})
+        return
+    try:
+        if operation == "history":
+            action = body.get("action") or "list"
+            if action not in {"list", "detail"}:
+                _json_response(handler, 400, {"ok": False, "error": "action harus list atau detail"})
+                return
+            with closing(connect_validated(db_path)) as db:
+                if action == "detail":
+                    result = f6.history_detail(db, ctx, body)
+                else:
+                    result = f6.history_list(db, ctx, body)
+        elif operation == "transaction-detail":
+            with closing(connect_validated(db_path)) as db:
+                result = f6.history_detail(db, ctx, body)
+        elif operation == "shift-history":
+            with closing(connect_validated(db_path)) as db:
+                result = f6.shift_history(db, ctx, body)
+        elif operation == "qr-reconciliation":
+            action = body.get("action") or "list"
+            if action == "add":
+                with closing(connect_validated(db_path)) as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    try:
+                        result = f6.qr_reconciliation_save(db, ctx, body)
+                        db.commit()
+                    except Exception:
+                        db.rollback()
+                        raise
+            else:
+                with closing(connect_validated(db_path)) as db:
+                    result = f6.qr_reconciliation(db, ctx, action, body)
+        elif operation == "backup":
+            result = f6.backup_action(db_path, ctx, body)
+        else:
+            _json_response(handler, 400, {"ok": False, "error": "Operasi F6 tidak dikenal"})
+            return
+        _json_response(handler, 200, result)
+    except f6.F6Error as exc:
+        _json_response(handler, exc.status, {"ok": False, "error": exc.message, "code": exc.code})
+    except PermissionError as exc:
+        _forbidden_response(handler, str(exc))
+    except sqlite3.Error:
+        _json_db_unavailable(handler)
+
+
+def _handle_photo_upload(handler: BaseHTTPRequestHandler) -> None:
+    db_path, ctx = _f6_context(handler)
+    if db_path is None:
+        return
+    try:
+        result = f6.photo_upload(db_path, ctx, handler)
+        _json_response(handler, 200, result)
+    except f6.F6Error as exc:
+        _json_response(handler, exc.status, {"ok": False, "error": exc.message, "code": exc.code})
+    except PermissionError as exc:
+        _forbidden_response(handler, str(exc))
+    except sqlite3.Error:
+        _json_db_unavailable(handler)
+
+
+def _handle_photo_download_path(self: BaseHTTPRequestHandler, op: str) -> None:
+    db_path = _get_db_path(self)
+    token = _get_session_token(self)
+    if not token:
+        self._send_error(401, "Sesi tidak berlaku")
+        return
+    try:
+        ctx = validate_session(db_path, token)
+    except sqlite3.Error:
+        _json_db_unavailable(self)
+        return
+    if not ctx:
+        self._send_error(401, "Sesi tidak berlaku")
+        return
+    reference = op[len("photo/"):]
+    if not reference.startswith("photo/"):
+        reference = f"photo/{reference}"
+    try:
+        content_type, data, headers = f6.photo_download(db_path, ctx, reference)
+    except f6.F6Error as exc:
+        self._send_error(exc.status, exc.message, code=exc.code)
+        return
+    except sqlite3.Error:
+        _json_db_unavailable(self)
+        return
+    self.send_response(200)
+    for key, value in headers.items():
+        self.send_header(key, value)
+    self.end_headers()
+    self.wfile.write(data)
 
 
 # ---------------------------------------------------------------------------
@@ -2817,12 +2949,9 @@ def _handle_cashier(handler: BaseHTTPRequestHandler, db_path: str, ctx: dict[str
 # ---------------------------------------------------------------------------
 _UNAUTHORIZED_OPERATIONS = frozenset(
     {
-        "qr-reconciliation",
-        "photo-upload",
         "catalog-photo-upload",
         "catalog-photo-delete",
         "catalog-photo-download",
-        "photo-download",
     }
 )
 
@@ -2866,6 +2995,8 @@ class API(BaseHTTPRequestHandler):
             _handle_session(self)
         elif op == "csrf-token":
             _handle_csrf_token(self)
+        elif op.startswith("photo/"):
+            _handle_photo_download_path(self, op)
         elif op in _UNAUTHORIZED_OPERATIONS:
             _handle_unauthorized_operation(self, op)
         else:
@@ -3074,6 +3205,22 @@ class API(BaseHTTPRequestHandler):
             if not csrf_ok:
                 return
 
+        # F6 domain operations are implemented server-side, including their
+        # own RBAC scope checks (history/detail/shift for both roles; QRIS
+        # reconciliation/backup for owner only).
+        if op in {"history", "transaction-detail", "shift-history"}:
+            _handle_f6_json(self, op)
+            return
+        if op == "qr-reconciliation":
+            _handle_f6_json(self, op)
+            return
+        if op == "backup":
+            _handle_f6_json(self, op)
+            return
+        if op == "photo-upload":
+            _handle_photo_upload(self)
+            return
+
         # Check not-implemented domain operations BEFORE RBAC deny-by-default.
         # Operations in _UNAUTHORIZED_OPERATIONS are known domain operations
         # that are not yet implemented in F1. Owner-only ones return 403 for
@@ -3136,7 +3283,7 @@ def server(
 
     # Always upgrade/validate an existing database before binding; a malformed
     # v5 schema must fail closed instead of silently serving requests (R06).
-    initialize_database(resolved, schema_version=6)
+    initialize_database(resolved, schema_version=7)
 
     http = ThreadingHTTPServer(("127.0.0.1", port), API)
     http.db_path = str(resolved)

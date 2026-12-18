@@ -1411,3 +1411,15 @@ Matriks (awal tiap baris book=100 kecuali disebut lain; anchor ditulis fisik/boo
 | 13 | Pergantian shift: kasus aktif dari shift sebelumnya; shift berikut dibuka (audit buka wajib) dengan fisik == projected | book shift baru | jangkar diperbarui oleh audit buka shift baru | tetap | = fisik | tetap dibatasi selama kasus aktif | tidak ada oleh pergantian itu sendiri | pending lintas shift (per katalog, bukan per shift) |
 
 --- Akhir §26.11 ---
+
+---
+
+## Status implementasi F6 (catatan teknis, 18 Des 2026)
+
+F6-01 sampai F6-05 diimplementasikan pada cabang `feature/f6` dengan schema
+teknis `user_version=7` dan marker `f6_schema_marker(revision=1)`. Riwayat/
+detail/shift, laporan F6 (plus endpoint legacy untuk dashboard), rekonsiliasi
+QRIS manual, bukti QRIS, dan backup/restore terisolasi memiliki backend, UI,
+test API/E2E, dan dokumentasi sinkron. UAT final, persetujuan bisnis, dan
+persetujuan akademik tetap pending; angka RPO/RTO, toleransi selisih QRIS,
+retensi, dan kebijakan atribusi tidak diklaim sebagai kesepakatan bisnis.

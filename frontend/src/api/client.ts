@@ -400,6 +400,355 @@ export async function getReport(
 }
 
 // ---------------------------------------------------------------------------
+// F6: read-only history, reports, QRIS reconciliation, QRIS evidence, backup.
+// ---------------------------------------------------------------------------
+
+export interface HistorySaleItem {
+  catalog_id: number
+  quantity: number
+  historical_price: number
+  subtotal: number
+  historical_name: string
+  unit?: string
+  stock_mode?: string
+}
+
+export interface HistorySale {
+  sale_id: string
+  duty_id: number
+  operator: string
+  created_at: string
+  payment_method: 'Tunai' | 'QRIS' | 'Kombinasi'
+  cash_amount: number
+  qr_amount: number
+  status: 'aktif' | 'batal'
+  duty_user: string
+  shift_slot: string
+  item_count: number
+  total_qty: number
+  refund_total: number
+  correction_count: number
+  evidence_count: number
+  total: number
+  net_total: number
+}
+
+export interface HistoryResponse {
+  ok: true
+  items: HistorySale[]
+  total: number
+  limit: number
+  offset: number
+  scope: 'owner' | 'kasir'
+}
+
+export interface CorrectionDetailItem {
+  item_id: number
+  sale_id: string | null
+  catalog_id: number
+  catalog_name: string | null
+  qty: number
+  refund_method: 'Tunai' | 'Penyesuaian stok'
+  refund_amount: number
+  stock_movement_id: number | null
+  direction: 'masuk' | 'keluar' | null
+}
+
+export interface CorrectionDetail {
+  correction_id: number
+  reference_type: 'sale' | 'stock_movement'
+  reference_id: string
+  reason: string
+  actor: string
+  time: string
+  refund_method: 'Tunai' | 'Penyesuaian stok'
+  refund_amount: number
+  items: CorrectionDetailItem[]
+}
+
+export interface TransactionDetailResponse {
+  ok: true
+  sale: Record<string, unknown>
+  items: HistorySaleItem[]
+  stock_movements: Array<Record<string, unknown>>
+  corrections: CorrectionDetail[]
+  evidence: Record<string, unknown> | null
+  totals: { gross: number; refund_total: number; net: number; correction_count: number }
+}
+
+export interface ShiftHistoryItem {
+  id: number
+  user: string
+  slot: string
+  opened_at: string
+  closed_at: string | null
+  sys_close: number | null
+  phys_close: number | null
+  sys_open: number
+  phys_open: number
+  float_cash: number
+  sale_count: number
+  cash_sales: number
+  qr_sales: number
+  refund_total: number
+  gross_sales: number
+  is_open: boolean
+  net_sales: number
+}
+
+export interface ShiftHistoryResponse {
+  ok: true
+  items: ShiftHistoryItem[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export interface ReportItem {
+  catalog_id: number
+  historical_name: string
+  quantity: number
+  subtotal: number
+}
+
+export interface ReportStock {
+  catalog_id: number
+  name: string
+  unit: string
+  stock_mode: string
+  is_internal: boolean
+  is_active: boolean
+  book_stock: number
+  pending_delta: number
+  projected_physical: number
+  safe_available: number
+  case_status: string | null
+  case_version: number | null
+}
+
+export interface ReportRefund {
+  correction_id: number
+  occurred_at: string
+  reference_type: 'sale' | 'stock_movement'
+  reference_id: string
+  sale_id: string | null
+  catalog_id: number
+  catalog_name: string | null
+  qty: number
+  refund_amount: number
+  refund_method: 'Tunai' | 'Penyesuaian stok'
+  reason: string
+  actor: string
+}
+
+export interface F6Report {
+  branch_id: string
+  date: string | null
+  period: string
+  shift_id: number | null
+  gross_sales: number
+  tunai: number
+  qr: number
+  refund_total: number
+  net_sales: number
+  total: number
+  transaction_count: number
+  item_count: number
+  correction_count: number
+  stock_adjustment_units: number
+  pending_discrepancy_count: number
+  items: ReportItem[]
+  stock: ReportStock[]
+  refunds: ReportRefund[]
+  stock_adjustments: ReportRefund[]
+  attribution_policy: string
+  generated_at: string
+}
+
+export interface ReportF6Response {
+  ok: true
+  report: F6Report
+}
+
+export interface QrisReconciliation {
+  id: number
+  branch_id: string
+  period: string
+  pos_qr_total: number
+  merchant_qr_total: number
+  difference: number
+  note: string | null
+  created_by: string
+  created_at: string
+  updated_by: string
+  updated_at: string
+  review_status: 'sesuai' | 'perlu_peninjauan'
+}
+
+export interface QrisReconciliationResponse {
+  ok: true
+  items: QrisReconciliation[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export interface QrisEvent {
+  id: number
+  reconciliation_id: number
+  action: 'add' | 'update'
+  actor: string
+  event_at: string
+  pos_qr_total: number
+  merchant_qr_total: number
+  difference: number
+  note: string | null
+  period: string
+}
+
+export interface QrisEventsResponse {
+  ok: true
+  items: QrisEvent[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export interface QrisSaveResponse {
+  ok: true
+  reconciliation_id: number
+  period: string
+  pos_qr_total: number
+  merchant_qr_total: number
+  difference: number
+  review_status: 'sesuai' | 'perlu_peninjauan'
+  sale_count: number
+  note: string | null
+  action: 'add' | 'update'
+  updated_at: string
+}
+
+export interface PhotoUploadResponse {
+  ok: true
+  sale_id: string
+  photo_ref: string
+  original_name: string
+  content_type: string
+  size_bytes: number
+  sha256: string
+  uploaded_by: string
+  uploaded_at: string
+  review_status: 'menunggu' | 'disetujui' | 'ditolak'
+  download_url: string
+}
+
+export interface BackupManifest {
+  backup_id: string
+  created_at: string
+  created_by: string
+  source_database: string
+  backup_path: string
+  photos_path: string
+  photos_copied: number
+  schema_version: number
+  integrity_check: string
+  foreign_key_check: string
+  counts: Record<string, number>
+  sha256: string
+  size_bytes: number
+  manifest_path?: string
+}
+
+export interface BackupListResponse {
+  ok: true
+  items: BackupManifest[]
+  total: number
+}
+
+export interface BackupVerifyResponse {
+  ok: true
+  backup: BackupManifest & { integrity_check: string; foreign_key_check: string; counts: Record<string, number> }
+  manifest: BackupManifest | null
+}
+
+export interface BackupRestoreResponse {
+  ok: true
+  target_path: string
+  backup_path: string
+  schema_version: number
+  counts: Record<string, number>
+  integrity_check: string
+  foreign_key_check: string
+  smoke_ok: boolean
+}
+
+export function getHistory(
+  body: { action?: 'list' | 'detail'; date?: string; period?: string; shift_id?: number; operator?: string; payment_method?: string; status?: string; limit?: number; offset?: number; sale_key?: string },
+): Promise<HistoryResponse | null> {
+  return apiPost<HistoryResponse>('/history', body)
+}
+
+export function getTransactionDetail(saleKey: string): Promise<TransactionDetailResponse | null> {
+  return apiPost<TransactionDetailResponse>('/transaction-detail', { sale_key: saleKey })
+}
+
+export function getShiftHistory(
+  body: { date?: string; period?: string; shift_id?: number; operator?: string; slot?: string; status?: 'open' | 'closed'; limit?: number; offset?: number },
+): Promise<ShiftHistoryResponse | null> {
+  return apiPost<ShiftHistoryResponse>('/shift-history', body)
+}
+
+export function getReportF6(
+  body: { date?: string; period?: string; shift_id?: number; branch_id?: string },
+): Promise<ReportF6Response | null> {
+  return apiPost<ReportF6Response>('/report', { ...body, format: 'f6' })
+}
+
+export function getQrisReconciliation(
+  body: { action?: 'list' | 'events'; period?: string; reconciliation_id?: number; limit?: number; offset?: number },
+): Promise<QrisReconciliationResponse | QrisEventsResponse | null> {
+  return apiPost<QrisReconciliationResponse | QrisEventsResponse>('/qr-reconciliation', body)
+}
+
+export function saveQrisReconciliation(
+  body: { period: string; merchant_qr_total: number; note?: string },
+): Promise<QrisSaveResponse | null> {
+  return apiPost<QrisSaveResponse>('/qr-reconciliation', { action: 'add', ...body })
+}
+
+export async function uploadPhoto(saleKey: string, file: File): Promise<PhotoUploadResponse | null> {
+  const session = await getSession()
+  const form = new FormData()
+  form.append('sale_key', saleKey)
+  form.append('file', file)
+  const response = await fetch('/api/photo-upload', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: session?.csrf_token ? { 'X-CSRF-Token': session.csrf_token } : {},
+    body: form,
+  })
+  const body = (await response.json().catch(() => null)) as PhotoUploadResponse | { ok?: false; error?: string } | null
+  if (!response.ok || !body || body.ok !== true) return null
+  return body
+}
+
+export function getBackupList(): Promise<BackupListResponse | null> {
+  return apiPost<BackupListResponse>('/backup', { action: 'list' })
+}
+
+export function createBackup(): Promise<{ ok: true; backup: BackupManifest } | null> {
+  return apiPost<{ ok: true; backup: BackupManifest }>('/backup', { action: 'create' })
+}
+
+export function verifyBackup(backupPath: string): Promise<BackupVerifyResponse | null> {
+  return apiPost<BackupVerifyResponse>('/backup', { action: 'verify', backup_path: backupPath })
+}
+
+export function restoreBackup(backupPath: string, targetPath: string): Promise<BackupRestoreResponse | null> {
+  return apiPost<BackupRestoreResponse>('/backup', { action: 'restore', backup_path: backupPath, target_path: targetPath })
+}
+
+// ---------------------------------------------------------------------------
 // F3: Shift, delivery, closing, catalog, inventory (server-authoritative).
 // ---------------------------------------------------------------------------
 

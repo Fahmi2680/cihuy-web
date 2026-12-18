@@ -883,6 +883,11 @@ components:
         branch_id:
           type: string
           default: "PLAJU"
+        format:
+          type: string
+          enum: [legacy, f6]
+          default: legacy
+          description: "legacy untuk dashboard F2; f6 untuk laporan F6"
 
     ReportResponse:
       type: object
@@ -1243,9 +1248,18 @@ components:
         - $ref: '#/components/schemas/OkResponse'
         - type: object
           properties:
+            sale_id: { type: string }
             photo_ref:
               type: string
               example: "photo/550e8400-e29b-41d4-a716-446655440000.jpg"
+            original_name: { type: string }
+            content_type: { type: string, enum: [image/jpeg, image/png, application/pdf] }
+            size_bytes: { type: integer }
+            sha256: { type: string }
+            uploaded_by: { type: string }
+            uploaded_at: { type: string }
+            review_status: { type: string, enum: [menunggu, disetujui, ditolak] }
+            download_url: { type: string }
 
     CatalogPhotoUploadResponse:
       type: object
@@ -1259,6 +1273,233 @@ components:
             format:
               type: string
               enum: [jpeg, png, webp]
+
+    # ---------------------------------------------------------------
+    # F6: history, reports, reconciliation, evidence, backup
+    # ---------------------------------------------------------------
+    HistoryItem:
+      type: object
+      properties:
+        sale_id: { type: string }
+        duty_id: { type: integer }
+        operator: { type: string }
+        created_at: { type: string }
+        payment_method: { type: string, enum: [Tunai, QRIS, Kombinasi] }
+        cash_amount: { type: integer }
+        qr_amount: { type: integer }
+        status: { type: string, enum: [aktif, batal] }
+        duty_user: { type: string }
+        shift_slot: { type: string }
+        item_count: { type: integer }
+        total_qty: { type: integer }
+        refund_total: { type: integer }
+        correction_count: { type: integer }
+        evidence_count: { type: integer }
+        total: { type: integer }
+        net_total: { type: integer }
+
+    HistoryResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/HistoryItem' }
+            total: { type: integer }
+            limit: { type: integer }
+            offset: { type: integer }
+            scope: { type: string, enum: [owner, kasir] }
+
+    TransactionDetailResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            sale: { type: object }
+            items:
+              type: array
+              items: { type: object }
+            stock_movements:
+              type: array
+              items: { type: object }
+            corrections:
+              type: array
+              items: { type: object }
+            evidence:
+              type: object
+              nullable: true
+            totals:
+              type: object
+              properties:
+                gross: { type: integer }
+                refund_total: { type: integer }
+                net: { type: integer }
+                correction_count: { type: integer }
+
+    ShiftHistoryResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { type: object }
+            total: { type: integer }
+            limit: { type: integer }
+            offset: { type: integer }
+
+    ReportF6Response:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            report: { type: object }
+
+    QRReconciliationItem:
+      type: object
+      properties:
+        id: { type: integer }
+        period: { type: string, pattern: '^\\d{4}-\\\d{2}$' }
+        pos_qr_total: { type: integer }
+        merchant_qr_total: { type: integer }
+        difference: { type: integer }
+        note: { type: string, nullable: true }
+        created_by: { type: string }
+        created_at: { type: string }
+        updated_by: { type: string }
+        updated_at: { type: string }
+        review_status: { type: string, enum: [sesuai, perlu_peninjauan] }
+
+    QRReconciliationListResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/QRReconciliationItem' }
+            total: { type: integer }
+            limit: { type: integer }
+            offset: { type: integer }
+
+    QRReconciliationEvent:
+      type: object
+      properties:
+        id: { type: integer }
+        reconciliation_id: { type: integer }
+        action: { type: string, enum: [add, update] }
+        actor: { type: string }
+        event_at: { type: string }
+        pos_qr_total: { type: integer }
+        merchant_qr_total: { type: integer }
+        difference: { type: integer }
+        note: { type: string, nullable: true }
+        period: { type: string }
+
+    QREventsResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/QRReconciliationEvent' }
+            total: { type: integer }
+            limit: { type: integer }
+            offset: { type: integer }
+
+    QRSaveResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            reconciliation_id: { type: integer }
+            period: { type: string }
+            pos_qr_total: { type: integer }
+            merchant_qr_total: { type: integer }
+            difference: { type: integer }
+            review_status: { type: string, enum: [sesuai, perlu_peninjauan] }
+            sale_count: { type: integer }
+            note: { type: string, nullable: true }
+            action: { type: string, enum: [add, update] }
+            updated_at: { type: string }
+
+    BackupManifest:
+      type: object
+      properties:
+        backup_id: { type: string }
+        created_at: { type: string }
+        created_by: { type: string }
+        source_database: { type: string }
+        backup_path: { type: string }
+        photos_path: { type: string }
+        photos_copied: { type: integer }
+        schema_version: { type: integer }
+        integrity_check: { type: string }
+        foreign_key_check: { type: string }
+        counts:
+          type: object
+          additionalProperties: { type: integer }
+        sha256: { type: string }
+        size_bytes: { type: integer }
+        manifest_path: { type: string, nullable: true }
+
+    BackupListResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/BackupManifest' }
+            total: { type: integer }
+
+    BackupVerifyResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            backup: { $ref: '#/components/schemas/BackupManifest' }
+            manifest:
+              oneOf:
+                - $ref: '#/components/schemas/BackupManifest'
+                - type: 'null'
+
+    BackupRestoreResponse:
+      type: object
+      required: [ok]
+      allOf:
+        - $ref: '#/components/schemas/OkResponse'
+        - type: object
+          properties:
+            target_path: { type: string }
+            backup_path: { type: string }
+            schema_version: { type: integer }
+            counts:
+              type: object
+              additionalProperties: { type: integer }
+            integrity_check: { type: string }
+            foreign_key_check: { type: string }
+            smoke_ok: { type: boolean }
 
 # ============================================================================
 # PATHS
@@ -1832,12 +2073,19 @@ paths:
 
   /api/report:
     post:
-      summary: Laporan penjualan
+      summary: Laporan penjualan (legacy default atau F6 saat format=f6)
       operationId: report
       tags: [Reports]
       security:
         - cookieAuth: []
           csrfToken: []
+      description: |
+        Tanpa `format` (default `legacy`) mengembalikan bentuk sales_report F2
+        yang dipakai dashboard (`count`, `total`, `tunai`, `qr`, `items` object,
+        `recent_transactions`). Dengan `format: f6` mengembalikan laporan F6
+        (`gross_sales`, `tunai`, `qr`, `refund_total`, `net_sales`,
+        `transaction_count`, `items` array, `stock`, `refunds`,
+        `stock_adjustments`, `attribution_policy`).
       requestBody:
         required: true
         content:
@@ -1847,6 +2095,12 @@ paths:
       responses:
         '200':
           description: Data laporan dikembalikan
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ReportResponse'
+                  - $ref: '#/components/schemas/ReportF6Response'
         '403':
           description: Data semua shift hanya untuk owner
 
@@ -1952,7 +2206,7 @@ paths:
 
   /api/photo-upload:
     post:
-      summary: Upload foto bukti QRIS (multipart/form-data)
+      summary: Upload bukti QRIS (JPEG/PNG/PDF, maks 5 MB, multipart/form-data)
       operationId: photoUpload
       tags: [Photo]
       security:
@@ -1972,6 +2226,9 @@ paths:
                 photo:
                   type: string
                   format: binary
+            encoding:
+              photo:
+                contentType: [image/jpeg, image/png, application/pdf]
       responses:
         '200':
           description: Foto bukti QRIS diunggah
@@ -2096,12 +2353,128 @@ paths:
               schema:
                 type: string
                 format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
         '403':
           description: Bukan pemilik transaksi dan bukan owner
         '404':
           description: File tidak ditemukan
 
 # ============================================================================
+  /api/history:
+    post:
+      summary: Riwayat transaksi dan detail snapshot (F6, read-only)
+      operationId: f6History
+      tags: [History]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action: { type: string, enum: [list, detail], default: list }
+                date: { type: string, format: date }
+                period: { type: string, pattern: '^\\d{4}-\\\d{2}$' }
+                shift_id: { type: integer }
+                operator: { type: string }
+                payment_method: { type: string, enum: [Tunai, QRIS, Kombinasi] }
+                status: { type: string, enum: [aktif, batal] }
+                limit: { type: integer, minimum: 1, maximum: 200, default: 20 }
+                offset: { type: integer, minimum: 0, default: 0 }
+                sale_key: { type: string }
+      responses:
+        '200':
+          description: Daftar atau detail transaksi
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/HistoryResponse'
+                  - $ref: '#/components/schemas/TransactionDetailResponse'
+        '400': { description: Aksi/parameter tidak valid }
+        '401': { description: Sesi tidak berlaku }
+        '403': { description: Kasir hanya dapat data kewenangannya }
+        '404': { description: Transaksi tidak ditemukan atau di luar kewenangan }
+
+  /api/shift-history:
+    post:
+      summary: Riwayat shift (F6, read-only)
+      operationId: f6ShiftHistory
+      tags: [History]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                date: { type: string, format: date }
+                period: { type: string, pattern: '^\\d{4}-\\\d{2}$' }
+                shift_id: { type: integer }
+                operator: { type: string }
+                slot: { type: string }
+                status: { type: string, enum: [open, closed] }
+                limit: { type: integer, minimum: 1, maximum: 200, default: 20 }
+                offset: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: Daftar shift
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShiftHistoryResponse' }
+        '400': { description: Aksi/parameter tidak valid }
+        '401': { description: Sesi tidak berlaku }
+        '403': { description: Di luar kewenangan }
+
+  /api/backup:
+    post:
+      summary: Backup, verifikasi, dan restore terisolasi (F6, owner-only)
+      operationId: f6Backup
+      tags: [Backup]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [create, list, verify, restore] }
+                backup_path: { type: string }
+                target_path:
+                  type: string
+                  description: Target wajib di dalam direktori backup terisolasi dan belum ada
+      responses:
+        '200':
+          description: Hasil operasi backup/restore
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/BackupListResponse'
+                  - $ref: '#/components/schemas/BackupVerifyResponse'
+                  - $ref: '#/components/schemas/BackupRestoreResponse'
+        '400': { description: Aksi/parameter tidak valid }
+        '403': { description: Hanya owner, restore ke database operasional, atau target di luar direktori backup terisolasi }
+        '409': { description: Target restore sudah ada }
+        '500': { description: Gagal membuat/verifikasi/restore }
+
 # TAGS
 # ============================================================================
 

@@ -37,14 +37,18 @@ def _site(db):
     with _mode():
         import importlib
         importlib.reload(web)
-        with web.server(0, db) as httpd:
-            t = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.02})
-            t.start()
-            try:
-                yield httpd
-            finally:
-                httpd.shutdown()
-                t.join()
+        httpd = web.server(0, db)
+        t = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.02})
+        t.start()
+        try:
+            yield httpd
+        finally:
+            httpd.shutdown()
+            t.join()
+    # Reload after the test-mode context exits so F6 helpers do not leave a
+    # stale allowed-origin/test-mode global for other modules in the same process.
+    import importlib
+    importlib.reload(web)
 
 
 def _http_req(httpd, method, op, body=None, *, cookie=None, token=None):

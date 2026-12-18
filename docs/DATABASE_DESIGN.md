@@ -35,8 +35,8 @@ Keterangan status:
 
 Catatan: Tidak ada migration dijalankan pada tahap ini. Database existing (.local/plaju-central.sqlite) tidak diubah.
 Catatan schema v6 F4:
-- Runtime F4 memakai `PRAGMA user_version=6`; kolom/tabel F4: `rejected_uuid`, `sale.idempotency_key`, `sale.fingerprint` (lihat `backend/schema.py`).
-- `initialize_database` default `user_version=5` bukan F4-ready; deployment F4 harus memakai schema v6 atau menjalankan migrasi v5→v6. Default global tidak diubah karena alasan kompatibilitas.
+- Runtime F4/F5 memakai `PRAGMA user_version=6`; kolom/tabel F4: `rejected_uuid`, `sale.idempotency_key`, `sale.fingerprint` (lihat `backend/schema.py`). F6 memakai `PRAGMA user_version=7` dengan marker `f6_schema_marker(revision=1)`; lihat §16.
+- `initialize_database` default `user_version=5` bukan F4-ready; deployment F4/F5 harus memakai schema v6 atau menjalankan migrasi v5→v6, deployment F6 memakai v7 atau migrasi v6→v7. Default global tidak diubah karena alasan kompatibilitas.
 - Migrasi v5→v6 fail-closed (`MigrationError`); tidak ada penulisan operasional dan tidak ada penyesuaian otomatis.
 - F5 memakai v6; approval/reject discrepancy, stock adjustment, retur, dan fungsi Owner telah diimplementasikan pada branch `feature/f5` (`backend/f5.py`, migration v6). UAT final dan persetujuan bisnis/akademik tetap pending.
 
@@ -916,3 +916,70 @@ Baseline dan `backend/schema.py` telah menetapkan approval selisih stok dan peny
 - F5 menyediakan: keputusan verifikasi Owner yang menerapkan koreksi (stock_movement `penyesuaian` yang tercatat sebagai histori), penyelesaian `pending_delta` pada saat koreksi diterapkan, dan inspeksi lanjutan. Tidak ada mutasi penyesuaian otomatis di F3-EXT.
 - Konsekuensi ledger penyelesaian F5 (model A final D1-D3, per holder): `pending_delta` adalah delta turunan dari satu kasus aktif (§15.3a). APPROVE (hanya dari `pending`, mengikat `case_version` yang dilihat Owner; versi usang -> 409 stale tanpa movement): tepat satu movement `penyesuaian` yang efek ledgernya = `pending_delta` efektif terbaru, bersama status `approved` (+ resolved_by/at/reason, case_version naik) dalam satu transaksi; `book_stock` menjadi sama dengan `projected_physical` sebelum approval dan `pending_delta` menjadi 0. Dua Owner bersamaan: yang pertama menang, berikutnya 409. REJECT: tidak ada movement; status -> `recount_required` (resolved_by/at/reason tercatat sebagai keputusan penolakan), kasus TIDAK ditutup, anchor/`pending_delta`/`safe_available` tidak meningkat. Recount sesudah reject: fisik == book_stock -> tutup `reconciled_without_adjustment` tanpa movement; fisik == projected_physical -> kembali `pending` dengan anchor baru untuk diajukan ulang; berbeda dari keduanya -> anchor diperbarui, kembali `pending`; histori audit lama immutable dalam semua jalur. Contoh: book 100, fisik 90 -> kasus pending -10 (anchor 90/100), projected 90, safe 90. Jual 10 -> book 90, anchor tetap, projected 80, safe 80 (fisik aktual 80). Audit fisik 85 -> anchor baru 85/90, pending_delta -5, projected 85. Approve -> movement -5, book 85, kasus approved, projected tetap 85.
 - Selama koreksi belum diterapkan F5, `safe_available` terus membatasi penjualan secara konservatif (§15.3a); penjualan tidak berhenti hanya karena discrepancy pending.
+
+================================================================================
+16. REVISI TERIMPLEMENTASI F6 — RIWAYAT, LAPORAN, QRIS, BUKTI, BACKUP
+================================================================================
+
+Status: IMPLEMENTED F6 pada backend/f6.py, backend/schema.py dan
+backend/server.py (cabang feature/f6). Versi teknis database menjadi
+`PRAGMA user_version=7` dengan marker `f6_schema_marker(revision=1)`.
+Migrasi tetap aditif, transaksional dan fail-closed; data historis tidak
+dihapus dan database operasional tidak disentuh oleh test.
+
+16.1 Versi dan marker
+
+- `user_version=7` adalah versi teknis F6. `user_version=6` tetap dipakai
+  sebagai versi F4/F5; upgrade 6→7 menerapkan `_apply_f6_extension` lalu
+  `_validate_f6`, dan menulis versi 7 terakhir.
+- `f6_schema_marker` satu baris `revision=1` menandakan revisi F6 diterapkan.
+  Marker ditulis terakhir setelah validasi; kegagalan validasi me-rollback
+  seluruh transaksi sehingga marker tidak pernah terlihat pada state parsial.
+- Upgrade v5→v6→v7 dan startup ulang v7 idempotent; `user_version=7` tidak
+  menambah baris data dan tidak mengganti rekonsiliasi lama.
+
+16.2 Tabel/baris baru F6
+
+| Objek | Definisi | Keterangan |
+|-------|----------|------------|
+| `qr_reconciliation` (baru/legacy) | id PK, branch_id default PLAJU, period YYYY-MM, pos_qr_total >= 0, merchant_qr_total >= 0, difference = pos - merchant, note nullable, created_by/updated_by TEXT, created_at/updated_at TEXT, UNIQUE(branch_id,period) | Rekonsiliasi manual POS vs merchant; satu baris per cabang/periode. Tabel legacy dari MVP dibuat ulang dengan kolom audit bila belum ada; bila sudah ada, kolom audit ditambahkan dan baris lama di-backfill `sistem` + `created_at`. |
+| `qr_reconciliation_event` | id PK, reconciliation_id FK cascade, action ('add'/'update'), actor, event_at, pos_qr_total, merchant_qr_total, difference, note | Audit trail setiap simpan; event tidak dapat diubah/dihapus oleh endpoint F6. |
+| `qr_payment_evidence` | sale_id PK FK sale cascade, photo_ref UNIQUE, original_name, content_type, size_bytes > 0, sha256 64 char, uploaded_by, uploaded_at, review_status ('menunggu'/'disetujui'/'ditolak'), reviewed_by/reviewed_at nullable | Bukti QRIS/kombinasi terhubung ke `sale_id` yang sudah tercatat. Foto disimpan di luar database dengan path aman; metadata sha256 dan ukuran menjadi integritas referensi. |
+| `f6_schema_marker` | revision integer PK check=1 | Marker revisi F6. |
+
+16.3 Kolom yang ditambahkan pada tabel legacy
+
+- `qr_reconciliation.created_by`, `updated_by`, `updated_at` ditambahkan secara
+  fizik (`ALTER TABLE ADD COLUMN`) hanya bila belum ada; tidak ada rebuild tabel.
+- `sale.qr_photo_ref` sudah ada dari F4; F6 mengisi relasinya ke
+  `qr_payment_evidence.sale_id` saat upload dan tidak mengubah kolom transaksi lain.
+- Tidak ada perubahan pada `sale`, `sale_item`, `correction`, `correction_item`,
+  `stock_movement` atau `duty` oleh migrasi F6; laporan hanya membaca snapshot
+  historis dan ledger tersebut.
+
+16.4 Aturan integritas dan fail-closed
+
+- `difference` harus sama dengan `pos_qr_total - merchant_qr_total`; period
+  harus format `YYYY-MM`; `qr_payment_evidence` harus memiliki sha256 64
+  karakter, ukuran > 0 dan content type `image/*`.
+- `qr_reconciliation_event` wajib terikat ke rekonsiliasi; validasi startup
+  memeriksa marker, kolom, invariant selisih, periode, metadata bukti,
+  `foreign_key_check` dan `integrity_check`.
+- Kegagalan migrasi/validasi menolak startup (HTTP 503/409 sesuai endpoint)
+  dan tidak menulis state parsial. Upgrade dari v5 pra-F6, v6, dan fresh v7
+  mengikuti jalur yang sama dan idempoten.
+- Backup memakai SQLite backup API (bukan penyalinan file aktif), lalu
+  `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, manifest SHA-256 dan
+  smoke test pada database target terpisah. Restore ke database operasional
+  ditolak 403; target harus path terpisah/maintenance.
+
+16.5 Tempat file dan akses
+
+- Database: `.local/plaju-central.sqlite` (development) atau path eksplisit
+  `CIHUY_DB_PATH`; test memakai fixture di `.local/test/` dan tidak menyentuh
+  database operasional.
+- Bukti QRIS: folder bukti terpisah dari database; path referensi `photo/...`
+  di-resolve server dengan validasi nama/path dan autorisasi sesi, bukan URL publik.
+- Backup: file SQLite + manifest JSON di folder backup terpisah; manifest
+  memuat counts, versi skema, hasil integrity/foreign key, SHA-256 dan jumlah
+  foto yang disalin.

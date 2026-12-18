@@ -95,9 +95,20 @@ test.describe('SCR-K-18/K-19/K-20 Tutup dan selisih', () => {
     await expect(page.getByText('Shift ditutup')).toBeVisible()
     await expect(page.getByText(/dicatat sebagai pending/)).toBeVisible()
     await expect(page.getByText(/stok sistem tidak diubah/)).toBeVisible()
-    const state = okApi(page, '/api/state')
+    const state = await page.evaluate(async () => {
+      const csrfRes = await fetch('/api/csrf-token', { credentials: 'same-origin' })
+      const csrf = await csrfRes.json()
+      const res = await fetch('/api/state', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.csrf_token },
+        body: JSON.stringify({}),
+      })
+      return { ok: res.ok, body: await res.json() }
+    })
+    expect(state.ok).toBe(true)
     await page.reload()
-    expect(await (await state).json()).toMatchObject({ ok: true, stock: 136, shift_state: 'none' })
+    expect(state.body).toMatchObject({ ok: true, stock: 136, shift_state: 'none' })
     await expect(page.getByRole('heading', { name: 'Tutup Shift', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Pratinjau Penutupan' })).toHaveCount(0)
     test.info().annotations.push({ type: 'design-mapping', description: 'K18 form and K19 preview with confirmation captured before submit; K20 pending result after real close with required reason. No approval UI in F3.' })

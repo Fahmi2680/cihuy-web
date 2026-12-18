@@ -17,6 +17,12 @@ import { OwnerDashboard } from '@/features/owner/OwnerDashboard'
 import { OpenShiftPage } from '@/features/shifts/OpenShiftPage'
 import { DeliveryPage } from '@/features/cashier/DeliveryPage'
 import { DeliveryHistoryPage } from '@/features/history/DeliveryHistoryPage'
+import { TransactionHistoryPage } from '@/features/f6/TransactionHistoryPage'
+import { TransactionDetailPage } from '@/features/f6/TransactionDetailPage'
+import { ShiftHistoryPage } from '@/features/f6/ShiftHistoryPage'
+import { OwnerReportsPage } from '@/features/f6/OwnerReportsPage'
+import { QrisReconciliationPage } from '@/features/f6/QrisReconciliationPage'
+import { BackupRecoveryPage } from '@/features/f6/BackupRecoveryPage'
 import { CloseShiftPage } from '@/features/cashier/CloseShiftPage'
 import { CatalogPage } from '@/features/owner/CatalogPage'
 import { InventoryPage } from '@/features/owner/InventoryPage'
@@ -136,6 +142,12 @@ function AppRoutes() {
         <Route path="/owner/inventory" element={authState.role === 'owner' ? <InventoryPage /> : <Navigate to="/dashboard" replace />} />
         <Route path="/owner/accounts" element={authState.role === 'owner' ? <OwnerAccountsPage /> : <Navigate to="/dashboard" replace />} />
         <Route path="/owner/corrections" element={authState.role === 'owner' ? <OwnerCorrectionsPage /> : <Navigate to="/dashboard" replace />} />
+        <Route path="/history" element={<TransactionHistoryPage />} />
+        <Route path="/transactions/:saleKey" element={<TransactionDetailPage />} />
+        <Route path="/shift-history" element={<ShiftHistoryPage />} />
+        <Route path="/owner/reports" element={authState.role === 'owner' ? <OwnerReportsPage /> : <Navigate to="/dashboard" replace />} />
+        <Route path="/owner/qris-reconciliation" element={authState.role === 'owner' ? <QrisReconciliationPage /> : <Navigate to="/dashboard" replace />} />
+        <Route path="/owner/backup" element={authState.role === 'owner' ? <BackupRecoveryPage /> : <Navigate to="/dashboard" replace />} />
         <Route path="/pos" element={<PosPage />} />
       </Route>
       <Route path="/" element={<RoleRedirect />} />

@@ -133,7 +133,7 @@ All design entries are HTML files with Tailwind CSS CDN references and demonstra
 | SCR-K-12 | design/stitch/scr_k_12_konfirmasi_pembayaran/code.html | Konfirmasi Pembayaran | P0 | modal | /pos/payment | Kasir, Owner | aktif | FR-PAY-002, FR-PAY-003 | /api/sale | AppShell, ConfirmationDialog, PendingRecoveryPanel | loading, pending, success | AT-K-08, AT-K-09 | F4 | Merchant confirmation before success |
 | SCR-K-13 | design/stitch/scr_k_13_pending_transaction_recovery/code.html | Pending Transaction Recovery | P0 | page | /pos/recovery | Kasir, Owner | n/a | FR-PEND-001 | /api/state | AppShell, PendingRecoveryPanel, Button | loading, empty, error, pending, success | AT-A-12, AT-A-23, AT-A-24 | F4 | Recovery via POST /api/state body {key} |
 | SCR-K-14 | design/stitch/scr_k_14_struk_transaksi/code.html | Struk Transaksi | P0 | page | /transactions/:id/receipt | Kasir, Owner | n/a | FR-PAY-004 | /api/state | AppShell, Receipt | loading, empty, error, success | AT-K-05/06/07/08/09 | F4 | Historical snapshot via POST /api/state body {key} |
-| SCR-K-15 | design/stitch/scr_k_15_upload_bukti_qris/code.html | Upload Bukti QRIS | P0 | modal | /pos/payment | Kasir, Owner | aktif | FR-PAY-002, FR-PAY-003 | /api/photo-upload | AppShell, ConfirmationDialog | loading, empty, error, success | (validation) | F4 | Max 5MB, JPEG |
+| SCR-K-15 | design/stitch/scr_k_15_upload_bukti_qris/code.html | Upload Bukti QRIS | P0 | modal | /pos/payment | Kasir, Owner | aktif | FR-PAY-002, FR-PAY-003 | /api/photo-upload | AppShell, ConfirmationDialog | loading, empty, error, success | (validation) | F4 | Max 5MB, JPEG/PNG/PDF |
 | SCR-K-16 | design/stitch/scr_k_16_upload_bukti_qris_gagal/code.html | Upload Bukti QRIS Gagal | P0 | modal | /pos/payment | Kasir, Owner | aktif | FR-PAY-002 | /api/photo-upload | AppShell, ErrorState | loading, empty, error | (validation) | F4 | Upload failure does not duplicate sale |
 | SCR-K-17 | design/stitch/scr_k_17_terima_kiriman_stok/code.html | Terima Kiriman Stok | P0 | page | /inventory/delivery | Kasir, Owner | aktif | FR-INV-001 | /api/delivery | AppShell, FormField, IntegerInput, Button | loading, empty, error, success | AT-O-04 | F3 | ref unik per (duty_id, ref) |
 | SCR-K-18 | design/stitch/scr_k_18_tutup_shift/code.html | Tutup Shift | P0 | page | /shift/close | Kasir, Owner | aktif | FR-SHIFT-002 | /api/close, /api/preview-close | AppShell, FormField, IntegerInput, CurrencyInput, Button | loading, empty, error, success | AT-K-10, AT-K-11 | F3 | Selisih stok wajib alasan |
@@ -512,7 +512,7 @@ Do not install dependencies yet (Stage 6 constraint).
 | SCR-K-18 | Close shift | /api/close | POST | Cookie | {shift, physical, expenses, deposit} | {ok: true, expected, cash_diff, phys_diff} | F3 |
 | SCR-K-19 | Preview close | /api/preview-close | POST | Cookie | {shift} | {ok: true, expected, cash_sales, qr_sales, float_cash, expenses, stock} | F3 |
 | SCR-K-20 | Selisih Stok/Kas (part of close shift) | /api/close | POST | Cookie | {shift, physical, expenses, deposit} | {ok: true, expected, cash_diff, phys_diff} | F3 |
-| SCR-K-21 | History | /api/state | POST | Cookie | {} | {ok: true, history: [...]} | F6 |
+| SCR-K-21 | History | /api/history | POST | Cookie + CSRF | {action, date?, period?, shift_id?, operator?, payment_method?, status?, limit?, offset?} | {ok: true, items, total, limit, offset, scope} | F6 |
 | SCR-K-22 | Logout | /api/logout | POST | Cookie | {} | {} | F1 |
 | SCR-O-01/02 | Owner dashboard | /api/report + /api/state | POST | Cookie | {} | {ok: true, report: {...}} | F2 |
 | SCR-O-03 | Owner POS | /api/catalog + /api/sale | POST | Cookie | See cashier POS | See cashier POS | F3, F4 |
@@ -527,8 +527,8 @@ Do not install dependencies yet (Stage 6 constraint).
 | SCR-O-13 | List discrepancies | /api/stock-discrepancy | POST | Cookie | {action: "list", branch_id, check_status} | {ok: true, discrepancies: [...]} | F5 |
 | SCR-O-14 | Approve/reject | /api/stock-discrepancy/{id} | POST | Cookie | {action: "approve|reject", discrepancy_id, decision_reason, idempotency_key} | {ok: true, check_status, correction_id, stock_after} | F5 |
 | SCR-O-15 | Reports | /api/report | POST | Cookie | {period, date, shift_id, branch_id} | {ok: true, report: {...}} | F6 |
-| SCR-O-16 | Shift history | /api/state | POST | Cookie | {} | {ok: true, history: [...]} | F6 |
-| SCR-O-17 | Backup | — | — | Cookie | — | — | F6 |
+| SCR-O-16 | Shift history | /api/shift-history | POST | Cookie + CSRF | {date?, period?, shift_id?, operator?, slot?, status?, limit?, offset?} | {ok: true, items, total, limit, offset} | F6 |
+| SCR-O-17 | Backup | /api/backup | POST | Cookie + CSRF | {action, backup_path?, target_path?} | {ok: true, backup/list/restore} | F6 |
 | SCR-O-18 | Logout | /api/logout | POST | Cookie | {} | {} | F1 |
 | SCR-P1-01 | Photo upload | /api/catalog-photo-upload | POST (multipart) | Cookie | {catalog_id, photo} | {ok: true, photo_ref} | F8 |
 | SCR-P1-02 | PDF export | — | — | Cookie | — | — | F8 |
@@ -705,7 +705,7 @@ Constraints:
 | F3-EXT — Delivery, Inventory read-only, shared_pool, recovery 409 | SIAP COMMIT / FINAL; F3 TECHNICALLY CLOSED setelah verifikasi push | Dokumen: `F3_TECHNICAL_CLOSURE_REPORT.md`; UAT/business/academic approval tetap pending |
 | F4 — POS and Payment | RANCANGAN, belum disetujui/dimulai | `F4_EXECUTION_PLAN.md`; OD-EXT-1 pembayaran dan skema v4.2 masih perlu keputusan |
 | F5 — Owner Management | IMPLEMENTASI TEKNIS SELESAI / TECHNIS CLOSURE | Approval/reject-recount discrepancy, adjustment, retur/refund, manajemen akun, dan UI Owner; full backend 209/209, F1 integration 59/59, Vitest 150/150, Playwright 137/137, typecheck/lint/build PASS; UAT final dan persetujuan bisnis/akademik pending |
-| F6 — History, Reports and Reconciliation | Belum diklaim selesai | Histori delivery ada di F3-EXT; laporan/rekonisi lengkap belum diklaim |
+| F6 — History, Reports and Reconciliation | Diterapkan pada feature/f6 (belum UAT final) | Riwayat/detail/shift, laporan F6, rekonsiliasi QRIS manual, bukti QRIS, backup/restore terisolasi; uji backend dan E2E berjalan |
 | F7 — Integration, Responsive and Security Hardening | Belum dimulai | |
 | F8 — Optional P1 Features | Tidak dimulai | Foto/PDF opsional |
 

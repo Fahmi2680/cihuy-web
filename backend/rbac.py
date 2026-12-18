@@ -66,6 +66,14 @@ OPERATION_PERMISSIONS: dict[str, frozenset[str]] = {
         "sale": frozenset({ROLE_OWNER, ROLE_KASIR}),
         # F3-C: daftar selisih stok (BUG-10) — owner only.
     "stock-discrepancy": frozenset({ROLE_OWNER}),
+    # F6: read-only history/shift (owner and cashier scope enforced server-side),
+    # QRIS evidence upload/download, and owner-only reconciliation/backup.
+    "history": frozenset({ROLE_OWNER, ROLE_KASIR}),
+    "transaction-detail": frozenset({ROLE_OWNER, ROLE_KASIR}),
+    "shift-history": frozenset({ROLE_OWNER, ROLE_KASIR}),
+    "photo-upload": frozenset({ROLE_OWNER, ROLE_KASIR}),
+    "photo-download": frozenset({ROLE_OWNER, ROLE_KASIR}),
+    "backup": frozenset({ROLE_OWNER}),
 }
 
 # Backward-compatible alias: owner-only operations.
@@ -75,6 +83,7 @@ OWNER_ONLY_OPERATIONS = frozenset(
         "qr-reconciliation",
         "report",
         "cashier",
+        "backup",
     }
 )
 

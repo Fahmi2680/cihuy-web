@@ -32,7 +32,8 @@ const NAV_ITEMS: Record<'kasir' | 'owner', NavItem[]> = {
     { href: '/inventory/history', label: 'Riwayat Kiriman', icon: 'history' },
     { href: '/inventory/close', label: 'Tutup Shift', icon: 'lock_clock' },
     { href: '/pos', label: 'Catat Penjualan', icon: 'point_of_sale' },
-    { href: '', label: 'Riwayat Transaksi', icon: 'receipt_long', unavailable: true },
+    { href: '/history', label: 'Riwayat Transaksi', icon: 'receipt_long' },
+    { href: '/shift-history', label: 'Riwayat Shift', icon: 'schedule' },
   ],
   owner: [
     { href: '/owner/dashboard', label: 'Dashboard', icon: 'dashboard' },
@@ -44,9 +45,11 @@ const NAV_ITEMS: Record<'kasir' | 'owner', NavItem[]> = {
     { href: '/owner/accounts', label: 'Akun Kasir', icon: 'badge' },
     { href: '', label: 'Riwayat', icon: 'receipt_long', unavailable: true },
     { href: '/owner/corrections', label: 'Koreksi', icon: 'tune' },
-    { href: '', label: 'Rekonsiliasi QRIS', icon: 'qr_code_scanner', unavailable: true },
-    { href: '', label: 'Laporan', icon: 'analytics', unavailable: true },
-    { href: '', label: 'Pengaturan', icon: 'settings', unavailable: true },
+    { href: '/history', label: 'Riwayat Transaksi', icon: 'receipt_long' },
+    { href: '/shift-history', label: 'Riwayat Shift', icon: 'schedule' },
+    { href: '/owner/qris-reconciliation', label: 'Rekonsiliasi QRIS', icon: 'qr_code_scanner' },
+    { href: '/owner/reports', label: 'Laporan', icon: 'analytics' },
+    { href: '/owner/backup', label: 'Backup/Recovery', icon: 'backup' },
   ],
 };
 

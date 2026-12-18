@@ -54,6 +54,10 @@ F4_SCHEMA_VERSION = 6
 # F5 tetap pada versi teknis 6: tabel/marker F5 ditambahkan aditif, sehingga
 # versi database F4 tidak diubah dan migrasi v6->v6 idempoten.
 F5_SCHEMA_REVISION = 1
+# F6 additions stay inside the technical v6 schema (same-version additive
+# marker) so F4/F5 databases upgrade without a version jump; the F6 marker
+# is stamped only after the F6 objects and invariants validate.
+F6_SCHEMA_REVISION = 1
 _ONE_OPEN_SQL = (
     "CREATE TRIGGER one_open BEFORE INSERT ON duty "
     "WHEN EXISTS(SELECT 1 FROM duty WHERE closed IS NULL) "
@@ -239,9 +243,16 @@ def legacy_layers(d, assets, version):
 
 
 def _finish_v5(d, target_version):
-    """Validate v5, then optionally apply the F4 v4.2/v6 migration."""
+    """Validate v5, then apply F4/F5 and optionally F6 additive extensions."""
     _validate_v5(d)
-    if target_version >= 6:
+    if target_version >= 7:
+        _apply_f4_v6(d)
+        _validate_v6(d)
+        d.execute("pragma user_version=6")
+        _apply_f6_extension(d)
+        _validate_f6(d)
+        d.execute("pragma user_version=7")
+    elif target_version == 6:
         _apply_f4_v6(d)
         _validate_v6(d)
         d.execute("pragma user_version=6")
@@ -252,11 +263,11 @@ def _finish_v5(d, target_version):
 def upgrade(d, assets, target_version=5):
     """Run the schema upgrade through the requested technical version.
 
-    target_version 5 preserves the F3 baseline; target_version 6 applies the
-    F4 v4.2 rejected_uuid/idempotency migration. All work is transactional;
-    a failure rolls back the whole upgrade, including marker stamping.
+    target_version 5 preserves the F3 baseline; 6 applies F4/F5; 7 adds F6
+    QRIS reconciliation/evidence. All work is transactional; a failure rolls
+    back the whole upgrade, including marker stamping.
     """
-    if target_version not in (5, 6):
+    if target_version not in (5, 6, 7):
         raise MigrationError("Unsupported target schema version")
     with d:
         d.execute("BEGIN IMMEDIATE")
@@ -264,14 +275,23 @@ def upgrade(d, assets, target_version=5):
         # Preflight F3-EXT: satu titik bersama ketiga jalur, sebelum dispatch
         # dan sebelum _apply_* mana pun mengubah schema/data (plan §5 langkah 0).
         _preflight_f3_ext(d)
+        if version == 7:
+            # Existing F6 databases are validated idempotently on startup.
+            _apply_f6_extension(d)
+            _validate_f6(d)
+            return
+        if version > 7:
+            raise MigrationError(f"Unsupported central schema version {version}")
         if version == 6:
-            # Existing F4 v6 databases receive the additive F5 extension on
-            # startup; the technical version remains 6.
+            # Existing F4/F5 v6 databases receive additive F5/F6 extensions on
+            # startup when requested; technical version remains 6 until F6.
             _apply_f5_extension(d)
             _validate_v6(d)
+            if target_version >= 7:
+                _apply_f6_extension(d)
+                _validate_f6(d)
+                d.execute("pragma user_version=7")
             return
-        if version > 6:
-            raise MigrationError(f"Unsupported central schema version {version}")
         if version == 5:
             revision = _f3_r02_marker_revision(d)
             if revision is None:
@@ -986,6 +1006,148 @@ def _apply_f4_v6(d):
     )
     d.execute("insert or ignore into f4_rejected_marker values(1)")
     _apply_f5_extension(d)
+
+
+def _apply_f6_extension(d):
+    """F6 schema extension inside technical v6 (additive/idempotent).
+
+    F6 adds QRIS reconciliation, its audit trail, and QRIS payment evidence.
+    The F6 marker is inserted last; if any validation fails the whole upgrade
+    transaction rolls back, so a half-applied schema cannot survive.
+    """
+    tables = {r[0] for r in d.execute("select name from sqlite_master where type='table'")}
+    if "qr_reconciliation" not in tables:
+        d.execute(
+            """create table if not exists qr_reconciliation(
+                id integer primary key,
+                branch_id text not null default 'PLAJU',
+                period text not null,
+                pos_qr_total integer not null default 0 check(pos_qr_total >= 0),
+                merchant_qr_total integer not null default 0 check(merchant_qr_total >= 0),
+                difference integer not null,
+                note text,
+                created_by text not null,
+                created_at text not null default current_timestamp,
+                updated_by text not null,
+                updated_at text not null default current_timestamp,
+                unique(branch_id, period)
+            )"""
+        )
+    if "qr_reconciliation_event" not in tables:
+        d.execute(
+            """create table if not exists qr_reconciliation_event(
+                id integer primary key,
+                reconciliation_id integer not null references qr_reconciliation(id) on delete cascade,
+                action text not null check(action in ('add','update')),
+                actor text not null,
+                event_at text not null default current_timestamp,
+                pos_qr_total integer not null,
+                merchant_qr_total integer not null,
+                difference integer not null,
+                note text
+            )"""
+        )
+    d.execute(
+        "create index if not exists qr_reconciliation_event_reconciliation "
+        "on qr_reconciliation_event(reconciliation_id,event_at,id)"
+    )
+    if "qr_payment_evidence" not in tables:
+        d.execute(
+            """create table if not exists qr_payment_evidence(
+                sale_id text primary key references sale(id) on delete cascade,
+                photo_ref text not null unique,
+                original_name text not null,
+                content_type text not null,
+                size_bytes integer not null check(size_bytes > 0),
+                sha256 text not null,
+                uploaded_by text not null,
+                uploaded_at text not null default current_timestamp,
+                review_status text not null default 'menunggu'
+                    check(review_status in ('menunggu','disetujui','ditolak')),
+                reviewed_by text,
+                reviewed_at text
+            )"""
+        )
+    d.execute(
+        "create index if not exists qr_payment_evidence_uploaded_by "
+        "on qr_payment_evidence(uploaded_by,uploaded_at)"
+    )
+    # mvp.sql may pre-create qr_reconciliation with the legacy column set.
+    # Add audit columns additively and backfill legacy rows before validation.
+    recon_cols = {r[1] for r in d.execute("pragma table_info(qr_reconciliation)")}
+    for name, decl in (
+        ("created_by", "TEXT"),
+        ("updated_by", "TEXT"),
+        ("updated_at", "TEXT"),
+    ):
+        if name not in recon_cols:
+            d.execute(f"alter table qr_reconciliation add column {name} {decl}")
+    d.execute(
+        "update qr_reconciliation set "
+        "created_by=coalesce(nullif(trim(created_by),''),'sistem'), "
+        "updated_by=coalesce(nullif(trim(updated_by),''),'sistem'), "
+        "updated_at=coalesce(nullif(trim(updated_at),''),created_at) "
+        "where created_by is null or trim(created_by)='' "
+        "or updated_by is null or trim(updated_by)='' "
+        "or updated_at is null or trim(updated_at)=''"
+    )
+    d.execute(
+        "create table if not exists f6_schema_marker(revision integer primary key check(revision=1))"
+    )
+    d.execute("insert or ignore into f6_schema_marker values(?)", (F6_SCHEMA_REVISION,))
+
+
+def _validate_f6(d):
+    """Validate F5 invariants plus F6 reconciliation/evidence objects."""
+    _validate_v6(d)
+    marker = scalar(d, "select revision from f6_schema_marker")
+    if marker != F6_SCHEMA_REVISION:
+        raise MigrationError("f6_schema_marker revision missing or unknown")
+    recon_cols = {r[1] for r in d.execute("pragma table_info(qr_reconciliation)")}
+    required_recon = {
+        "id", "branch_id", "period", "pos_qr_total", "merchant_qr_total",
+        "difference", "note", "created_by", "created_at", "updated_by",
+        "updated_at",
+    }
+    if not required_recon <= recon_cols:
+        raise MigrationError("qr_reconciliation columns missing")
+    event_cols = {r[1] for r in d.execute("pragma table_info(qr_reconciliation_event)")}
+    required_event = {
+        "id", "reconciliation_id", "action", "actor", "event_at",
+        "pos_qr_total", "merchant_qr_total", "difference", "note",
+    }
+    if not required_event <= event_cols:
+        raise MigrationError("qr_reconciliation_event columns missing")
+    evidence_cols = {r[1] for r in d.execute("pragma table_info(qr_payment_evidence)")}
+    required_evidence = {
+        "sale_id", "photo_ref", "original_name", "content_type", "size_bytes",
+        "sha256", "uploaded_by", "uploaded_at", "review_status", "reviewed_by",
+        "reviewed_at",
+    }
+    if not required_evidence <= evidence_cols:
+        raise MigrationError("qr_payment_evidence columns missing")
+    if d.execute(
+        "select count(*) from qr_reconciliation "
+        "where difference != pos_qr_total - merchant_qr_total"
+    ).fetchone()[0]:
+        raise MigrationError("qr_reconciliation difference invariant violated")
+    if d.execute(
+        "select count(*) from qr_reconciliation "
+        "where period is null or length(period) != 7 "
+        "or substr(period,5,1) != '-'"
+    ).fetchone()[0]:
+        raise MigrationError("qr_reconciliation period invariant violated")
+    if d.execute(
+        "select count(*) from qr_payment_evidence "
+        "where photo_ref is null or trim(photo_ref)='' "
+        "or sha256 is null or length(sha256) != 64 "
+        "or size_bytes <= 0 or content_type not like 'image/%'"
+    ).fetchone()[0]:
+        raise MigrationError("qr_payment_evidence metadata invariant violated")
+    if d.execute("pragma foreign_key_check").fetchone():
+        raise MigrationError("Foreign key violations detected")
+    if scalar(d, "pragma integrity_check") != "ok":
+        raise MigrationError("Database integrity verification failed")
 
 
 def _validate_v6(d):
