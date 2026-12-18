@@ -10,9 +10,9 @@ Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
 | Atribut | Nilai |
 |---------|-------|
 | Nama dokumen | PRD — Dimsum Mentai Cihuy Responsive Web POS & Inventory |
-| Versi | 1.4 Draft |
-| Status | TECHNICAL BASELINE UPDATED (F3-EXT DESIGN) — PENDING BUSINESS AND ACADEMIC APPROVAL |
-| Tanggal | 11 Des 2026 |
+| Versi | 1.5 Draft |
+| Status | TECHNICAL BASELINE UPDATED (F3-EXT / F8 SCOPE DECISION) — PENDING BUSINESS AND ACADEMIC APPROVAL |
+| Tanggal | 18 Des 2026 |
 | Repository sumber | C:\capstone\cihuy-android |
 | Repository target | C:\capstone\cihuy-web |
 | File output | C:\capstone\cihuy-web\docs\PRD.md |
@@ -28,6 +28,7 @@ Histori revisi:
 | 1.2 | 11 Des 2026 | Finalisasi STAGE 3.2: baseline teknis disetujui oleh pengembang proyek (APPROVED BY PROJECT DEVELOPER): role Owner+Kasir, tidak ada Admin, HttpOnly Cookie, Same-origin + Reverse Proxy, SQLite, file system server, BUG-10 handling; status TECHNICAL BASELINE APPROVED, bisnis dan akademik tetap PENDING | Hermes Agent | TECHNICAL BASELINE APPROVED — PENDING BUSINESS AND ACADEMIC APPROVAL |
 | 1.3 Draft | 15 Des 2026 | Addendum F3-EXT: metode stok independent/shared_pool/untracked, penerimaan KRM multi-item, audit stok per item, aturan POS, acceptance criteria, dan ketentuan migrasi | Tim pengembang proyek | Draft teknis; persetujuan mitra dan akademik tetap PENDING |
 | 1.4 Draft | 16 Des 2026 | Rekonsiliasi R1 F3-EXT: stock_mode nullable fisik permanen + validasi startup produk aktif, is_internal NOT NULL DEFAULT 0, tanpa rebuild catalog, guard aktivasi katalog + pilihan stock_mode form Owner (create aktif tanpa mode valid ditolak HTTP 400), produk draft/nonaktif boleh NULL | Tim pengembang proyek | Draft teknis; persetujuan mitra dan akademik tetap PENDING |
+| 1.5 Draft | 18 Des 2026 | Addendum keputusan scope F8: F8 (foto produk dan ekspor PDF) resmi dimasukkan kembali ke target Capstone dengan urutan F6 → F8 → F7 → UAT final → deployment. S09/S10 berubah dari Future development menjadi target F8 (P1, teknis 19 Des 2026); keputusan sebelumnya tetap dicatat sebagai historis. | Tim pengembang proyek | Draft teknis; implementasi F8 menunggu persetujuan eksplisit |
 
 Keputusan teknis yang disetujui eksplisit oleh pengembang proyek (APPROVED BY PROJECT DEVELOPER):
 | # | Keputusan | Nilai disetujui | Sumber |
@@ -184,8 +185,10 @@ Kriteria penerimaan teknis (PROJECT_SCOPE.md §9, AC01-AC08):
 
 | ID | Modul | Cakupan | Sumber | Prioritas | Status |
 |----|-------|---------|--------|-----------|--------|
-| S09 | Foto produk | Unggah, ubah, tampilkan foto katalog dan halaman pengelolaan produk. | PROJECT_SCOPE.md | Could Have | Future development |
-| S10 | Ekspor laporan PDF | Unduh laporan penjualan dalam format PDF. | PROJECT_SCOPE.md | Could Have | Future development |
+| S09 | Foto produk | Unggah, ubah, tampilkan foto katalog dan halaman pengelolaan produk. | PROJECT_SCOPE.md | Could Have (P1) | Target F8 — teknis 19 Des 2026 |
+| S10 | Ekspor laporan PDF | Unduh laporan penjualan dalam format PDF. | PROJECT_SCOPE.md | Could Have (P1) | Target F8 — teknis 19 Des 2026 |
+
+Catatan keputusan scope: pada 18 Desember 2026 F8 resmi dimasukkan kembali ke target Capstone dengan urutan F6 → F8 → F7 → UAT final → deployment. Status "Future development" pada revisi sebelumnya dipertahankan sebagai historis; S09/S10 kini target F8 dan tetap P1 (Could Have). F8 tidak boleh dimulai tanpa persetujuan implementasi.
 
 ### 9.3 Out of Scope (v1)
 
@@ -206,8 +209,8 @@ Kriteria penerimaan teknis (PROJECT_SCOPE.md §9, AC01-AC08):
 | Rekonsiliasi QRIS | Must Have | Web requirement | Dalam S04/S08, owner-only |
 | Backup dan recovery database | Must Have | Web requirement | Non-fungsional, sistem-level |
 | Laporan harian dan bulanan | Must Have | Web requirement | Dalam S08 |
-| Ekspor laporan PDF | Could Have | Future development | S10, P1 |
-| Foto produk | Could Have | Future development | S09, P1 |
+| Ekspor laporan PDF | Could Have (P1) | Target F8 — teknis 19 Des 2026 | S10, P1 |
+| Foto produk | Could Have (P1) | Target F8 — teknis 19 Des 2026 | S09, P1 |
 
 ================================================================================
 10. USER ROLES AND PERMISSIONS
@@ -600,18 +603,14 @@ scope/audit.
 ### 11.17 Foto Produk
 
 **FR-PHOTO-001** — Foto produk (P1)
-- Deskripsi: Owner dapat mengunggah, mengubah, dan menampilkan foto produk
-  dalam katalog dan halaman pengelolaan produk.
-- Aktor: Owner
-- Prioritas: Could Have (P1)
+- Deskripsi: Owner dapat mengunggah, mengganti, dan menghapus foto produk; Owner dan Kasir dapat melihat foto pada katalog dan POS; Kasir tidak dapat mengubah foto; produk tanpa foto memakai placeholder.
+- Aktor: Owner (pengelola), Kasir/Owner (pemeriksaan)
+- Prioritas: Could Have (P1), target F8
 - Preconditions: Katalog produk tersedia; endpoint foto tersedia.
-- Expected behavior: Foto produk diunggah sebagai file (JPEG/PNG/WebP, max
-  5MB, 2048x2048); path disimpan di catalog.photo_ref; dapat ditampilkan di
-  katalog.
-- Acceptance criteria: Foto tervalidasi ukuran dan format; hanya owner yang
-  dapat mengelola foto; foto dapat dihapus.
+- Expected behavior: Foto produk diunggah sebagai file (JPEG/PNG/WebP, max 5MB, 2048x2048); path disimpan di catalog.photo_ref; dapat ditampilkan di katalog dan POS; ganti/hapus tidak meninggalkan referensi rusak; foto tersedia setelah restart dan termasuk backup/restore; otorisasi foto produk terpisah dari bukti QRIS.
+- Acceptance criteria: Foto tervalidasi MIME/magic bytes/ukuran/path; hanya Owner mengelola; Kasir hanya melihat; placeholder saat tanpa foto; ganti/hapus konsisten DB/file; backup/restore mencakup foto.
 - Referensi: PROJECT_SCOPE.md S09, MIGRATION_AUDIT.md §8.3
-- Status: Future development
+- Status: Target F8 — teknis 19 Des 2026
 
 ### 11.18 Koreksi Transaksi
 
@@ -697,14 +696,14 @@ scope/audit.
 ### 11.23 Ekspor PDF Laporan (P1)
 
 **FR-REPORT-002** — Ekspor PDF laporan
-- Deskripsi: Owner dapat mengekspor laporan keuangan dalam format PDF (P1).
+- Deskripsi: Owner dapat mengekspor laporan harian/bulanan ke PDF; PDF memakai filter aktif dan data/calculati F6 yang sudah terverifikasi, tanpa formula laporan yang dibangun ulang.
 - Aktor: Owner
-- Prioritas: Could Have
+- Prioritas: Could Have (P1), target F8
 - Preconditions: Laporan keuangan (P0) tersedia; data transaksi untuk periode yang dipilih.
-- Expected behavior: Ekspor PDF dapat diunduh melalui browser menggunakan data laporan yang sama dengan preview.
-- Acceptance criteria: PDF dapat dibuka dan dicetak; data ekspor konsisten dengan preview laporan; tidak ada perhitungan laporan yang dibangun ulang di frontend.
+- Expected behavior: Ekspor PDF dapat diunduh melalui browser; PDF memuat identitas Dimsum Cihuy, cabang PLAJU, periode, tanggal cetak WIB, bruto, tunai, QRIS, refund, net, jumlah transaksi, rincian produk; format rupiah; A4, multipage, tidak terpotong; laporan kosong ditangani; tanpa layanan PDF eksternal berbayar.
+- Acceptance criteria: PDF dibuka/dicetak; data konsisten dengan preview laporan; filter aktif; multipage/empty valid; Kasir tidak dapat ekspor; perhitungan F6 tidak diulang di frontend.
 - Referensi: PROJECT_SCOPE.md S10, MIGRATION_AUDIT.md §10
-- Status: Future development
+- Status: Target F8 — teknis 19 Des 2026
 
 ### 11.24 Manajemen Akun
 
@@ -825,12 +824,12 @@ Kebijakan operasional (PENDING MITRA APPROVAL):
 1. Login → Dashboard owner (omset, stok, selisih belum diselesaikan)
 2. Manajemen akun kasir (tambah/edit/nonaktifkan)
 3. Manajemen katalog produk (tambah/edit/nonaktifkan)
-4. Manajemen foto produk (unggah/ubah/hapus) — P1
+4. Manajemen foto produk (unggah/ubah/hapus) — target F8
 5. Penerimaan kiriman stok (delivery)
 6. Rekonsiliasi QRIS (bandingkan POS vs merchant, catat selisih)
 7. Koreksi transaksi dan stok (dengan audit trail)
 8. Retur dan refund
-9. Laporan harian dan bulanan — Ekspor PDF — P1
+9. Laporan harian dan bulanan — Ekspor PDF — target F8
 10. Riwayat transaksi dan shift semua kasir
 11. Logout
 
@@ -861,10 +860,10 @@ Kebijakan operasional (PENDING MITRA APPROVAL):
 | Struk Transaksi | Kasir, Owner | Rincian lengkap transaksi, waktu, metode, kembalian |
 | Tutup Shift | Kasir | Input stok fisik, pengeluaran, setoran, alasan selisih |
 | Manajemen Katalog | Owner | Daftar produk, tambah/edit/nonaktifkan |
-| Foto Produk | Owner | Unggah, ubah, tampilkan foto — P1 |
+| Foto Produk | Owner | Unggah, ubah, tampilkan foto — target F8 |
 | Manajemen Akun | Owner | Daftar kasir, tambah/edit/nonaktifkan |
 | Riwayat Transaksi | Semua | Filter tanggal/shift/pengguna, detail transaksi |
-| Laporan | Owner | Laporan harian/bulanan, ekspor PDF — P1 |
+| Laporan | Owner | Laporan harian/bulanan, ekspor PDF — target F8 |
 | Rekonsiliasi QRIS | Owner | Bandingkan POS vs merchant, catat selisih, bukti pembayaran |
 | Koreksi Transaksi | Owner | Batal transaksi, penyesuaian stok, audit trail |
 
@@ -1103,7 +1102,7 @@ Assumptions:
 | Prioritas | Fitur | Justifikasi |
 |-----------|-------|-------------|
 | P0 (Must Have) | Autentikasi, RBAC, Buka/Tutup Shift, POS, Pembayaran (Tunai/QRIS/Kombinasi), Inventori, Katalog, Riwayat, Dashboard Owner, Manajemen Akun, Backup | Kebutuhan inti versi pertama (PROJECT_SCOPE.md S01-S08) |
-| P1 (Could Have) | Foto produk, Ekspor laporan PDF | Kelengkapan setelah P0 stabil |
+| P1 (Could Have) | Foto produk, Ekspor laporan PDF — target F8 (teknis 19 Des 2026) | Kelengkapan setelah P0 stabil; F8 resmi masuk target Capstone dengan urutan F6 → F8 → F7 → UAT → deployment |
 | Won't Have (v1) | Multi-cabang, Offline, Payment gateway otomatis, PWA, Printer thermal | Out of scope (PROJECT_SCOPE.md §8) |
 
 ================================================================================

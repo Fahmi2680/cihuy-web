@@ -100,8 +100,9 @@ Sumber: central/service.py, fungsi dispatch(d, op, b, token) di baris 144. Total
 | EP-018 | catalog-photo-delete | /api/catalog-photo-delete | POST (JSON) | Ya | Owner only | Hapus foto produk (catalog_id) | Existing | service.py:898-917 |
 | EP-019 | catalog-photo-download | /api/catalog-photo/<file> | GET | Ya | Kasir/owner | Unduh foto produk | Existing | service.py:988-1021 |
 | EP-020 | photo-download | /api/photo/<file> | GET | Ya | Owner/pemilik | Unduh foto bukti QRIS | Existing | service.py:1010-1076 |
+| EP-021 | report-export-pdf | /api/report-export-pdf | POST (JSON) | Ya | Owner only | Ekspor laporan keuangan F6 ke PDF | Existing | backend/f8.py |
 
-Total: 20 endpoint logis (sudah diverifikasi terhadap source aktual).
+Total: 21 endpoint logis (sudah diverifikasi terhadap source aktual).
 
 ================================================================================
 4. PROPOSED WEB API (BELUM TERSEDIA)
@@ -718,7 +719,7 @@ Semua endpoint existing dirujuk ke central/service.py:
 | FR-RECON-001 | EP-014 | /api/qr-reconciliation | Rekonsiliasi QRIS |
 | FR-HISTORY-001 | EP-003, EP-016/EP-020 | /api/history, /api/transaction-detail, /api/shift-history | Riwayat transaksi, detail snapshot dan riwayat shift |
 | FR-REPORT-001 | EP-012 | /api/report (format=f6) | Laporan keuangan F6; format legacy untuk dashboard |
-| FR-REPORT-002 | — | — | Ekspor PDF (P1, belum ada endpoint) |
+| FR-REPORT-002 | EP-021 | /api/report-export-pdf | Ekspor PDF laporan keuangan F6 (owner-only) |
 | FR-ACCOUNT-001 | EP-013 | /api/cashier | Manajemen akun |
 
 ================================================================================

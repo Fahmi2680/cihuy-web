@@ -732,6 +732,102 @@ export async function uploadPhoto(saleKey: string, file: File): Promise<PhotoUpl
   return body
 }
 
+export interface ProductPhotoUploadResponse {
+  ok: true
+  catalog_id: number
+  photo_ref: string
+  replaced_photo_ref: string | null
+  original_name: string | null
+  content_type: string
+  size_bytes: number
+  sha256: string
+  download_url: string
+}
+
+export interface ProductPhotoDeleteResponse {
+  ok: true
+  catalog_id: number
+  photo_ref: string | null
+  deleted: boolean
+  deleted_photo_ref: string | null
+}
+
+export async function uploadProductPhoto(catalogId: number, file: File, replace: boolean): Promise<ProductPhotoUploadResponse> {
+  const session = await getSession()
+  if (!session) throw new Error('Sesi tidak berlaku. Silakan masuk kembali.')
+  const form = new FormData()
+  form.append('catalog_id', String(catalogId))
+  form.append('photo', file)
+  if (replace) form.append('replace', 'true')
+  const response = await fetch('/api/catalog-photo-upload', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'X-CSRF-Token': session.csrf_token },
+    body: form,
+  })
+  const body = (await response.json().catch(() => null)) as ProductPhotoUploadResponse | { ok?: false; error?: string } | null
+  if (!response.ok || !body || body.ok !== true) {
+    throw new Error(body && 'error' in body && body.error ? body.error : 'Upload foto gagal.')
+  }
+  return body
+}
+
+export async function deleteProductPhoto(catalogId: number): Promise<ProductPhotoDeleteResponse> {
+  const session = await getSession()
+  if (!session) throw new Error('Sesi tidak berlaku. Silakan masuk kembali.')
+  const response = await fetch('/api/catalog-photo-delete', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': session.csrf_token,
+    },
+    body: JSON.stringify({ catalog_id: catalogId }),
+  })
+  const body = (await response.json().catch(() => null)) as ProductPhotoDeleteResponse | { ok?: false; error?: string } | null
+  if (!response.ok || !body || body.ok !== true) {
+    throw new Error(body && 'error' in body && body.error ? body.error : 'Hapus foto gagal.')
+  }
+  return body
+}
+
+export interface ReportExportFilter {
+  date?: string
+  period?: string
+  shift_id?: number
+}
+
+export async function exportReportPdf(filters: ReportExportFilter): Promise<void> {
+  const session = await getSession()
+  if (!session) throw new Error('Sesi tidak berlaku. Silakan masuk kembali.')
+  const response = await fetch('/api/report-export-pdf', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': session.csrf_token,
+      Accept: 'application/pdf',
+    },
+    body: JSON.stringify(filters),
+  })
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null
+    throw new Error(body?.error ?? 'Ekspor PDF gagal.')
+  }
+  const blob = await response.blob()
+  const disposition = response.headers.get('Content-Disposition') ?? ''
+  const match = /filename="?([^";]+)"?/.exec(disposition)
+  const filename = match?.[1] ?? 'laporan-keuangan-plaju.pdf'
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
 export function getBackupList(): Promise<BackupListResponse | null> {
   return apiPost<BackupListResponse>('/backup', { action: 'list' })
 }

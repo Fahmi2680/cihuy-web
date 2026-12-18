@@ -16,6 +16,13 @@ entries into a phased implementation roadmap.
 Stage 7 is NOT authorized yet. This plan prepares F0–F8 without writing
 production code, installing dependencies, or modifying backend/Android sources.
 
+Scope decision 18 Desember 2026: F8 (foto produk dan ekspor PDF) resmi
+dimasukkan kembali ke target Capstone dengan urutan F6 → F8 → F7 → UAT final →
+deployment. F8 tetap P1/Could Have secara prioritas, tetapi target teknis
+19 Desember 2026 pukul 12.00 WIB. Keputusan sebelumnya yang menempatkan F8
+di luar target tetap dicatat sebagai historis. Implementasi F8 dan F7 menunggu
+persetujuan eksplisit.
+
 Repository target: C:\capstone\cihuy-web
 Documentation: C:\capstone\cihuy-web\docs\
 Design reference: C:\capstone\cihuy-web\design\stitch\
@@ -680,23 +687,23 @@ Constraints:
 | Acceptance gate | E2E passes at 4 viewports, no security gaps |
 | Definition of done | Ready for UAT |
 
-14.9 F8 — Optional P1 Features
+14.9 F8 — Foto Produk dan Ekspor PDF
 
 | Attribute | Value |
 |-----------|-------|
-| Objective | Product photos, PDF report export |
-| Prerequisites | F0–F7 complete |
+| Objective | Product photos and PDF report export |
+| Prerequisites | F0–F6 complete; F8 starts after F6 gate; F7 waits for F8 |
 | Modules | Product photo management, PDF export |
 | Related FR | FR-PHOTO-001, FR-REPORT-002 |
 | Related screens | SCR-P1-01, SCR-P1-02 |
-| API operations | /api/catalog-photo-upload, /api/catalog-photo-delete, /api/catalog-photo-download |
-| Database changes | catalog.photo_ref (existing column) |
-| Deliverables | Photo upload, PDF export |
-| Test requirements | — |
-| Acceptance gate | P1 only, does not block P0 release |
-| Definition of done | P1 features complete (optional) |
+| API operations | `/api/catalog-photo-upload`, `/api/catalog-photo-delete`, `/api/catalog-photo-download`, `/api/report/export-pdf` |
+| Database changes | None required for `catalog.photo_ref` (existing v7 column); backup/restore file coverage updated |
+| Deliverables | Photo upload/replace/delete with placeholder, PDF export with filters/empty/multipage |
+| Test requirements | F8_EXECUTION_PLAN.md test matrix; F6 regression, backup/restore, desktop/mobile |
+| Acceptance gate | F8 technical closure by 19 Dec 2026 12:00 WIB; F7 starts after F8 |
+| Definition of done | F8 technically closed; UAT final/business/academic approval still pending |
 
-14.10 Ringkasan status implementasi (17 Des 2026)
+14.10 Ringkasan status implementasi (18 Des 2026)
 
 | Fase | Status ringkas | Catatan |
 |---|---|---|
@@ -706,8 +713,8 @@ Constraints:
 | F4 — POS and Payment | RANCANGAN, belum disetujui/dimulai | `F4_EXECUTION_PLAN.md`; OD-EXT-1 pembayaran dan skema v4.2 masih perlu keputusan |
 | F5 — Owner Management | IMPLEMENTASI TEKNIS SELESAI / TECHNIS CLOSURE | Approval/reject-recount discrepancy, adjustment, retur/refund, manajemen akun, dan UI Owner; full backend 209/209, F1 integration 59/59, Vitest 150/150, Playwright 137/137, typecheck/lint/build PASS; UAT final dan persetujuan bisnis/akademik pending |
 | F6 — History, Reports and Reconciliation | Diterapkan pada feature/f6 (belum UAT final) | Riwayat/detail/shift, laporan F6, rekonsiliasi QRIS manual, bukti QRIS, backup/restore terisolasi; uji backend dan E2E berjalan |
-| F7 — Integration, Responsive and Security Hardening | Belum dimulai | |
-| F8 — Optional P1 Features | Tidak dimulai | Foto/PDF opsional |
+| F7 — Integration, Responsive and Security Hardening | Belum dimulai; menunggu F8 gate | |
+| F8 — Foto Produk dan Ekspor PDF | Rencana; implementation menunggu persetujuan eksplisit | Target teknis 19 Des 2026 12.00 WIB; urutan F6 → F8 → F7 |
 
 Ringkasan ini hanya status teknis/buatan; UAT final, persetujuan mitra, dan persetujuan akademik belum. F3 technical closure bukan UAT final. F4 tidak dimulai; rinciannya ada di `F4_EXECUTION_PLAN.md` dan menunggu persetujuan.
 

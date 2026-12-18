@@ -91,7 +91,8 @@ test.describe('F3 owner catalog & inventory', () => {
     await page.getByTestId('catalog-category').selectOption({ label: 'Dimsum' })
     await page.getByRole('button', { name: 'Tambah Produk' }).click()
     await expect(page.getByText(/ditambahkan/)).toBeVisible()
-    await expect(page.getByRole('cell', { name: 'Es Campur Uji' })).toBeVisible()
+    const addedRow = page.getByRole('row', { name: /Es Campur Uji/ })
+    await expect(addedRow.getByRole('cell', { name: 'Es Campur Uji', exact: true })).toBeVisible()
     await shot(page, '04-catalog')
   })
 

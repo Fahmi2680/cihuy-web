@@ -24,8 +24,9 @@ test.describe('F3-EXT katalog stock_mode', () => {
     await page.getByTestId('catalog-category').selectOption({ label: 'Dimsum' })
     await page.getByRole('button', { name: 'Tambah Produk', exact: true }).click()
     await expect(page.getByText(/ditambahkan/)).toBeVisible()
-    await expect(page.getByRole('cell', { name: 'Es Uji EXT' })).toBeVisible()
-    await expect(page.getByRole('cell', { name: 'untracked' })).toBeVisible()
+    const addedRow = page.getByRole('row', { name: /Es Uji EXT/ })
+    await expect(addedRow.getByRole('cell', { name: 'Es Uji EXT', exact: true })).toBeVisible()
+    await expect(addedRow.getByRole('cell', { name: 'untracked', exact: true })).toBeVisible()
 
     // Buat paket draft tanpa mode (NULL) — tetap dapat dikelola.
     await page.getByTestId('catalog-type').selectOption('paket')

@@ -1,0 +1,3 @@
+# Runtime dependencies for F8 (product photos + PDF export)
+Pillow>=10.0.0,<11
+reportlab>=4.0.0,<5

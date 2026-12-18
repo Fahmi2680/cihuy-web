@@ -36,6 +36,12 @@ npm install
 
 Dependencies are installed locally within the project. A `package-lock.json` is maintained.
 
+Backend runtime dependencies (for product photos & PDF export):
+```bash
+pip install -r cihuy-web/backend/requirements.txt
+```
+This installs `Pillow` (image validation) and `reportlab` (PDF generation). Test dependencies are in `backend/requirements-test.txt`.
+
 Backend dependencies: Python stdlib only (no additional packages required for F1). Pillow optional for photo handling.
 
 ## How to Start the Backend

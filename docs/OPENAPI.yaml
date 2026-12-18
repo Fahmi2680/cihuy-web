@@ -889,6 +889,23 @@ components:
           default: legacy
           description: "legacy untuk dashboard F2; f6 untuk laporan F6"
 
+    ReportExportPdfRequest:
+      type: object
+      properties:
+        period:
+          type: string
+          pattern: '^\\d{4}-\\d{2}$'
+          example: "2026-12"
+        date:
+          type: string
+          pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+          example: "2026-12-11"
+        shift_id:
+          type: integer
+        branch_id:
+          type: string
+          default: "PLAJU"
+
     ReportResponse:
       type: object
       required: [ok]
@@ -2103,6 +2120,38 @@ paths:
                   - $ref: '#/components/schemas/ReportF6Response'
         '403':
           description: Data semua shift hanya untuk owner
+
+  /api/report-export-pdf:
+    post:
+      summary: Ekspor laporan keuangan ke PDF (owner-only)
+      operationId: reportExportPdf
+      tags: [Reports]
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      description: |
+        Menghasilkan file PDF (application/pdf) untuk laporan F6 dengan filter
+        yang sama dengan `/api/report`. Hanya owner yang berwenang. Kasir 403.
+        Parameter tidak dikenal ditolak 400. Laporan kosong menghasilkan PDF
+        valid berisi "Data kosong". Multipage didukung. Angka identik dengan JSON.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportExportPdfRequest'
+      responses:
+        '200':
+          description: File PDF dikembalikan
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Parameter tidak valid atau tidak dikenal
+        '403':
+          description: Hanya owner
 
   /api/cashier:
     post:

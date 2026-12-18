@@ -495,7 +495,8 @@ test.describe('R03 catalog', () => {
 
     await completeManual(page, /Periksa bukti katalog/, 'recorded', /Produk dengan data persis ditemukan/)
     await expect(page.getByTestId('catalog-name')).toHaveValue('')
-    await expect(page.getByRole('cell', { name: 'Produk R03 Hilang' })).toHaveCount(1)
+    const addedRow = page.getByRole('row', { name: /Produk R03 Hilang/ })
+    await expect(addedRow.getByRole('cell', { name: 'Produk R03 Hilang', exact: true })).toHaveCount(1)
     expect(mutations).toBe(1)
   })
 
@@ -527,7 +528,8 @@ test.describe('R03 catalog', () => {
     await page.getByTestId('catalog-stock-mode').selectOption('untracked')
     await page.getByTestId('catalog-category').selectOption({ label: 'Dimsum' })
     await page.getByRole('button', { name: 'Tambah Produk', exact: true }).click()
-    await expect(page.getByRole('cell', { name: 'Produk R03 Update' })).toBeVisible()
+    const addedRow = page.getByRole('row', { name: /Produk R03 Update/ })
+    await expect(addedRow.getByRole('cell', { name: 'Produk R03 Update', exact: true })).toBeVisible()
 
     let lost = false
     await page.route('**/api/catalog', async (route) => {
@@ -545,8 +547,10 @@ test.describe('R03 catalog', () => {
     await page.reload()
     await expect(page.getByText('Hasil katalog belum pasti')).toBeVisible()
     await completeManual(page, /Periksa bukti katalog/, 'recorded', /Produk dengan data persis ditemukan/)
-    await expect(page.getByRole('cell', { name: 'Produk R03 Revisi' })).toHaveCount(1)
-    await expect(page.getByRole('cell', { name: 'Produk R03 Update' })).toHaveCount(0)
+    const revisedRow = page.getByRole('row', { name: /Produk R03 Revisi/ })
+    await expect(revisedRow.getByRole('cell', { name: 'Produk R03 Revisi', exact: true })).toHaveCount(1)
+    const oldRow = page.getByRole('row', { name: /Produk R03 Update/ })
+    await expect(oldRow.getByRole('cell', { name: 'Produk R03 Update', exact: true })).toHaveCount(0)
   })
 
   test('composition commit lalu hilang dan draft paket tetap dapat dipilih untuk komponen 5x8', async ({ page }) => {

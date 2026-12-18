@@ -52,7 +52,7 @@ from .csrf import (
 )
 from .dashboard import sales_report, dashboard_state
 from .database import connect_validated, resolve_database_path
-from . import f5, f6, inventory
+from . import f5, f6, f8, inventory
 from .schema import MigrationError, initialize_database, stock
 from .rbac import (
     OWNER_ONLY_OPERATIONS,
@@ -744,6 +744,108 @@ def _handle_photo_download_path(self: BaseHTTPRequestHandler, op: str) -> None:
         self.send_header(key, value)
     self.end_headers()
     self.wfile.write(data)
+
+
+def _handle_product_photo_upload(handler: BaseHTTPRequestHandler) -> None:
+    db_path, ctx = _f6_context(handler)
+    if db_path is None:
+        return
+    try:
+        result = f8.product_photo_upload(db_path, ctx, handler)
+        _json_response(handler, 200, result)
+    except f8.F8Error as exc:
+        _json_response(handler, exc.status, {"ok": False, "error": exc.message, "code": exc.code})
+    except PermissionError as exc:
+        _forbidden_response(handler, str(exc))
+    except sqlite3.Error:
+        _json_db_unavailable(handler)
+
+
+def _handle_product_photo_delete(handler: BaseHTTPRequestHandler) -> None:
+    db_path, ctx = _f6_context(handler)
+    if db_path is None:
+        return
+    try:
+        body = _parse_json(handler)
+    except ValueError as exc:
+        _json_response(handler, 400, {"ok": False, "error": str(exc)})
+        return
+    try:
+        result = f8.product_photo_delete(db_path, ctx, body)
+        _json_response(handler, 200, result)
+    except f8.F8Error as exc:
+        _json_response(handler, exc.status, {"ok": False, "error": exc.message, "code": exc.code})
+    except PermissionError as exc:
+        _forbidden_response(handler, str(exc))
+    except sqlite3.Error:
+        _json_db_unavailable(handler)
+
+
+def _handle_product_photo_download_path(self: BaseHTTPRequestHandler, op: str) -> None:
+    db_path = _get_db_path(self)
+    token = _get_session_token(self)
+    if not token:
+        self._send_error(401, "Sesi tidak berlaku")
+        return
+    try:
+        ctx = validate_session(db_path, token)
+    except sqlite3.Error:
+        _json_db_unavailable(self)
+        return
+    if not ctx:
+        self._send_error(401, "Sesi tidak berlaku")
+        return
+    reference = op[len("catalog-photo/"):]
+    try:
+        content_type, data, headers = f8.product_photo_download(db_path, ctx, reference)
+    except f8.F8Error as exc:
+        self._send_error(exc.status, exc.message, code=exc.code)
+        return
+    except sqlite3.Error:
+        _json_db_unavailable(self)
+        return
+    self.send_response(200)
+    for key, value in headers.items():
+        self.send_header(key, value)
+    self.end_headers()
+    self.wfile.write(data)
+
+
+def _handle_report_export_pdf(handler: BaseHTTPRequestHandler) -> None:
+    origin = _get_origin(handler)
+    if not _validate_origin(origin):
+            _error_response(handler, 403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
+            return
+    db_path, ctx = _f6_context(handler)
+    if db_path is None:
+        return
+    try:
+        body = _parse_json(handler)
+    except ValueError as exc:
+        _json_response(handler, 400, {"ok": False, "error": str(exc)})
+        return
+    try:
+        data = f8.export_report_pdf(db_path, ctx, body)
+    except f8.F8Error as exc:
+        _json_response(handler, exc.status, {"ok": False, "error": exc.message, "code": exc.code})
+        return
+    except f6.F6Error as exc:
+        _json_response(handler, exc.status, {"ok": False, "error": exc.message, "code": exc.code})
+        return
+    except PermissionError as exc:
+        _forbidden_response(handler, str(exc))
+        return
+    except sqlite3.Error:
+        _json_db_unavailable(handler)
+        return
+    handler.send_response(200)
+    handler.send_header("Content-Type", "application/pdf")
+    handler.send_header("Content-Length", str(len(data)))
+    handler.send_header("Content-Disposition", 'attachment; filename="laporan-keuangan-plaju.pdf"')
+    handler.send_header("Cache-Control", "no-store")
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.end_headers()
+    handler.wfile.write(data)
 
 
 # ---------------------------------------------------------------------------
@@ -2947,13 +3049,7 @@ def _handle_cashier(handler: BaseHTTPRequestHandler, db_path: str, ctx: dict[str
 # ---------------------------------------------------------------------------
 # Protected domain boundaries — NOT authorized in F1
 # ---------------------------------------------------------------------------
-_UNAUTHORIZED_OPERATIONS = frozenset(
-    {
-        "catalog-photo-upload",
-        "catalog-photo-delete",
-        "catalog-photo-download",
-    }
-)
+_UNAUTHORIZED_OPERATIONS = frozenset()
 
 
 def _handle_unauthorized_operation(handler: BaseHTTPRequestHandler, op: str) -> None:
@@ -2997,6 +3093,8 @@ class API(BaseHTTPRequestHandler):
             _handle_csrf_token(self)
         elif op.startswith("photo/"):
             _handle_photo_download_path(self, op)
+        elif op.startswith("catalog-photo/"):
+            _handle_product_photo_download_path(self, op)
         elif op in _UNAUTHORIZED_OPERATIONS:
             _handle_unauthorized_operation(self, op)
         else:
@@ -3049,6 +3147,11 @@ class API(BaseHTTPRequestHandler):
             return
         op = self.path[len("/api/"):]
         db_path = _get_db_path(self)
+
+        # F8: PDF export is an owner-only F6 report render.
+        if op == "report-export-pdf":
+            _handle_report_export_pdf(self)
+            return
 
         # --- F1 authorized endpoints ---
 
@@ -3219,6 +3322,12 @@ class API(BaseHTTPRequestHandler):
             return
         if op == "photo-upload":
             _handle_photo_upload(self)
+            return
+        if op in {"catalog-photo-upload", "catalog-photo-delete"}:
+            if op == "catalog-photo-upload":
+                _handle_product_photo_upload(self)
+            else:
+                _handle_product_photo_delete(self)
             return
 
         # Check not-implemented domain operations BEFORE RBAC deny-by-default.

@@ -228,7 +228,8 @@ test.describe('F3-UAT-04 komposisi responsif dan screenshot', () => {
     await page.getByTestId('catalog-unit').fill('pcs')
     await page.getByTestId('catalog-category').selectOption({ label: 'Dimsum' })
     await page.getByRole('button', { name: 'Tambah Produk', exact: true }).click()
-    await expect(page.getByRole('cell', { name: longName })).toBeVisible()
+    const addedRow = page.getByRole('row', { name: new RegExp(longName.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')) })
+    await expect(addedRow.getByRole('cell', { name: longName, exact: true })).toBeVisible()
 
     const packageSelect = page.getByRole('combobox', { name: 'Paket' })
     const componentSelect = page.getByRole('combobox', { name: 'Komponen' })

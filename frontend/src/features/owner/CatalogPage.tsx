@@ -27,6 +27,8 @@ import {
   type PendingMutation,
 } from '@/features/f3/pendingMutation'
 import { PendingMutationPanel, type ManualOutcome } from '@/features/f3/PendingMutationPanel'
+import { ProductImage } from '@/features/f8/ProductImage'
+import { CatalogPhotoManager } from '@/features/f8/CatalogPhotoManager'
 
 type CatalogPendingPayload =
   | { operation: 'add'; name: string; price: number; type: string; unit: string; branch_id?: string; stock_mode?: string | null; category_id?: number | null }
@@ -37,6 +39,7 @@ export function CatalogPage() {
   const context = useOutletContext<{ toggleDrawer: () => void }>()
   const toggleDrawer = context?.toggleDrawer ?? (() => {})
   const [products, setProducts] = useState<CatalogItem[]>([])
+  const [photoProduct, setPhotoProduct] = useState<CatalogItem | null>(null)
   const [categories, setCategories] = useState<ProductCategoryItem[]>([])
   const [compositions, setCompositions] = useState<PackageCompositionItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -329,7 +332,8 @@ export function CatalogPage() {
   if (loading) return <LoadingSkeleton rows={8} />
 
   const packages = products.filter((p) => p.type === 'paket')
-  const components = products.filter((p) => p.id === 5)
+  const components = products.filter((p) => p.is_internal === 1)
+  const activePhotoProduct = photoProduct ? products.find((p) => p.id === photoProduct.id) ?? photoProduct : null
 
   return (
     <div>
@@ -407,7 +411,7 @@ export function CatalogPage() {
               <thead>
                 <tr className="text-left font-label text-label-md text-on-surface-variant">
                   <th className="py-gutter-xs">ID</th><th className="py-gutter-xs">Nama</th><th className="py-gutter-xs">Harga</th>
-                  <th className="py-gutter-xs">Tipe</th><th className="py-gutter-xs">Mode stok</th><th className="py-gutter-xs">Aktif</th><th className="py-gutter-xs">Aksi</th>
+                  <th className="py-gutter-xs">Tipe</th><th className="py-gutter-xs">Mode stok</th><th className="py-gutter-xs">Aktif</th><th className="py-gutter-xs">Foto</th><th className="py-gutter-xs">Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -420,7 +424,17 @@ export function CatalogPage() {
                     <td className="py-gutter-sm">{p.stock_mode ?? '—'}</td>
                     <td className="py-gutter-sm"><StatusBadge variant={p.is_active ? 'success' : 'neutral'}>{p.is_active ? 'Aktif' : 'Nonaktif'}</StatusBadge></td>
                     <td className="py-gutter-sm">
-                      {p.id === 5 ? (
+                      {p.is_internal === 1 ? (
+                        <StatusBadge variant="neutral">Internal</StatusBadge>
+                      ) : (
+                        <div className="flex items-center gap-gutter-sm">
+                          <ProductImage product={p} className="h-10 w-10 rounded border border-border-outline-variant object-cover" />
+                          <Button variant="outline" size="sm" onClick={() => setPhotoProduct(p)} disabled={locked || submitting}>Foto</Button>
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-gutter-sm">
+                      {p.is_internal === 1 ? (
                         <StatusBadge variant="neutral">Internal</StatusBadge>
                       ) : (
                         <Button variant="outline" size="sm" onClick={() => startEdit(p)} disabled={locked || submitting}>Edit</Button>
@@ -510,8 +524,19 @@ export function CatalogPage() {
             ))}
           </ul>
         )}
-      </section>
-    </main>
-    </div>
-  )
-}
+              </section>
+              {activePhotoProduct && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-gutter-md" role="dialog" aria-modal="true" aria-label={`Foto ${activePhotoProduct.name}`} data-testid="catalog-photo-dialog">
+                  <div className="flex max-h-[90vh] w-full max-w-2xl flex-col gap-gutter-md overflow-auto rounded border border-border-outline-variant bg-surface-lowest p-gutter-md">
+                    <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                      <h2 className="font-title text-title-lg">Foto Produk</h2>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setPhotoProduct(null)}>Tutup</Button>
+                    </div>
+                    <CatalogPhotoManager product={activePhotoProduct} onUpdated={() => void load()} />
+                  </div>
+                </div>
+              )}
+            </main>
+            </div>
+          )
+        }

@@ -17,6 +17,7 @@ import {
 import { getAuthState } from '@/auth/store'
 import { Button, Alert, LoadingSkeleton, StatusBadge, Modal } from '@/components/ui'
 import { Header } from '@/components/layout/Header'
+import { ProductImage } from '@/features/f8/ProductImage'
 import { formatCurrency, parseCurrency } from '@/types/index'
 import type { SaleItemInput, SalePaymentMethod, SaleRequest, SaleResult, SaleStatusResponse } from '@/types/index'
 
@@ -511,7 +512,8 @@ export function PosPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-gutter-md p-gutter-md">
               {catalog.map((product) => (
                 <button key={product.id} type="button" onClick={() => addItem(product)} className="text-left bg-surface border border-border-outline-variant rounded-md p-gutter-md hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary min-h-[44px]">
-                  <span className="font-label text-label-md text-on-surface">{product.name}</span>
+                                  <ProductImage product={product} className="mb-2 h-24 w-full rounded border border-border-outline-variant object-cover" />
+                                  <span className="font-label text-label-md text-on-surface">{product.name}</span>
                   <span className="block font-body text-body-sm text-on-surface-variant mt-1">{formatCurrency(product.price)} / {product.unit}</span>
                   <span className="block font-body text-body-sm text-on-surface-variant">{stockModeLabel(product.stock_mode)}</span>
                 </button>

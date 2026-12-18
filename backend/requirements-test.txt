@@ -1,0 +1,4 @@
+# Test dependencies (includes runtime deps)
+-r requirements.txt
+pytest>=7.4.0
+PyMuPDF>=1.23.0

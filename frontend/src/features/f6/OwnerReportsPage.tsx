@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
-import { getReportF6, type F6Report } from '@/api/client'
+import { getReportF6, exportReportPdf, type F6Report } from '@/api/client'
 import { Button, Alert, LoadingSkeleton, EmptyState, StatusBadge } from '@/components/ui'
 import { Header } from '@/components/layout/Header'
 
@@ -15,6 +15,8 @@ export function OwnerReportsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [filters, setFilters] = useState({ date: '', period: '', shift_id: '' })
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -36,11 +38,28 @@ export function OwnerReportsPage() {
 
   useEffect(() => { void load() }, [load])
 
+  const handleExport = async () => {
+    setExporting(true)
+    setExportError(null)
+    try {
+      await exportReportPdf({
+        ...(filters.date ? { date: filters.date } : {}),
+        ...(filters.period ? { period: filters.period } : {}),
+        ...(filters.shift_id ? { shift_id: Number(filters.shift_id) } : {}),
+      })
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : 'Ekspor PDF gagal.')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <div>
       <Header title="Laporan Keuangan" onMenuToggle={toggleDrawer} />
       <main className="p-gutter-lg flex flex-col gap-gutter-md max-w-7xl">
         {error && <Alert title="Laporan" variant="error" message={error} dismissible onDismiss={() => setError(null)} />}
+        {exportError && <Alert title="Ekspor PDF" variant="error" message={exportError} dismissible onDismiss={() => setExportError(null)} />}
 
         <section className="rounded border border-border-outline-variant bg-surface-low p-gutter-md flex flex-col gap-gutter-sm">
           <h2 className="font-title text-title-lg">Filter periode</h2>
@@ -51,6 +70,9 @@ export function OwnerReportsPage() {
           </div>
           <div className="flex flex-wrap gap-gutter-sm">
             <Button variant="primary" size="sm" onClick={() => void load()} disabled={loading}>Muat laporan</Button>
+            <Button variant="secondary" size="sm" onClick={() => void handleExport()} disabled={exporting || loading} data-testid="report-export-pdf">
+              {exporting ? 'Membuat PDF…' : 'Unduh PDF'}
+            </Button>
           </div>
         </section>
 

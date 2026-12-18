@@ -1012,6 +1012,38 @@ def _verify_backup_photos(backup_path: Path, photos_dir: Path) -> int:
     return len(rows)
 
 
+def _verify_backup_product_photos(
+    backup_path: Path,
+    product_photos_dir: Path,
+    expected_sha256: dict[str, str] | None = None,
+) -> tuple[int, dict[str, str]]:
+    """Verify catalog.photo_ref files and return ref -> sha256 for the manifest."""
+    product_photos_dir = product_photos_dir.resolve()
+    with closing(sqlite3.connect(backup_path)) as db:
+        rows = db.execute(
+            "select photo_ref from catalog "
+            "where photo_ref is not null and trim(photo_ref) <> '' "
+            "and photo_ref like 'product_photos/%'"
+        ).fetchall()
+    sha_map: dict[str, str] = {}
+    for (photo_ref,) in rows:
+        filename = photo_ref.split("/", 1)[1]
+        path = (product_photos_dir / filename).resolve()
+        if path.parent != product_photos_dir or not path.is_file():
+            raise F6Error(500, "BACKUP_PHOTO_MISSING", "Backup tidak memuat foto produk")
+        data = path.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        if expected_sha256 and photo_ref in expected_sha256:
+            if expected_sha256[photo_ref] != digest:
+                raise F6Error(
+                    500,
+                    "BACKUP_PHOTO_MISMATCH",
+                    "Isi foto produk tidak sesuai manifest",
+                )
+        sha_map[photo_ref] = digest
+    return len(rows), sha_map
+
+
 def backup_database(
     db_path: str,
     backup_dir: str,
@@ -1067,6 +1099,22 @@ def _backup_database_locked(
                     shutil.copy2(photo, destination)
                     photos_copied += 1
         photos_verified = _verify_backup_photos(target, (directory / "photos").resolve())
+        product_source = source.parent / "product_photos"
+        product_copied = 0
+        product_sha256: dict[str, str] = {}
+        if product_source.is_dir():
+            product_backup = directory / "product_photos"
+            product_backup.mkdir(parents=True, exist_ok=True)
+            for photo in product_source.rglob("*"):
+                if photo.is_file() and not photo.is_symlink():
+                    relative = photo.relative_to(product_source)
+                    destination = product_backup / relative
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(photo, destination)
+                    product_copied += 1
+        product_verified, product_sha256 = _verify_backup_product_photos(
+            target, (directory / "product_photos").resolve()
+        )
     except Exception:
         try:
             target.unlink(missing_ok=True)
@@ -1082,6 +1130,10 @@ def _backup_database_locked(
         "photos_path": str(directory / "photos"),
         "photos_copied": photos_copied,
         "photos_verified": photos_verified,
+        "product_photos_path": str(directory / "product_photos"),
+        "product_photos_copied": product_copied,
+        "product_photos_verified": product_verified,
+        "product_photos_sha256": product_sha256,
         "schema_version": verified["schema_version"],
         "integrity_check": verified["integrity_check"],
         "foreign_key_check": verified["foreign_key_check"],
@@ -1097,6 +1149,8 @@ def _backup_database_locked(
     manifest["manifest_path"] = str(manifest_path)
     manifest["photos_copied"] = photos_copied
     manifest["photos_verified"] = photos_verified
+    manifest["product_photos_copied"] = product_copied
+    manifest["product_photos_verified"] = product_verified
     return manifest
 
 
@@ -1114,6 +1168,12 @@ def verify_backup(backup_path: str) -> dict[str, Any]:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             manifest = None
+    if manifest and ("product_photos_path" in manifest or "product_photos_copied" in manifest):
+        product_dir = Path(str(manifest.get("product_photos_path") or (path.parent / "product_photos"))).resolve()
+        expected = manifest.get("product_photos_sha256") or None
+        _, product_sha = _verify_backup_product_photos(path, product_dir, expected)
+        if len(product_sha) != int(manifest.get("product_photos_verified", 0)):
+            raise F6Error(500, "BACKUP_INVALID", "Jumlah foto produk dalam backup tidak sesuai manifest")
     return {"ok": True, "backup": verified, "manifest": manifest}
 
 
@@ -1147,6 +1207,26 @@ def restore_backup(
     verified = _verify_sqlite(backup)
     if verified["integrity_check"] != "ok" or verified["foreign_key_check"] != "ok":
         raise F6Error(500, "BACKUP_INVALID", "Backup gagal verifikasi integritas")
+    manifest_path = backup.with_suffix(".manifest.json")
+    manifest = None
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            manifest = None
+    product_source = backup.parent / "product_photos"
+    if manifest and manifest.get("product_photos_path"):
+        product_source = Path(str(manifest["product_photos_path"])).resolve()
+    product_photos_copied = 0
+    if product_source.is_dir():
+        target_photos = target.parent / "product_photos"
+        if target.parent == product_source.parent:
+            pass
+        elif target_photos.exists():
+            raise F6Error(409, "RESTORE_CONFLICT", "Target sudah memiliki direktori product_photos")
+        else:
+            shutil.copytree(product_source, target_photos)
+            product_photos_copied = sum(1 for p in target_photos.rglob("*") if p.is_file())
     target.parent.mkdir(parents=True, exist_ok=True)
     src = sqlite3.connect(backup)
     dst = sqlite3.connect(target)
@@ -1163,6 +1243,14 @@ def restore_backup(
         except OSError:
             pass
         raise F6Error(500, "RESTORE_VERIFICATION_FAILED", "Restore gagal verifikasi integritas")
+    target_photos = target.parent / "product_photos"
+    product_verified, _ = _verify_backup_product_photos(target, target_photos)
+    if product_verified and product_source.is_dir() is False:
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise F6Error(500, "RESTORE_PHOTO_MISSING", "Backup tidak memuat foto produk")
     return {
         "ok": True,
         "target_path": str(target),
@@ -1171,6 +1259,8 @@ def restore_backup(
         "counts": restored["counts"],
         "integrity_check": restored["integrity_check"],
         "foreign_key_check": restored["foreign_key_check"],
+        "product_photos_copied": product_photos_copied,
+        "product_photos_verified": product_verified,
         "smoke_ok": True,
     }
 
