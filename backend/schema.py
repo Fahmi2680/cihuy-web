@@ -51,6 +51,9 @@ F3_EXT_REVISION = 1
 # Revisi F4 v4.2: metadata penolakan definitif dan kolom idempotency pada sale.
 F4_REJECTED_REVISION = 1
 F4_SCHEMA_VERSION = 6
+# F5 tetap pada versi teknis 6: tabel/marker F5 ditambahkan aditif, sehingga
+# versi database F4 tidak diubah dan migrasi v6->v6 idempoten.
+F5_SCHEMA_REVISION = 1
 _ONE_OPEN_SQL = (
     "CREATE TRIGGER one_open BEFORE INSERT ON duty "
     "WHEN EXISTS(SELECT 1 FROM duty WHERE closed IS NULL) "
@@ -262,6 +265,9 @@ def upgrade(d, assets, target_version=5):
         # dan sebelum _apply_* mana pun mengubah schema/data (plan §5 langkah 0).
         _preflight_f3_ext(d)
         if version == 6:
+            # Existing F4 v6 databases receive the additive F5 extension on
+            # startup; the technical version remains 6.
+            _apply_f5_extension(d)
             _validate_v6(d)
             return
         if version > 6:
@@ -871,6 +877,90 @@ def _add_sale_column_if_missing(d, name: str, declaration: str) -> None:
         d.execute(f"alter table sale add column {name} {declaration}")
 
 
+def _apply_f5_extension(d):
+    """F5 schema extension inside technical version 6 (additive/idempotent).
+
+    F5 preserves the v6 marker: discrepancy lifecycle columns already exist
+    from F3-EXT. This adds the decision-event ledger, the correction header
+    extension, correction line items, and the F5 marker. Existing correction
+    rows (if any) keep their historical columns and get NULL F5-only fields.
+    """
+    tables = {r[0] for r in d.execute("select name from sqlite_master where type='table'")}
+    if "correction" not in tables:
+        d.execute(
+            """create table correction(
+                id integer primary key,
+                reference_type text not null check(reference_type in ('sale','stock_movement')),
+                reference_id text not null,
+                reason text not null,
+                actor text not null,
+                time text not null default current_timestamp
+            )"""
+        )
+    corr_cols = {r[1] for r in d.execute("pragma table_info(correction)")}
+    for name, decl in (
+        ("operation_id", "TEXT"),
+        ("act_koreksi", "TEXT"),
+        ("refund_method", "TEXT"),
+        ("refund_amount", "INTEGER NOT NULL DEFAULT 0"),
+        ("payload_fingerprint", "TEXT"),
+    ):
+        if name not in corr_cols:
+            d.execute(f"alter table correction add column {name} {decl}")
+    d.execute(
+        """create unique index if not exists correction_operation_id
+           on correction(operation_id) where operation_id is not null"""
+    )
+    d.execute(
+        """create table if not exists correction_item(
+            id integer primary key,
+            correction_id integer not null references correction(id) on delete cascade,
+            sale_id text references sale(id),
+            catalog_id integer not null references catalog(id),
+            qty integer not null check(qty > 0),
+            refund_method text check(refund_method in ('Tunai','Penyesuaian stok')),
+            refund_amount integer not null default 0 check(refund_amount >= 0),
+            stock_movement_id integer unique references stock_movement(id),
+            direction text check(direction in ('masuk','keluar')),
+            created_at text not null default current_timestamp,
+            check(sale_id is not null or direction is not null)
+        )"""
+    )
+    d.execute(
+        "create index if not exists correction_item_sale_catalog "
+        "on correction_item(sale_id,catalog_id)"
+    )
+    d.execute(
+        "create index if not exists correction_item_catalog on correction_item(catalog_id)"
+    )
+    d.execute(
+        """create table if not exists stock_discrepancy_event(
+            id integer primary key,
+            discrepancy_id integer not null references stock_discrepancy(id),
+            event text not null check(event in (
+                'approve','reject','recount_pending','recount_reconciled'
+            )),
+            actor text not null,
+            event_at text not null default current_timestamp,
+            case_version integer,
+            book_snapshot integer,
+            projected_snapshot integer,
+            pending_delta integer,
+            physical_snapshot integer,
+            note text,
+            correction_ref_id text
+        )"""
+    )
+    d.execute(
+        "create index if not exists stock_discrepancy_event_case "
+        "on stock_discrepancy_event(discrepancy_id,event_at,id)"
+    )
+    d.execute(
+        "create table if not exists f5_schema_marker(revision integer primary key check(revision=1))"
+    )
+    d.execute("insert or ignore into f5_schema_marker values(1)")
+
+
 def _apply_f4_v6(d):
     """v4.2/v6: idempotency columns on sale and rejected_uuid tombstone.
 
@@ -895,6 +985,7 @@ def _apply_f4_v6(d):
         "create table if not exists f4_rejected_marker(revision integer primary key check(revision=1))"
     )
     d.execute("insert or ignore into f4_rejected_marker values(1)")
+    _apply_f5_extension(d)
 
 
 def _validate_v6(d):
@@ -923,6 +1014,43 @@ def _validate_v6(d):
         "or trim(owner)='' or trim(rejection_status)='' or trim(error_code)=''"
     ).fetchone()[0]:
         raise MigrationError("rejected_uuid metadata invariant violated")
+    f5_marker = scalar(d, "select revision from f5_schema_marker")
+    if f5_marker != F5_SCHEMA_REVISION:
+        raise MigrationError("f5_schema_marker revision missing or unknown")
+    corr_cols = {r[1] for r in d.execute("pragma table_info(correction)")}
+    required_corr = {
+        "id", "reference_type", "reference_id", "reason", "actor", "time",
+        "operation_id", "act_koreksi", "refund_method", "refund_amount",
+        "payload_fingerprint",
+    }
+    if not required_corr <= corr_cols:
+        raise MigrationError("correction F5 columns missing")
+    item_cols = {r[1] for r in d.execute("pragma table_info(correction_item)")}
+    required_item = {
+        "id", "correction_id", "sale_id", "catalog_id", "qty", "refund_method",
+        "refund_amount", "stock_movement_id", "direction", "created_at",
+    }
+    if not required_item <= item_cols:
+        raise MigrationError("correction_item columns missing")
+    event_cols = {r[1] for r in d.execute("pragma table_info(stock_discrepancy_event)")}
+    required_event = {
+        "id", "discrepancy_id", "event", "actor", "event_at", "case_version",
+        "book_snapshot", "projected_snapshot", "pending_delta",
+        "physical_snapshot", "note", "correction_ref_id",
+    }
+    if not required_event <= event_cols:
+        raise MigrationError("stock_discrepancy_event columns missing")
+    if d.execute(
+        "select count(*) from correction "
+        "where operation_id is not null and trim(operation_id)=''"
+    ).fetchone()[0]:
+        raise MigrationError("correction empty operation_id invariant violated")
+    if d.execute(
+        "select count(*) from correction_item "
+        "where refund_method is not null "
+        "and refund_method not in ('Tunai','Penyesuaian stok')"
+    ).fetchone()[0]:
+        raise MigrationError("correction_item refund_method domain violated")
     if d.execute("pragma foreign_key_check").fetchone():
         raise MigrationError("Foreign key violations detected")
     if scalar(d, "pragma integrity_check") != "ok":

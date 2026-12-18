@@ -52,7 +52,7 @@ from .csrf import (
 )
 from .dashboard import sales_report, dashboard_state
 from .database import connect_validated, resolve_database_path
-from . import inventory
+from . import f5, inventory
 from .schema import MigrationError, initialize_database, stock
 from .rbac import (
     OWNER_ONLY_OPERATIONS,
@@ -2042,10 +2042,12 @@ def _handle_inventory(handler: BaseHTTPRequestHandler) -> None:
 
 
 def _handle_stock_discrepancy(handler: BaseHTTPRequestHandler) -> None:
-    """POST /api/stock-discrepancy — daftar temuan selisih stok (EP-NEW-003), owner only.
+    """POST /api/stock-discrepancy — discrepancy workflow (F5-01..03), owner only.
 
-    Request: { action: "list", check_status?: 'pending'|'approved'|'rejected' }
-    Response: { ok, discrepancies: [...] }
+    Actions: list, get, approve, reject, recount.
+    Request: { action, case_id?, case_version?, check_status?, reason?,
+               physical_quantity?, note? }
+    Response: { ok, discrepancies | discrepancy | discrepancy ... }
     """
     parsed, err = _auth_ctx(handler)
     if err:
@@ -2059,39 +2061,81 @@ def _handle_stock_discrepancy(handler: BaseHTTPRequestHandler) -> None:
     except ValueError as exc:
         _json_response(handler, 400, {"ok": False, "error": str(exc)})
         return
-    if body.get("action") != "list":
-        _json_response(handler, 400, {"ok": False, "error": "action list diperlukan"})
-        return
-    status = body.get("check_status")
+    action = body.get("action", "list")
     try:
-        with closing(connect_validated(db_path)) as d:
-            if status in ("pending", "approved", "rejected"):
-                rows = d.execute(
-                    "select id, duty_id, sys_stock_at_audit, phys_stock_at_audit, diff, reason, "
-                    "reporter, reported_at, check_status, idempotency_key from stock_discrepancy "
-                    "where check_status=? order by id desc limit 100",
-                    (status,),
-                ).fetchall()
-            else:
-                rows = d.execute(
-                    "select id, duty_id, sys_stock_at_audit, phys_stock_at_audit, diff, reason, "
-                    "reporter, reported_at, check_status, idempotency_key from stock_discrepancy "
-                    "order by id desc limit 100"
-                ).fetchall()
-            pending_count = d.execute(
-                "select count(*) from stock_discrepancy where check_status='pending'"
-            ).fetchone()[0]
-            total_count = d.execute("select count(*) from stock_discrepancy").fetchone()[0]
-            _json_response(
-                handler, 200,
-                {
-                    "ok": True,
-                    "discrepancies": [dict(r) for r in rows],
-                    "pending_count": int(pending_count),
-                    "total_count": int(total_count),
-                    "limit": 100,
-                },
+        if action == "list":
+            status = body.get("check_status")
+            if status is not None and status not in (
+                "pending", "recount_required", "approved", "rejected",
+                "reconciled_without_adjustment", "superseded",
+            ):
+                _json_response(handler, 400, {"ok": False, "error": "check_status tidak dikenal"})
+                return
+            with closing(connect_validated(db_path)) as d:
+                payload = f5.list_discrepancies(d, status)
+            _json_response(handler, 200, payload)
+            return
+        if action == "get":
+            case_id = body.get("case_id")
+            if isinstance(case_id, bool) or not isinstance(case_id, int):
+                _json_response(handler, 400, {"ok": False, "error": "case_id harus bilangan bulat"})
+                return
+            with closing(connect_validated(db_path)) as d:
+                payload = f5.get_discrepancy(d, case_id)
+            _json_response(handler, 200, payload)
+            return
+        if action == "approve":
+            case_id = body.get("case_id")
+            case_version = body.get("case_version")
+            anchor_physical = body.get("anchor_physical")
+            anchor_book_stock = body.get("anchor_book_stock")
+            if isinstance(case_id, bool) or not isinstance(case_id, int):
+                _json_response(handler, 400, {"ok": False, "error": "case_id harus bilangan bulat"})
+                return
+            if isinstance(case_version, bool) or not isinstance(case_version, int):
+                _json_response(handler, 400, {"ok": False, "error": "case_version harus bilangan bulat"})
+                return
+            for label, value in (("anchor_physical", anchor_physical), ("anchor_book_stock", anchor_book_stock)):
+                if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+                    _json_response(handler, 400, {"ok": False, "error": f"{label} harus bilangan bulat"})
+                    return
+            status, payload = f5.approve_discrepancy(
+                db_path, ctx, case_id, case_version, body.get("reason"),
+                anchor_physical, anchor_book_stock,
+                )
+            _json_response(handler, status, payload)
+            return
+        if action == "reject":
+            case_id = body.get("case_id")
+            case_version = body.get("case_version")
+            if isinstance(case_id, bool) or not isinstance(case_id, int):
+                _json_response(handler, 400, {"ok": False, "error": "case_id harus bilangan bulat"})
+                return
+            if case_version is not None and (
+                isinstance(case_version, bool) or not isinstance(case_version, int)
+            ):
+                _json_response(handler, 400, {"ok": False, "error": "case_version harus bilangan bulat"})
+                return
+            status, payload = f5.reject_discrepancy(
+                db_path, ctx, case_id, case_version, body.get("reason") or ""
             )
+            _json_response(handler, status, payload)
+            return
+        if action == "recount":
+            case_id = body.get("case_id")
+            physical_quantity = body.get("physical_quantity")
+            if isinstance(case_id, bool) or not isinstance(case_id, int):
+                _json_response(handler, 400, {"ok": False, "error": "case_id harus bilangan bulat"})
+                return
+            if isinstance(physical_quantity, bool) or not isinstance(physical_quantity, int) or physical_quantity < 0:
+                _json_response(handler, 400, {"ok": False, "error": "physical_quantity harus bilangan bulat >= 0"})
+                return
+            status, payload = f5.recount_discrepancy(
+                db_path, ctx, case_id, physical_quantity, body.get("note")
+            )
+            _json_response(handler, status, payload)
+            return
+        _json_response(handler, 400, {"ok": False, "error": "action tidak dikenali"})
     except sqlite3.Error:
         _json_response(handler, 503, {"ok": False, "error": "Data selisih tidak tersedia"})
 
@@ -2724,14 +2768,56 @@ def _handle_sale(
         _json_db_unavailable(handler)
 
 
+def _handle_correction(handler: BaseHTTPRequestHandler, db_path: str, ctx: dict[str, str]) -> None:
+    """POST /api/correction — owner correction/return/refund workflow (F5-04)."""
+    try:
+        body = _parse_json(handler)
+    except ValueError as exc:
+        _json_response(handler, 400, {"ok": False, "error": str(exc)})
+        return
+    if ctx["role"] != ROLE_OWNER:
+        _json_response(handler, 403, {"ok": False, "error": "Akses ditolak; hanya owner"})
+        return
+    action = body.get("action", "list")
+    if action == "list":
+        status, payload = f5.list_corrections(db_path)
+    elif action == "add":
+        status, payload = f5.create_correction(db_path, ctx, body)
+    else:
+        _json_response(handler, 400, {"ok": False, "error": "action list atau add diperlukan"})
+        return
+    _json_response(handler, status, payload)
+
+
+def _handle_cashier(handler: BaseHTTPRequestHandler, db_path: str, ctx: dict[str, str]) -> None:
+    """POST /api/cashier — owner cashier account management (F5-05)."""
+    try:
+        body = _parse_json(handler)
+    except ValueError as exc:
+        _json_response(handler, 400, {"ok": False, "error": str(exc)})
+        return
+    if ctx["role"] != ROLE_OWNER:
+        _json_response(handler, 403, {"ok": False, "error": "Akses ditolak; hanya owner"})
+        return
+    action = body.get("action", "list")
+    if action == "list":
+        status, payload = f5.list_cashiers(db_path)
+    elif action == "add":
+        status, payload = f5.add_cashier(db_path, ctx, body)
+    elif action == "update":
+        status, payload = f5.update_cashier(db_path, ctx, body)
+    else:
+        _json_response(handler, 400, {"ok": False, "error": "action list, add, atau update diperlukan"})
+        return
+    _json_response(handler, status, payload)
+
+
 # ---------------------------------------------------------------------------
 # Protected domain boundaries — NOT authorized in F1
 # ---------------------------------------------------------------------------
 _UNAUTHORIZED_OPERATIONS = frozenset(
     {
-        "correction",
         "qr-reconciliation",
-        "cashier",
         "photo-upload",
         "catalog-photo-upload",
         "catalog-photo-delete",
@@ -3013,6 +3099,14 @@ class API(BaseHTTPRequestHandler):
 
         if op == "sale":
             _handle_sale(self, db_path, ctx)
+            return
+
+        if op == "correction":
+            _handle_correction(self, db_path, ctx)
+            return
+
+        if op == "cashier":
+            _handle_cashier(self, db_path, ctx)
             return
 
         # If we reach here, something is misconfigured.

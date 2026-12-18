@@ -303,7 +303,7 @@ describe('PosPage (F4-P2/P3/P4)', () => {
 
     renderPos()
     expect(await screen.findByText(/ditolak definitif/)).toBeInTheDocument()
-    expect(screen.queryByText('Transaksi belum pasti')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Transaksi belum pasti')).not.toBeInTheDocument())
     expect(submitSale).not.toHaveBeenCalled()
   })
 

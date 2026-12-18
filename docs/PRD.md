@@ -1375,6 +1375,7 @@ Roadmap existing menempatkan approval dan penyesuaian stok (stock adjustment) di
   - REJECT: tidak ada movement; status -> `recount_required` (tercatat Owner, waktu, alasan); kasus TIDAK ditutup; `safe_available` tidak meningkat karena penolakan. Dua Owner bersamaan: hanya transisi pertama yang berlaku, berikutnya 409.
   - RECOUNT (pemeriksaan fisik ulang sesudah reject): (1) fisik == `book_stock` -> tutup `reconciled_without_adjustment`, tanpa movement; (2) fisik == `projected_physical` (≠ book) -> kasus kembali `pending` dengan anchor diperbarui, perbedaan terkonfirmasi untuk diajukan ulang; (3) fisik berbeda dari keduanya -> anchor diperbarui ke observasi terbaru, status kembali `pending`, histori audit lama immutable; (4) hasil recount masih ≠ book -> Owner dapat mengajukan kembali approval berdasarkan `pending_delta` efektif terbaru (dengan `case_version` baru).
 - Selama koreksi belum diterapkan F5, discrepancy berstatus pending terus masuk `pending_delta`; tidak ada penyesuaian otomatis oleh F3-EXT dalam bentuk apa pun.
+- Status implementasi F5 (18 Des 2026): backend/UI approval-reject-recount, koreksi/retur/refund, dan manajemen akun telah diimplementasikan pada `feature/f5`; full backend, F1 integration, Vitest, dan Playwright gate teknis lulus. UAT final, UAT perangkat nyata, dan persetujuan bisnis/akademik tetap pending dan tidak diklaim.
 
 26.10 Open decisions (belum disepakati — jangan diasumsikan)
 

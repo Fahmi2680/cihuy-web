@@ -739,21 +739,114 @@ components:
           type: string
         act_koreksi:
           type: string
-          enum: [batal, penyesuaian, retur]
+          enum: [batal, retur, penyesuaian]
+        items:
+          type: array
+          description: "Baris koreksi untuk sale. Untuk retur parsial wajib; untuk batal harus memuat seluruh sisa produk."
+          items:
+            type: object
+            required: [catalog_id, qty]
+            properties:
+              catalog_id:
+                type: integer
+              qty:
+                type: integer
+                minimum: 0
+              refund_method:
+                type: string
+                enum: [Tunai, Penyesuaian stok]
+              refund_amount:
+                type: integer
+                minimum: 0
         qty_kembali:
           type: integer
+          minimum: 1
+          description: "Untuk reference stock_movement / penyesuaian"
+        direction:
+          type: string
+          enum: [masuk, keluar]
+          description: "Untuk reference stock_movement / penyesuaian"
+        refund_method:
+          type: string
+          enum: [Tunai, Penyesuaian stok]
+          description: "Metode default untuk item sale"
+        refund_amount:
+          type: integer
           minimum: 0
-          default: 0
+          description: "Jumlah refund tunai; wajib sama dengan nilai historis untuk Tunai"
         operation_id:
           type: string
           format: uuid
           description: "Idempotency key untuk koreksi; unik per koreksi"
-        direction:
-          type: string
-          enum: [masuk, keluar]
         refund_confirmed:
           type: boolean
           description: "Wajib true untuk pembatalan (batal)"
+
+    CorrectionItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        sale_id:
+          type: string
+          nullable: true
+        catalog_id:
+          type: integer
+        catalog_name:
+          type: string
+          nullable: true
+        qty:
+          type: integer
+        refund_method:
+          type: string
+          enum: [Tunai, Penyesuaian stok, Campuran]
+        refund_amount:
+          type: integer
+        stock_movement_id:
+          type: integer
+          nullable: true
+        direction:
+          type: string
+          enum: [masuk, keluar]
+          nullable: true
+        sale_status:
+          type: string
+          nullable: true
+
+    CorrectionDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+        operation_id:
+          type: string
+        reference_type:
+          type: string
+          enum: [sale, stock_movement]
+        reference_id:
+          type: string
+        reason:
+          type: string
+        actor:
+          type: string
+        time:
+          type: string
+        act_koreksi:
+          type: string
+          enum: [batal, retur, penyesuaian]
+        refund_method:
+          type: string
+        refund_amount:
+          type: integer
+        payload_fingerprint:
+          type: string
+          nullable: true
+        duplicate:
+          type: boolean
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CorrectionItem'
 
     CorrectionResponse:
       type: object
@@ -762,10 +855,14 @@ components:
         - $ref: '#/components/schemas/OkResponse'
         - type: object
           properties:
+            duplicate:
+              type: boolean
             correction:
+              $ref: '#/components/schemas/CorrectionDetail'
+            corrections:
               type: array
               items:
-                type: object
+                $ref: '#/components/schemas/CorrectionDetail'
 
     # ---------------------------------------------------------------
     # Report
@@ -853,6 +950,21 @@ components:
               type: array
               items:
                 type: object
+            cashiers:
+              type: array
+              items:
+                type: object
+                properties:
+                  user:
+                    type: string
+                  role:
+                    type: string
+                    enum: [owner, kasir]
+                  is_active:
+                    type: integer
+                    enum: [0, 1]
+                  active_shift:
+                    type: integer
 
     # ---------------------------------------------------------------
     # QRIS reconciliation
@@ -919,19 +1031,113 @@ components:
                 type: object
 
     # ---------------------------------------------------------------
-    # Stock discrepancy (BUG-10, proposed)
+    # Stock discrepancy (F5)
     # ---------------------------------------------------------------
     StockDiscrepancyRequest:
       type: object
+      required: [action]
       properties:
         action:
           type: string
-          enum: [list]
-        branch_id:
+          enum: [list, get, approve, reject, recount]
+        case_id:
+          type: integer
+        case_version:
+          type: integer
+          description: "Wajib untuk approve; opsional untuk reject sebagai proteksi stale"
+        check_status:
+          type: string
+          enum: [pending, recount_required, approved, rejected, reconciled_without_adjustment, superseded]
+        reason:
+          type: string
+          description: "Alasan approve/reject"
+        physical_quantity:
+          type: integer
+          minimum: 0
+          description: "Fisik baru untuk recount"
+        note:
+          type: string
+          description: "Catatan recount"
+        anchor_physical:
+          type: integer
+        anchor_book_stock:
+          type: integer
+
+    StockDiscrepancy:
+      type: object
+      properties:
+        id:
+          type: integer
+        duty_id:
+          type: integer
+        catalog_id:
+          type: integer
+          nullable: true
+        sys_stock_at_audit:
+          type: integer
+        phys_stock_at_audit:
+          type: integer
+        diff:
+          type: integer
+        reason:
+          type: string
+        reporter:
+          type: string
+          nullable: true
+        reported_at:
           type: string
         check_status:
           type: string
-          enum: [pending, approved, rejected]
+          enum: [pending, recount_required, approved, rejected, reconciled_without_adjustment, superseded]
+        checker:
+          type: string
+          nullable: true
+        checked_at:
+          type: string
+          nullable: true
+        decision_reason:
+          type: string
+          nullable: true
+        correction_ref_id:
+          type: string
+          nullable: true
+        idempotency_key:
+          type: string
+          nullable: true
+        case_version:
+          type: integer
+        anchor_physical:
+          type: integer
+          nullable: true
+        anchor_book_stock:
+          type: integer
+          nullable: true
+        book_stock:
+          type: integer
+        projected_physical:
+          type: integer
+        pending_delta:
+          type: integer
+        safe_available:
+          type: integer
+        catalog_name:
+          type: string
+          nullable: true
+        catalog_unit:
+          type: string
+          nullable: true
+        duty_user:
+          type: string
+          nullable: true
+        duty_slot:
+          type: string
+          nullable: true
+        counted_system:
+          type: integer
+          nullable: true
+        counted_physical:
+          type: integer
+          nullable: true
 
     StockDiscrepancyResponse:
       type: object
@@ -943,43 +1149,38 @@ components:
             discrepancies:
               type: array
               items:
-                type: object
-                properties:
-                  id:
-                    type: integer
-                  duty_id:
-                    type: integer
-                  sys_stock_at_audit:
-                    type: integer
-                  phys_stock_at_audit:
-                    type: integer
-                  diff:
-                    type: integer
-                  reason:
-                    type: string
-                  reporter:
-                    type: string
-                  reported_at:
-                    type: string
-                  check_status:
-                    type: string
-                  idempotency_key:
-                    type: string
+                $ref: '#/components/schemas/StockDiscrepancy'
+            discrepancy:
+              $ref: '#/components/schemas/StockDiscrepancy'
+            pending_count:
+              type: integer
+            total_count:
+              type: integer
+            limit:
+              type: integer
 
     StockDiscrepancyActionRequest:
       type: object
-      required: [action, discrepancy_id]
+      required: [action, case_id]
       properties:
         action:
           type: string
-          enum: [detail, approve, reject]
-        discrepancy_id:
+          enum: [detail, approve, reject, recount]
+        case_id:
           type: integer
-        decision_reason:
+        case_version:
+          type: integer
+        reason:
           type: string
-        idempotency_key:
+        physical_quantity:
+          type: integer
+          minimum: 0
+        note:
           type: string
-          format: uuid
+        anchor_physical:
+          type: integer
+        anchor_book_stock:
+          type: integer
 
     StockDiscrepancyActionResponse:
       type: object
@@ -988,13 +1189,19 @@ components:
         - $ref: '#/components/schemas/OkResponse'
         - type: object
           properties:
-            check_status:
+            discrepancy:
+              $ref: '#/components/schemas/StockDiscrepancy'
+            new_status:
               type: string
-              enum: [pending, approved, rejected]
-            correction_id:
+              enum: [pending, recount_required, approved, reconciled_without_adjustment, superseded]
+            case_version:
+              type: integer
+            stock_movement_id:
               type: integer
               nullable: true
-            stock_after:
+            pending_delta:
+              type: integer
+            correction_id:
               type: integer
               nullable: true
 
@@ -1597,8 +1804,8 @@ paths:
 
   /api/correction:
     post:
-      summary: Lihat/tambah koreksi transaksi/stok
-      operationId: correction
+      summary: Lihat/tambah koreksi, retur, refund, atau penyesuaian stok (F5, owner-only)
+      operationId: correctionWorkflow
       tags: [Correction]
       security:
         - cookieAuth: []
@@ -1611,11 +1818,17 @@ paths:
               $ref: '#/components/schemas/CorrectionRequest'
       responses:
         '200':
-          description: Koreksi dicatat dengan audit trail
+          description: Koreksi dicatat dengan audit trail, atau daftar koreksi
+        '400':
+          description: Aksi/parameter tidak valid
         '403':
           description: Hanya owner yang dapat koreksi
+        '404':
+          description: Transaksi/mutasi stok referensi tidak ditemukan
         '409':
-          description: Koreksi dengan operation_id sudah tercatat, atau transaksi sudah dibatalkan
+          description: operation_id dipakai dengan payload berbeda, transaksi sudah batal, atau kasus bukan pending
+        '422':
+          description: Retur melebihi sisa, refund melebihi pembayaran, atau komposisi shared_pool tidak terbukti
 
   /api/report:
     post:
@@ -1639,8 +1852,8 @@ paths:
 
   /api/cashier:
     post:
-      summary: Manajemen akun kasir
-      operationId: cashier
+      summary: Manajemen akun kasir/owner (list/add/update, F5, owner-only)
+      operationId: cashierManagement
       tags: [Account]
       security:
         - cookieAuth: []
@@ -1654,8 +1867,14 @@ paths:
       responses:
         '200':
           description: Data akun dikembalikan atau diperbarui
+        '400':
+          description: Aksi/parameter tidak valid
         '403':
           description: Hanya owner yang dapat mengelola akun
+        '404':
+          description: Akun yang diperbarui tidak ditemukan
+        '409':
+          description: Konflik status/akun atau last owner protection
 
   /api/qr-reconciliation:
     post:
@@ -1701,9 +1920,9 @@ paths:
 
   /api/stock-discrepancy:
     post:
-      summary: Daftar temuan selisih stok (BUG-10, proposed)
-      operationId: listStockDiscrepancy
-      tags: [Inventory, Proposed]
+      summary: Riwayat, detail, approve, reject, atau recount selisih stok (F5)
+      operationId: stockDiscrepancyWorkflow
+      tags: [Inventory]
       security:
         - cookieAuth: []
           csrfToken: []
@@ -1715,47 +1934,21 @@ paths:
               $ref: '#/components/schemas/StockDiscrepancyRequest'
       responses:
         '200':
-          description: Daftar temuan selisih stok
+          description: Daftar, detail, atau hasil aksi selisih stok
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/StockDiscrepancyResponse'
-        '403':
-          description: Hanya owner
-
-  /api/stock-discrepancy/{id}:
-    post:
-      summary: Detail, approve, atau reject temuan selisih stok (proposed)
-      operationId: manageStockDiscrepancy
-      tags: [Inventory, Proposed]
-      security:
-        - cookieAuth: []
-          csrfToken: []
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema:
-            type: integer
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/StockDiscrepancyActionRequest'
-      responses:
-        '200':
-          description: Detail, approve, atau reject selisih stok
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StockDiscrepancyActionResponse'
+        '400':
+          description: Aksi/parameter tidak valid
         '403':
           description: Hanya owner
         '404':
-          description: Temuan tidak ditemukan
+          description: Kasus tidak ditemukan
         '409':
-          description: Sudah diapprove/reject atau idempotency conflict
+          description: Kasus bukan pending, stale case_version, atau konflik status
+        '422':
+          description: Tidak ada delta, fisik recount tidak valid, atau penyesuaian tidak feasible
 
   /api/photo-upload:
     post:

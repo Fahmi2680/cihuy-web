@@ -704,7 +704,7 @@ Constraints:
 | F3 — Shift, Inventory and Catalog | Selesai | Termasuk pemeriksaan/rekonsiliasi shift, katalog, stock_mode |
 | F3-EXT — Delivery, Inventory read-only, shared_pool, recovery 409 | SIAP COMMIT / FINAL; F3 TECHNICALLY CLOSED setelah verifikasi push | Dokumen: `F3_TECHNICAL_CLOSURE_REPORT.md`; UAT/business/academic approval tetap pending |
 | F4 — POS and Payment | RANCANGAN, belum disetujui/dimulai | `F4_EXECUTION_PLAN.md`; OD-EXT-1 pembayaran dan skema v4.2 masih perlu keputusan |
-| F5 — Owner Management | Belum dimulai | Approval/reject discrepancy dan adjustment tetap F5 |
+| F5 — Owner Management | IMPLEMENTASI TEKNIS SELESAI / TECHNIS CLOSURE | Approval/reject-recount discrepancy, adjustment, retur/refund, manajemen akun, dan UI Owner; full backend 209/209, F1 integration 59/59, Vitest 150/150, Playwright 137/137, typecheck/lint/build PASS; UAT final dan persetujuan bisnis/akademik pending |
 | F6 — History, Reports and Reconciliation | Belum diklaim selesai | Histori delivery ada di F3-EXT; laporan/rekonisi lengkap belum diklaim |
 | F7 — Integration, Responsive and Security Hardening | Belum dimulai | |
 | F8 — Optional P1 Features | Tidak dimulai | Foto/PDF opsional |

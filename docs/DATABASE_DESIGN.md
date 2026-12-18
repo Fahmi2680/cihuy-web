@@ -38,7 +38,7 @@ Catatan schema v6 F4:
 - Runtime F4 memakai `PRAGMA user_version=6`; kolom/tabel F4: `rejected_uuid`, `sale.idempotency_key`, `sale.fingerprint` (lihat `backend/schema.py`).
 - `initialize_database` default `user_version=5` bukan F4-ready; deployment F4 harus memakai schema v6 atau menjalankan migrasi v5→v6. Default global tidak diubah karena alasan kompatibilitas.
 - Migrasi v5→v6 fail-closed (`MigrationError`); tidak ada penulisan operasional dan tidak ada penyesuaian otomatis.
-- F5 tetap memakai v6; approval/reject discrepancy, stock adjustment, retur, dan fungsi Owner wajib belum diimplementasikan.
+- F5 memakai v6; approval/reject discrepancy, stock adjustment, retur, dan fungsi Owner telah diimplementasikan pada branch `feature/f5` (`backend/f5.py`, migration v6). UAT final dan persetujuan bisnis/akademik tetap pending.
 
 
 ================================================================================

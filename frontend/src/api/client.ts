@@ -512,6 +512,11 @@ export interface StockMovementResponse { ok: true; stock_movement: StockMovement
 export interface StockDiscrepancyItem {
   id: number
   duty_id: number
+  catalog_id: number | null
+  catalog_name?: string | null
+  catalog_unit?: string | null
+  duty_user?: string | null
+  duty_slot?: string | null
   sys_stock_at_audit: number
   phys_stock_at_audit: number
   diff: number
@@ -520,8 +525,130 @@ export interface StockDiscrepancyItem {
   reported_at: string
   check_status: string
   idempotency_key?: string
+  book_stock: number
+  projected_physical: number
+  pending_delta: number
+  safe_available: number
+  anchor_physical: number
+  anchor_book_stock: number
+  case_version: number
+  counted_system: number | null
+  counted_physical: number | null
+  resolved_by?: string | null
+  resolved_at?: string | null
+  resolution_reason?: string | null
+  superseded_by_id?: number | null
+  event_count?: number
 }
 export interface StockDiscrepancyResponse { ok: true; discrepancies: StockDiscrepancyItem[]; pending_count?: number; total_count?: number; limit?: number }
+export interface DiscrepancyEvent {
+  id: number
+  discrepancy_id: number
+  event: string
+  actor: string
+  event_at: string
+  case_version: number
+  book_snapshot: number
+  projected_snapshot: number
+  pending_delta: number
+  physical_snapshot: number | null
+  note: string | null
+  correction_ref_id: string | null
+}
+export interface DiscrepancyDetailResponse {
+  ok: true
+  discrepancy: StockDiscrepancyItem
+  catalog: {
+    id: number
+    name: string
+    unit: string
+    stock_mode: string
+    is_internal: number
+    is_active: number
+  } | null
+  duty: {
+    id: number
+    user: string
+    slot: string
+    opened: string | null
+    closed: string | null
+    sys_open: number
+    phys_open: number
+    sys_close: number
+    phys_close: number
+  } | null
+  inventory_count: Record<string, unknown> | null
+  events: DiscrepancyEvent[]
+}
+export interface DiscrepancyActionResponse {
+  ok: true
+  discrepancy: StockDiscrepancyItem
+  stock_movement_id?: number
+  pending_delta?: number
+}
+export interface CorrectionItem {
+  id: number
+  sale_id: string | null
+  catalog_id: number
+  catalog_name?: string | null
+  qty: number
+  refund_method: string
+  refund_amount: number
+  stock_movement_id: number | null
+  direction?: string | null
+  sale_status?: string | null
+}
+export interface Correction {
+  id: number
+  reference_type: string
+  reference_id: string
+  reason: string
+  actor: string
+  time: string
+  operation_id: string | null
+  act_koreksi: string
+  refund_method: string
+  refund_amount: number
+  payload_fingerprint: string | null
+  items: CorrectionItem[]
+}
+export interface CorrectionListResponse {
+  ok: true
+  corrections: Correction[]
+}
+export interface CorrectionRequest {
+  action: 'add'
+  operation_id: string
+  reference_type: 'sale' | 'stock_movement'
+  reference_id: string
+  reason: string
+  act_koreksi: 'batal' | 'retur' | 'penyesuaian'
+  refund_method?: string
+  items?: Array<{ catalog_id: number; qty: number; refund_method?: string; refund_amount?: number }>
+  direction?: string
+  qty_kembali?: number
+}
+export interface CorrectionResponse {
+  ok: true
+  duplicate: boolean
+  correction: Correction
+}
+export interface CashierItem {
+  user: string
+  role: string
+  is_active: number
+  active_shift: number
+}
+export interface CashierListResponse {
+  ok: true
+  cashiers: CashierItem[]
+}
+export interface CashierMutationResponse {
+  ok: true
+  user: string
+  role?: string
+  is_active?: number
+}
 
 export function openShift(request: OpenShiftRequest): Promise<OpenShiftResponse | null> {
   return apiPost<OpenShiftResponse>('/open', request)
@@ -607,6 +734,64 @@ export function listStockDiscrepancies(check_status?: string): Promise<StockDisc
     '/stock-discrepancy',
     check_status ? { action: 'list', check_status } : { action: 'list' },
   )
+}
+export function getStockDiscrepancy(caseId: number): Promise<DiscrepancyDetailResponse | null> {
+  return apiPost<DiscrepancyDetailResponse>('/stock-discrepancy', { action: 'get', case_id: caseId })
+}
+export function approveStockDiscrepancy(
+  caseId: number,
+  caseVersion: number,
+  anchorPhysical: number,
+  anchorBookStock: number,
+  reason: string,
+): Promise<DiscrepancyActionResponse | null> {
+  return apiPost<DiscrepancyActionResponse>('/stock-discrepancy', {
+    action: 'approve',
+    case_id: caseId,
+    case_version: caseVersion,
+    anchor_physical: anchorPhysical,
+    anchor_book_stock: anchorBookStock,
+    reason,
+  })
+}
+export function rejectStockDiscrepancy(
+  caseId: number,
+  caseVersion: number,
+  reason: string,
+): Promise<DiscrepancyActionResponse | null> {
+  return apiPost<DiscrepancyActionResponse>('/stock-discrepancy', {
+    action: 'reject',
+    case_id: caseId,
+    case_version: caseVersion,
+    reason,
+  })
+}
+export function recountStockDiscrepancy(
+  caseId: number,
+  physicalQuantity: number,
+  note?: string,
+): Promise<DiscrepancyActionResponse | null> {
+  return apiPost<DiscrepancyActionResponse>('/stock-discrepancy', {
+    action: 'recount',
+    case_id: caseId,
+    physical_quantity: physicalQuantity,
+    note,
+  })
+}
+export function listCorrections(): Promise<CorrectionListResponse | null> {
+  return apiPost<CorrectionListResponse>('/correction', { action: 'list' })
+}
+export function createCorrection(request: CorrectionRequest): Promise<CorrectionResponse | null> {
+  return apiPost<CorrectionResponse>('/correction', request)
+}
+export function listCashiers(): Promise<CashierListResponse | null> {
+  return apiPost<CashierListResponse>('/cashier', { action: 'list' })
+}
+export function addCashier(user: string, password: string, role: 'owner' | 'kasir'): Promise<CashierMutationResponse | null> {
+  return apiPost<CashierMutationResponse>('/cashier', { action: 'add', user, password, role })
+}
+export function updateCashier(user: string, is_active: boolean): Promise<CashierMutationResponse | null> {
+  return apiPost<CashierMutationResponse>('/cashier', { action: 'update', user, is_active })
 }
 
 // F-01: riwayat kiriman read-only. Owner melihat semua KRM cabang PLAJU;

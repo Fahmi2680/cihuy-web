@@ -783,10 +783,10 @@ try:
         )
     finally:
         conn.close()
-    check("Owner cashier not 403 (501 not impl)", status == 501, 'body present')
+    check("Owner cashier management returns 200", status == 200, f"status={status} data={data}")
     check(
-        "Owner cashier not_implemented flag",
-        data.get("not_implemented") is True,
+        "Owner cashier response has no not_implemented flag",
+        data.get("not_implemented") is not True,
         'body present',
     )
 
