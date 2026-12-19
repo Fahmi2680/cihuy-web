@@ -1189,11 +1189,25 @@ owner melihat seluruh cabang. Foto bukti tidak tersedia publik tanpa auth.
   `{ok, report: {gross_sales, tunai, qr, refund_total, net_sales, total,
   transaction_count, item_count, correction_count, stock_adjustment_units,
   pending_discrepancy_count, items[], stock[], refunds[],
-  stock_adjustments[], attribution_policy, generated_at}}`.
+  stock_adjustments[], charts, attribution_policy, generated_at}}`.
+- `charts` (aditif) berisi data grafik dari perhitungan backend yang sama:
+  `{timezone: "Asia/Jakarta", granularity: "hour"|"day", timeline[],
+  payment_composition{tunai, qr, total}, gross_vs_net{gross, net},
+  top_products[{catalog_id, name, quantity, subtotal}],
+  top_products_basis: "gross_quantity_before_returns"}`. Filter `date`
+  menghasilkan bucket per jam (24 bucket); filter `period` menghasilkan bucket
+  per hari (jumlah hari bulan, diisi nol untuk hari tanpa transaksi). Jumlah
+  `gross`, `tunai`, `qr`, `refund`, `net`, dan `transactions` pada timeline
+  harus sama dengan ringkasan laporan. Refund diatribusikan pada
+  `correction.time`; `top_products` adalah penjualan bruto sebelum retur.
 - Semua perhitungan backend, memakai snapshot `sale_item.historical_price`/
   `historical_name`; refund Tunai dihitung sekali pada `correction_item`
   (`refund_method='Tunai'`, `refund_amount>0`), sedangkan koreksi tanpa
   refund dana (`Penyesuaian stok`) hanya memengaruhi stok, bukan omzet.
+- Omzet/bruto memakai total historis `sale_item.subtotal` (bukan uang tunai
+  diterima). `qr` = `sale.qr_amount`; `tunai` = total transaksi − `qr`.
+  `sale.cash_amount` adalah uang tunai yang diserahkan (termasuk kembalian)
+  dan tidak dijumlahkan langsung sebagai omzet.
 - Atribusi usulan teknis: penjualan pada `sale.created`; refund/koreksi pada
   `correction.time` (tanggal kejadian) dengan `original_sale_id`/referensi
   sebagai keterkaitan. Kebijakan ini belum persetujuan bisnis dan dilaporkan

@@ -40,6 +40,7 @@ export function CatalogPage() {
   const toggleDrawer = context?.toggleDrawer ?? (() => {})
   const [products, setProducts] = useState<CatalogItem[]>([])
   const [photoProduct, setPhotoProduct] = useState<CatalogItem | null>(null)
+  const [photoNotice, setPhotoNotice] = useState<string | null>(null)
   const [categories, setCategories] = useState<ProductCategoryItem[]>([])
   const [compositions, setCompositions] = useState<PackageCompositionItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -329,7 +330,7 @@ export function CatalogPage() {
     }
   }
 
-  if (loading) return <LoadingSkeleton rows={8} />
+  if (loading && products.length === 0) return <LoadingSkeleton rows={8} />
 
   const packages = products.filter((p) => p.type === 'paket')
   const components = products.filter((p) => p.is_internal === 1)
@@ -429,7 +430,7 @@ export function CatalogPage() {
                       ) : (
                         <div className="flex items-center gap-gutter-sm">
                           <ProductImage product={p} className="h-10 w-10 rounded border border-border-outline-variant object-cover" />
-                          <Button variant="outline" size="sm" onClick={() => setPhotoProduct(p)} disabled={locked || submitting}>Foto</Button>
+                          <Button variant="outline" size="sm" onClick={() => { setPhotoProduct(p); setPhotoNotice(null) }} disabled={locked || submitting}>Foto</Button>
                         </div>
                       )}
                     </td>
@@ -530,9 +531,9 @@ export function CatalogPage() {
                   <div className="flex max-h-[90vh] w-full max-w-2xl flex-col gap-gutter-md overflow-auto rounded border border-border-outline-variant bg-surface-lowest p-gutter-md">
                     <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
                       <h2 className="font-title text-title-lg">Foto Produk</h2>
-                      <Button type="button" variant="ghost" size="sm" onClick={() => setPhotoProduct(null)}>Tutup</Button>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => { setPhotoProduct(null); setPhotoNotice(null) }}>Tutup</Button>
                     </div>
-                    <CatalogPhotoManager product={activePhotoProduct} onUpdated={() => void load()} />
+                    <CatalogPhotoManager product={activePhotoProduct} onUpdated={() => void load()} notice={photoNotice} onNotice={setPhotoNotice} />
                   </div>
                 </div>
               )}

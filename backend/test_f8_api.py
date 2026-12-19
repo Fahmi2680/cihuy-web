@@ -203,6 +203,22 @@ class F8ApiTests(_ExtBase):
             self.assertEqual(status, 400, body)
             self.assertEqual(self._catalog_row(5)[0], None)
 
+    def test_product_photo_catalog_zero_and_negative_id(self):
+        png = _image_bytes("PNG")
+        with self._running():
+            status, body, _ = self._upload(self.owner, 0, png, "zero.png", "image/png")
+            self.assertEqual(status, 200, body)
+            ref = body["photo_ref"]
+            self.assertEqual(self._catalog_row(0)[0], ref)
+            status, raw, _ = self._get(self.kasir, ref)
+            self.assertEqual(status, 200, raw[:200])
+            status, body, _ = self._call(self.owner, "catalog-photo-delete", {"catalog_id": 0})
+            self.assertEqual(status, 200, body)
+            self.assertIsNone(self._catalog_row(0)[0])
+            status, body, _ = self._upload(self.owner, -1, png, "negative.png", "image/png")
+            self.assertEqual(status, 400, body)
+            self.assertEqual(body["code"], "INVALID_PARAMETER")
+
     def test_invalid_files_dimensions_and_path_traversal(self):
         with self._running():
             valid = _image_bytes("PNG")
@@ -311,7 +327,7 @@ class F8PdfTests(_ExtBase):
     def setUp(self):
         super().setUp()
         with _mode():
-            schema.initialize_database(self.db)
+            schema.initialize_database(self.db, schema_version=7)
         category = self._q("select id from product_category where is_active=1 limit 1")[0]
         self.category_id = int(category[0]) if category else 1
         self._add_catalog(10, "Produk Uji PDF", 10000, 0)
@@ -355,9 +371,70 @@ class F8PdfTests(_ExtBase):
                     (sale_id, historical),
                 )
 
+    def _seed_refund(self, sale_id: str = "PDF-REFUND", reason: str = "Retur pelanggan: makanan di tengah") -> None:
+        with closing(connect_validated(self.db)) as d, d:
+            d.execute(
+                "insert into sale(id,duty_id,seller,branch_id,menu,qty,method,received,"
+                "payment_method,cash_amount,qr_amount,status,confirmed,created) "
+                "values(?,9999,'kasir','PLAJU',0,1,'Tunai',10000,'Tunai',10000,0,'aktif',1,'2026-12-18T10:00:00+07:00')",
+                (sale_id,),
+            )
+            d.execute(
+                "insert into sale_item(sale_id,catalog_id,quantity,historical_price,subtotal,historical_name) "
+                "values(?,10,1,10000,10000,?)",
+                (sale_id, "Produk Uji PDF"),
+            )
+            d.execute(
+                "insert into correction(id,reference_type,reference_id,reason,actor,time,refund_method,refund_amount) "
+                "values(9001,'sale',?,?,'owner','2026-12-18T12:00:00+07:00','Tunai',5000)",
+                (sale_id, reason),
+            )
+            d.execute(
+                "insert into correction_item(correction_id,sale_id,catalog_id,qty,refund_method,refund_amount,direction) "
+                "values(9001,?,10,1,'Tunai',5000,'keluar')",
+                (sale_id,),
+            )
+
     def _pdf(self, auth, body):
         status, raw, headers = _http_raw(self._httpd, "POST", "report-export-pdf", auth, body)
         return status, raw, headers
+
+    def test_pdf_refund_reason_and_shift_filter(self):
+        try:
+            import fitz
+        except ImportError:  # pragma: no cover
+            self.skipTest("PyMuPDF required for PDF visual verification")
+        self._seed_sales(1)
+        long_reason = "Retur pelanggan: " + ("x" * 500) + " Z"
+        self._seed_refund(reason=long_reason)
+        with self._running():
+            status, pdf, _ = self._pdf(self.owner, {"date": "2026-12-18", "shift_id": 9999})
+            self.assertEqual(status, 200)
+            artifacts = Path("docs/evidence/f9-remediation/pdf")
+            artifacts.mkdir(parents=True, exist_ok=True)
+            (artifacts / "pdf-refund-shift.pdf").write_bytes(pdf)
+            doc = fitz.open(stream=pdf, filetype="pdf")
+            for index, page in enumerate(doc, start=1):
+                page.get_pixmap(dpi=110).save(str(artifacts / f"pdf-refund-shift-page-{index}.png"))
+                self.assertLessEqual(page.rect.width, 600)
+                self.assertLessEqual(page.rect.height, 900)
+                for block in page.get_text("blocks"):
+                    x0, y0, x1, y1 = block[:4]
+                    self.assertGreaterEqual(x0, -1)
+                    self.assertGreaterEqual(y0, -1)
+                    self.assertLessEqual(x1, page.rect.width + 1)
+                    self.assertLessEqual(y1, page.rect.height + 1)
+            self.assertGreater(doc.page_count, 1, "PDF refund/shift harus multipage")
+            text = " ".join(page.get_text() for page in doc)
+            normalized = " ".join(text.split())
+            compact = "".join(text.split())
+            reason_compact = "".join(long_reason.split())
+            self.assertIn("Rp5.000", normalized)
+            self.assertIn("Retur pelanggan", normalized)
+            self.assertIn(reason_compact[:80], compact)
+            self.assertIn(reason_compact[-40:], compact)
+            self.assertIn("Shift #9999", normalized)
+            self.assertIn("Agregasi per jam", normalized)
 
     def test_pdf_matches_json_empty_multipage_and_visual_bounds(self):
         try:
@@ -384,6 +461,11 @@ class F8PdfTests(_ExtBase):
             text = "\n".join(page.get_text() for page in doc)
             self.assertIn("Rp800.000", text)
             self.assertIn("Jumlah transaksi", text)
+            self.assertIn("Grafik 1. Tren Penjualan", text)
+            self.assertIn("Grafik 2. Bruto vs Net", text)
+            self.assertIn("Grafik 3. Komposisi Pembayaran", text)
+            self.assertIn("Grafik 4. Produk Terlaris", text)
+            self.assertIn("Grafik 5. Jumlah Transaksi", text)
             self.assertIn("Produk Panjang Nomor 000", text)
             self.assertIn("A&B", text)
             for page in doc:

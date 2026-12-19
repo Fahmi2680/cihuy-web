@@ -688,8 +688,8 @@ scope/audit.
 - Aktor: Owner
 - Prioritas: Must Have
 - Preconditions: Data transaksi tersedia untuk periode yang dipilih.
-- Expected behavior: Laporan menampilkan omset tunai, omset QRIS, total, dan jumlah transaksi per periode.
-- Acceptance criteria: Laporan konsisten dengan data transaksi disimpan; filter per periode dan shift berfungsi.
+- Expected behavior: Laporan menampilkan omset tunai, omset QRIS, total, dan jumlah transaksi per periode; halaman Owner menampilkan grafik tren penjualan (bruto vs net per jam untuk filter tanggal, per hari untuk filter periode), perbandingan bruto vs net, komposisi pembayaran tunai aktual vs QRIS (kombinasi dialokasikan per komponen), top produk terlaris (kuantitas bruto sebelum retur), dan jumlah transaksi. Seluruh grafik memakai data `charts` dari backend F6 yang sama dengan ringkasan.
+- Acceptance criteria: Laporan konsisten dengan data transaksi disimpan; filter per periode dan shift berfungsi; jumlah bucket grafik sama dengan ringkasan bruto, tunai, QRIS, refund, net, dan jumlah transaksi; periode kosong menampilkan nilai nol/empty state yang jelas; grafik responsive desktop/tablet/mobile tanpa overflow.
 - Referensi: PROJECT_SCOPE.md S08, MIGRATION_AUDIT.md §10
 - Status: Web requirement
 
@@ -700,8 +700,8 @@ scope/audit.
 - Aktor: Owner
 - Prioritas: Could Have (P1), target F8
 - Preconditions: Laporan keuangan (P0) tersedia; data transaksi untuk periode yang dipilih.
-- Expected behavior: Ekspor PDF dapat diunduh melalui browser; PDF memuat identitas Dimsum Cihuy, cabang PLAJU, periode, tanggal cetak WIB, bruto, tunai, QRIS, refund, net, jumlah transaksi, rincian produk; format rupiah; A4, multipage, tidak terpotong; laporan kosong ditangani; tanpa layanan PDF eksternal berbayar.
-- Acceptance criteria: PDF dibuka/dicetak; data konsisten dengan preview laporan; filter aktif; multipage/empty valid; Kasir tidak dapat ekspor; perhitungan F6 tidak diulang di frontend.
+- Expected behavior: Ekspor PDF dapat diunduh melalui browser; PDF memuat identitas Dimsum Cihuy, cabang PLAJU, periode, tanggal cetak WIB, bruto, tunai, QRIS, refund, net, jumlah transaksi, rincian produk; format rupiah; A4, multipage, tidak terpotong; laporan kosong ditangani; tanpa layanan PDF eksternal berbayar. PDF memuat KPI cards, logo/brand Dimsum Cihuy, grafik tren, bruto vs net, komposisi pembayaran, produk terlaris, jumlah transaksi, tabel rincian produk, tabel koreksi/refund dengan header berulang, filter aktif, dan nomor halaman.
+- Acceptance criteria: PDF dibuka/dicetak; data konsisten dengan preview laporan; filter aktif; multipage/empty valid; tidak ada clipping/overlap/teks terpotong; Kasir tidak dapat ekspor; perhitungan F6 tidak diulang di frontend.
 - Referensi: PROJECT_SCOPE.md S10, MIGRATION_AUDIT.md §10
 - Status: Target F8 — teknis 19 Des 2026
 

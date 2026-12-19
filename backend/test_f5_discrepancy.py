@@ -391,12 +391,14 @@ class F5CorrectionTests(_ExtBase):
 
     def _seed_sale(self, sale_id: str, catalog_id: int, qty: int, price: int,
                    cash: int, qr: int = 0) -> str:
+        method = "QRIS" if cash == 0 and qr > 0 else ("Kombinasi" if qr > 0 else "Tunai")
+        legacy_method = "QRIS" if method == "QRIS" else "Tunai"
         with closing(connect_validated(self.db)) as d, d:
             d.execute(
                 "insert into sale(id,menu,qty,method,received,duty_id,seller,branch_id,"
                 "payment_method,cash_amount,qr_amount,status) "
-                "values(?,?,?,'Tunai',?,(select max(id) from duty),'kasir','PLAJU','Tunai',?,?, 'aktif')",
-                (sale_id, "uji", int(qty), int(cash + qr), int(cash), int(qr)),
+                "values(?,?,?,?,?,(select max(id) from duty),'kasir','PLAJU',?,?,?, 'aktif')",
+                (sale_id, "uji", int(qty), legacy_method, int(cash + qr), method, int(cash), int(qr)),
             )
             d.execute(
                 "insert into sale_item(sale_id,catalog_id,quantity,historical_price,subtotal) "
@@ -529,8 +531,8 @@ class F5CorrectionTests(_ExtBase):
     def test_concurrent_refunds_and_returns_are_capped(self):
         self._server()
         owner = self._owner()
-        self._seed_sale("S10", 100, 2, 10000, 10000)
-        self._seed_sale("S11", 100, 1, 10000, 10000)
+        self._seed_sale("S10", 100, 1, 10000, 10000)
+        self._seed_sale("S11", 100, 2, 10000, 10000, qr=10000)
         before_stock = self._stock(100)
         barrier = threading.Barrier(4)
 
@@ -735,6 +737,206 @@ class F5CorrectionTests(_ExtBase):
         self.assertEqual(status, 422)
         self.assertEqual(res3["code"], "INVALID_DIRECTION")
         self.assertEqual(self._stock(104), 95)
+
+    def _seed_catalog_zero_sale(self, sale_id: str = "S-CAT0") -> None:
+        self._seed_sale(sale_id, 0, 2, 20000, 15000, 25000)
+        with closing(connect_validated(self.db)) as d, d:
+            d.execute(
+                "insert into stock_movement(branch_id,catalog_id,type,quantity,actor,reference_id,reason) "
+                "values('PLAJU',5,'keluar',16,'kasir',?,'Penjualan')",
+                (sale_id,),
+            )
+
+    def test_catalog_zero_partial_return_cash_refund_replay_and_history(self):
+        self._server()
+        owner = self._owner()
+        self._seed_catalog_zero_sale()
+        before_component = self._stock(5)
+        body = self._return_body(
+            "op-cat0-refund", "S-CAT0", 1, method="Tunai", catalog_id=0,
+            items=[{"catalog_id": 0, "qty": 1, "refund_method": "Tunai", "refund_amount": 5000}],
+        )
+        status, res = self._call(owner, "correction", body)
+        self.assertEqual(status, 200, res)
+        self.assertFalse(res["duplicate"])
+        corr = res["correction"]
+        self.assertEqual(corr["reference_id"], "S-CAT0")
+        self.assertEqual(corr["refund_amount"], 5000)
+        self.assertEqual(corr["refund_method"], "Campuran")
+        by_catalog = {int(item["catalog_id"]): item for item in corr["items"]}
+        self.assertEqual(by_catalog[0]["refund_method"], "Tunai")
+        self.assertEqual(by_catalog[0]["refund_amount"], 5000)
+        self.assertEqual(by_catalog[0]["qty"], 1)
+        self.assertIsNone(by_catalog[0]["stock_movement_id"])
+        self.assertEqual(by_catalog[5]["qty"], 8)
+        self.assertEqual(by_catalog[5]["refund_method"], "Penyesuaian stok")
+        self.assertIsNotNone(by_catalog[5]["stock_movement_id"])
+        self.assertEqual(self._stock(5), before_component + 8)
+        self.assertEqual(self._q("select status from sale where id='S-CAT0'")[0][0], "aktif")
+        self.assertEqual(self._corrections()[0][3:], ("Campuran", 5000))
+
+        moves_before = len(self._movements(5))
+        status, replay = self._call(owner, "correction", body)
+        self.assertEqual(status, 200, replay)
+        self.assertTrue(replay["duplicate"])
+        self.assertEqual(replay["correction"]["id"], corr["id"])
+        self.assertEqual(len(self._corrections()), 1)
+        self.assertEqual(len(self._movements(5)), moves_before)
+        self.assertEqual(self._stock(5), before_component + 8)
+
+        tampered = dict(body, items=[{"catalog_id": 0, "qty": 2, "refund_method": "Tunai", "refund_amount": 5000}])
+        status, conflict = self._call(owner, "correction", tampered)
+        self.assertEqual(status, 409, conflict)
+        self.assertEqual(conflict["code"], "IDEMPOTENCY_CONFLICT")
+        self.assertEqual(len(self._corrections()), 1)
+
+    def test_catalog_zero_partial_stock_adjustment_keeps_inactive_history_correctable(self):
+        self._server()
+        owner = self._owner()
+        self._seed_catalog_zero_sale()
+        with closing(connect_validated(self.db)) as d, d:
+            d.execute("update catalog set is_active=0 where id=0")
+        before_component = self._stock(5)
+        body = self._return_body(
+            "op-cat0-stock", "S-CAT0", 1, method="Penyesuaian stok", catalog_id=0,
+        )
+        status, res = self._call(owner, "correction", body)
+        self.assertEqual(status, 200, res)
+        corr = res["correction"]
+        self.assertEqual(corr["refund_method"], "Penyesuaian stok")
+        self.assertEqual(corr["refund_amount"], 0)
+        by_catalog = {int(item["catalog_id"]): item for item in corr["items"]}
+        self.assertEqual(list(by_catalog), [5])
+        self.assertEqual(by_catalog[5]["qty"], 8)
+        self.assertEqual(self._stock(5), before_component + 8)
+        self.assertEqual(self._q("select status from sale where id='S-CAT0'")[0][0], "aktif")
+
+    def test_catalog_zero_repeated_partial_returns_restore_exact_historical_stock(self):
+        self._server()
+        owner = self._owner()
+        # 3 paket asli, historis 7 unit komponen; pembagian tidak bulat.
+        self._seed_sale("S-PART", 0, 3, 20000, 0, 60000)
+        with closing(connect_validated(self.db)) as d, d:
+            d.execute(
+                "insert into stock_movement(branch_id,catalog_id,type,quantity,actor,reference_id,reason) "
+                "values('PLAJU',5,'keluar',7,'kasir','S-PART','Penjualan')"
+            )
+        before = self._stock(5)
+        quantities = []
+        for index in range(3):
+            status, res = self._call(
+                owner,
+                "correction",
+                self._return_body(
+                    f"op-cat0-part-{index}", "S-PART", 1,
+                    method="Penyesuaian stok", catalog_id=0,
+                ),
+            )
+            self.assertEqual(status, 200, res)
+            item = next(i for i in res["correction"]["items"] if int(i["catalog_id"]) == 5)
+            quantities.append(int(item["qty"]))
+        self.assertEqual(quantities, [2, 3, 2], quantities)
+        self.assertEqual(self._stock(5), before + 7)
+        self.assertEqual(len(self._corrections()), 3)
+
+    def test_catalog_zero_mixed_sale_shared_package_is_fail_closed(self):
+        self._server()
+        owner = self._owner()
+        self._seed_sale("S-MIX", 0, 1, 50000, 50000)
+        self._seed_catalog(300, "Uji Campuran", 10000, 100)
+        with closing(connect_validated(self.db)) as d, d:
+            d.execute(
+                "insert into sale_item(sale_id,catalog_id,quantity,historical_price,subtotal) "
+                "values('S-MIX',300,1,10000,10000)"
+            )
+            d.execute(
+                "insert into stock_movement(branch_id,catalog_id,type,quantity,actor,reference_id,reason) "
+                "values('PLAJU',5,'keluar',8,'kasir','S-MIX','Penjualan')"
+            )
+        before = self._stock(5)
+        status, res = self._call(
+            owner,
+            "correction",
+            self._return_body(
+                "op-cat0-mixed", "S-MIX", 1,
+                method="Penyesuaian stok", catalog_id=0,
+            ),
+        )
+        self.assertEqual(status, 200, res)
+        self.assertEqual(
+            [int(item["catalog_id"]) for item in res["correction"]["items"]],
+            [5],
+        )
+        self.assertEqual(self._stock(5), before + 8)
+        self.assertEqual(self._stock(300), 100)
+        self.assertEqual(self._corrections()[0][1], "op-cat0-mixed")
+
+    def test_catalog_zero_multiple_package_lines_are_fail_closed(self):
+        self._server()
+        owner = self._owner()
+        self._seed_sale("S-MULTI", 0, 1, 50000, 50000)
+        self._seed_catalog(400, "Paket Lain", 50000, 0, mode="shared_pool")
+        with closing(connect_validated(self.db)) as d, d:
+            d.execute(
+                "insert into sale_item(sale_id,catalog_id,quantity,historical_price,subtotal) "
+                "values('S-MULTI',400,1,50000,50000)"
+            )
+            d.execute(
+                "insert into stock_movement(branch_id,catalog_id,type,quantity,actor,reference_id,reason) "
+                "values('PLAJU',5,'keluar',16,'kasir','S-MULTI','Penjualan')"
+            )
+        before = self._stock(5)
+        status, res = self._call(
+            owner,
+            "correction",
+            self._return_body(
+                "op-cat0-multi", "S-MULTI", 1,
+                method="Penyesuaian stok", catalog_id=0,
+            ),
+        )
+        self.assertEqual(status, 422, res)
+        self.assertEqual(res["code"], "PACKAGE_COMPOSITION_REVIEW")
+        self.assertEqual(self._stock(5), before)
+        self.assertEqual(self._corrections(), [])
+
+    def test_catalog_zero_invalid_ids_and_limits_are_rejected(self):
+        self._server()
+        owner = self._owner()
+        self._seed_catalog_zero_sale()
+        before_component = self._stock(5)
+        for index, bad in enumerate((-1, "abc", "", 1.5, True, None)):
+            body = self._return_body(
+                f"op-cat0-invalid-{index}", "S-CAT0", 1, method="Tunai", catalog_id=0,
+                items=[{"catalog_id": bad, "qty": 1, "refund_method": "Tunai"}],
+            )
+            status, res = self._call(owner, "correction", body)
+            self.assertEqual(status, 422, (bad, res))
+            self.assertEqual(res["code"], "INVALID_INPUT", (bad, res))
+        self.assertEqual(self._corrections(), [])
+        self.assertEqual(self._stock(5), before_component)
+
+        over_qty = self._return_body("op-cat0-over", "S-CAT0", 3, method="Tunai", catalog_id=0)
+        status, res = self._call(owner, "correction", over_qty)
+        self.assertEqual(status, 422, res)
+        self.assertEqual(res["code"], "RETURN_EXCEEDS_SOLD")
+
+        over_paid = self._return_body(
+            "op-cat0-overpaid", "S-CAT0", 1, method="Tunai", catalog_id=0,
+            items=[{"catalog_id": 0, "qty": 1, "refund_method": "Tunai", "refund_amount": 16000}],
+        )
+        status, res = self._call(owner, "correction", over_paid)
+        self.assertEqual(status, 422, res)
+        self.assertEqual(res["code"], "REFUND_EXCEEDS_PAID")
+
+        over_value = self._return_body(
+            "op-cat0-overvalue", "S-CAT0", 1, method="Tunai", catalog_id=0,
+            items=[{"catalog_id": 0, "qty": 1, "refund_method": "Tunai", "refund_amount": 25000}],
+        )
+        status, res = self._call(owner, "correction", over_value)
+        self.assertEqual(status, 422, res)
+        self.assertEqual(res["code"], "REFUND_AMOUNT_MISMATCH")
+        self.assertEqual(self._corrections(), [])
+        self.assertEqual(self._stock(5), before_component)
 
     def test_correction_atomicity_rolls_back_failed_attempt(self):
         self._server()

@@ -27,7 +27,12 @@ def _utc_bounds(field, text):
 
 
 def sales_report(d, filters, *, seller=None):
-    """Amounts are net stored tenders (cash_amount/qr_amount), never cash received or current prices."""
+    """Amounts use historical sale_item subtotals; cash = total - qr_amount.
+
+    This keeps cash tenders (cash_amount, which may include change) out of
+    revenue. QRIS is the actual QR portion; the remaining transaction value is
+    cash collected after change.
+    """
     try:
         if filters.keys() - {'date', 'period', 'shift_id', 'branch_id'}:
             raise ValueError('Filter laporan tidak dikenal')
@@ -51,12 +56,16 @@ def sales_report(d, filters, *, seller=None):
                 where.append('s.created >= ? AND s.created < ?')
         scope = ' WHERE ' + ' AND '.join(where)
         # Count before joining line items: a two-item split sale is one sale.
-        cash, qr, count = d.execute('SELECT coalesce(sum(s.cash_amount),0), coalesce(sum(s.qr_amount),0), count(*) '
-                                'FROM sale s' + scope, params).fetchone()
+        cash, qr, count = d.execute(
+            'SELECT coalesce(sum(coalesce((SELECT sum(i.subtotal) FROM sale_item i WHERE i.sale_id=s.id), '
+            's.cash_amount+s.qr_amount) - s.qr_amount),0), '
+            'coalesce(sum(s.qr_amount),0), count(*) '
+            'FROM sale s' + scope, params).fetchone()
         rows = d.execute(
             'SELECT s.id,s.duty_id shift_id,s.seller,'
             "strftime('%Y-%m-%dT%H:%M:%SZ',s.created) created,s.payment_method,s.cash_amount,s.qr_amount,"
-            '(s.cash_amount+s.qr_amount) total FROM sale s' + scope +
+            'coalesce((SELECT sum(i.subtotal) FROM sale_item i WHERE i.sale_id=s.id), '
+            's.cash_amount+s.qr_amount) total FROM sale s' + scope +
             ' ORDER BY s.created DESC,s.rowid DESC LIMIT 10', params)
         items = d.execute(
             'SELECT coalesce(i.historical_name,c.name),sum(i.quantity) FROM sale s '

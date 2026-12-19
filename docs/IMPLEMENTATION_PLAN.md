@@ -883,3 +883,18 @@ Conditions:
 4. No npm install, no React initialization, no backend changes, no database mutations performed in Stage 6.
 
 STOP after completing Stage 6. Wait for user authorization before beginning Stage 7 or implementing F0.
+
+================================================================================
+21. ADDENDUM — FINAL PRE-UAT REPORT VISUALIZATION (19 Desember 2026)
+================================================================================
+Scope addendum disetujui pengguna setelah remediasi FIX-01..FIX-05:
+- Laporan Owner menampilkan grafik tren penjualan (bruto vs net), perbandingan
+  bruto vs net, komposisi pembayaran tunai aktual vs QRIS, top produk terlaris,
+  dan jumlah transaksi; data berasal dari `charts` aditif backend F6.
+- PDF ReportLab memuat KPI cards, logo/brand, lima grafik, tabel rincian produk,
+  tabel koreksi/refund dengan header berulang, wrapping, filter aktif, dan nomor
+  halaman; kontrol akses Owner-only dipertahankan.
+- Seed demo dan verifier diperbarui untuk audit inventory penutupan seluruh stock
+  holder independent (7.300 baris duty_inventory_count) serta kompatibilitas
+  view summary pada database v7 existing.
+Implementasi dan regression mengikuti gate F7; UAT pengguna nyata tetap pending.

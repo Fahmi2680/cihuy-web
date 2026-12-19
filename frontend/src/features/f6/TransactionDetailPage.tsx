@@ -71,6 +71,9 @@ export function TransactionDetailPage() {
   const items = data?.items ?? []
   const corrections = data?.corrections ?? []
   const evidence = data?.evidence
+  const saleTotal = Number(data?.totals?.gross ?? sale.total ?? 0)
+  const qrCollected = Number(sale.qr_amount ?? 0)
+  const cashCollected = saleTotal - qrCollected
 
   return (
     <div>
@@ -86,7 +89,7 @@ export function TransactionDetailPage() {
                 <h2 className="font-title text-title-lg">#{text(sale.id ?? sale.sale_id ?? sale.sale_key)}</h2>
                 <StatusBadge variant={sale.status === 'batal' ? 'warning' : 'success'}>{text(sale.status)}</StatusBadge>
                 <span className="font-body text-body-sm">{formatWib(String(sale.created_at ?? sale.created))}</span>
-                <span className="font-body text-body-sm">{text(sale.seller ?? sale.operator)} • {text(sale.payment_method)} • tunai {formatRupiah(Number(sale.cash_amount ?? 0))} • QRIS {formatRupiah(Number(sale.qr_amount ?? 0))}</span>
+                <span className="font-body text-body-sm">{text(sale.seller ?? sale.operator)} • {text(sale.payment_method)} • tunai {formatRupiah(cashCollected)} • QRIS {formatRupiah(qrCollected)}</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm font-body text-body-sm">
                 <div><span className="text-on-surface-variant">Bruto:</span> {formatRupiah(Number(data.totals.gross ?? sale.total ?? 0))}</div>

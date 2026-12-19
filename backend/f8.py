@@ -73,8 +73,8 @@ def _clean_id(value: Any, name: str = "catalog_id") -> int:
         catalog_id = int(value.strip())
     else:
         raise F8Error(400, "INVALID_PARAMETER", f"{name} harus bilangan bulat")
-    if catalog_id <= 0:
-        raise F8Error(400, "INVALID_PARAMETER", f"{name} harus lebih dari nol")
+    if catalog_id < 0:
+        raise F8Error(400, "INVALID_PARAMETER", f"{name} harus bilangan bulat tidak negatif")
     return catalog_id
 
 
@@ -470,6 +470,7 @@ def _pdf_report_data(report: dict[str, Any]) -> dict[str, Any]:
         "items": report.get("items") or [],
         "refunds": report.get("refunds") or [],
         "stock_adjustments": report.get("stock_adjustments") or [],
+        "charts": report.get("charts") or {},
         "attribution_policy": report.get("attribution_policy", ""),
     }
 
@@ -487,11 +488,16 @@ def _pdf_styles():
         "margin": 16 * mm,
         "title": ParagraphStyle(
             "F8Title", parent=base["Title"], fontName="Helvetica-Bold",
-            fontSize=17, leading=21, alignment=TA_CENTER, spaceAfter=4,
+            fontSize=16, leading=20, alignment=TA_LEFT, spaceAfter=2,
+            textColor=colors.HexColor("#C0000A"),
         ),
         "subtitle": ParagraphStyle(
             "F8Subtitle", parent=base["Normal"], fontName="Helvetica",
-            fontSize=9.5, leading=12, alignment=TA_CENTER, textColor=colors.HexColor("#444444"),
+            fontSize=8.8, leading=11.5, alignment=TA_LEFT, textColor=colors.HexColor("#444444"),
+        ),
+        "kpi": ParagraphStyle(
+            "F8Kpi", parent=base["Normal"], fontName="Helvetica",
+            fontSize=7, leading=10,
         ),
         "h2": ParagraphStyle(
             "F8H2", parent=base["Heading2"], fontName="Helvetica-Bold",
@@ -524,7 +530,7 @@ def _pdf_styles():
     }
 
 
-def _pdf_table(data: list[list[Any]], col_widths, styles: dict[str, Any], header: bool = True) -> Any:
+def _pdf_table(data: list[list[Any]], col_widths, styles: dict[str, Any], header: bool = True, right_cols: set[int] | None = None) -> Any:
     from reportlab.lib import colors
     from reportlab.platypus import Paragraph, Table, TableStyle
 
@@ -535,7 +541,7 @@ def _pdf_table(data: list[list[Any]], col_widths, styles: dict[str, Any], header
             if isinstance(value, str):
                 if header and row_index == 0:
                     style = styles["cell_bold"]
-                elif col_index >= len(row) - 2:
+                elif (col_index in right_cols) if right_cols is not None else (col_index >= len(row) - 2):
                     style = styles["cell_right"]
                 else:
                     style = styles["cell"]
@@ -558,42 +564,366 @@ def _pdf_table(data: list[list[Any]], col_widths, styles: dict[str, Any], header
     return table
 
 
+def _short_rupiah(value: float) -> str:
+    absolute = abs(float(value))
+    prefix = "-" if value < 0 else ""
+    if absolute >= 1_000_000_000:
+        return f"{prefix}Rp{absolute / 1_000_000_000:.1f}".replace(".", ",") + " M"
+    if absolute >= 1_000_000:
+        return f"{prefix}Rp{absolute / 1_000_000:.1f}".replace(".", ",") + " jt"
+    if absolute >= 1_000:
+        return f"{prefix}Rp{absolute / 1_000:.0f} rb"
+    return f"{prefix}Rp{absolute:.0f}"
+
+
+def _nice_chart_max(value: float) -> float:
+    if value <= 0:
+        return 1.0
+    exponent = 0
+    scaled = float(value)
+    while scaled >= 10:
+        scaled /= 10
+        exponent += 1
+    nice = 1 if scaled <= 1 else 2 if scaled <= 2 else 5 if scaled <= 5 else 10
+    return nice * (10 ** exponent)
+
+
+def _chart_legend(drawing: Any, x: float, y: float, items: list[tuple[str, str]], *,
+                  font_size: float = 6.5) -> None:
+    from reportlab.graphics.shapes import Rect, String
+    from reportlab.lib import colors
+    for index, (label, color) in enumerate(items):
+        xx = x + index * 22 * 2.83465
+        drawing.add(Rect(xx, y, 4.5, 4.5, fillColor=colors.HexColor(color), strokeColor=None))
+        drawing.add(String(xx + 6, y, label, fontName="Helvetica", fontSize=font_size,
+                           fillColor=colors.HexColor("#444444")))
+
+
+def _pdf_kpi_cards(data: dict[str, Any], styles: dict[str, Any]) -> Any:
+    from reportlab.lib import colors
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, Table, TableStyle
+
+    def card(label: str, value: str, color: str) -> Paragraph:
+        markup = (
+            f'<font size="6.8" color="#52525B">{label}</font><br/>'
+            f'<font size="11.5" color="{color}"><b>{value}</b></font>'
+        )
+        return Paragraph(markup, styles["kpi"])
+
+    cards = [
+        [card("Penjualan bruto", _format_rupiah(data["gross_sales"]), "#C0000A"),
+         card("Penjualan bersih (net)", _format_rupiah(data["net_sales"]), "#15803D"),
+         card("Jumlah transaksi", _format_number(data["transaction_count"]), "#18181B")],
+        [card("Tunai", _format_rupiah(data["tunai"]), "#C0000A"),
+         card("QRIS", _format_rupiah(data["qr"]), "#0369A1"),
+         card("Refund", _format_rupiah(data["refund_total"]), "#B45309")],
+    ]
+    table = Table(cards, colWidths=[178 / 3 * mm, 178 / 3 * mm, 178 / 3 * mm], rowHeights=[16 * mm, 16 * mm])
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8F9FA")),
+        ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#E4E4E7")),
+        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#E4E4E7")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 7),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    return table
+
+
+def _pdf_chart_trend(charts: dict[str, Any]):
+    from reportlab.graphics.shapes import Drawing, Line, PolyLine, Rect, String
+    from reportlab.lib import colors
+    from reportlab.lib.units import mm
+
+    width, height = 165 * mm, 58 * mm
+    drawing = Drawing(width, height)
+    timeline = charts.get("timeline") or []
+    granularity = charts.get("granularity") or "hour"
+    primary = colors.HexColor("#C0000A")
+    success = colors.HexColor("#15803D")
+    grid = colors.HexColor("#E4E4E7")
+    muted = colors.HexColor("#52525B")
+    text_color = colors.HexColor("#18181B")
+    drawing.add(String(0, height - 9, "Grafik 1. Tren Penjualan (Bruto vs Net)", fontName="Helvetica-Bold", fontSize=8.5, fillColor=text_color))
+    no_refund = all(int(p.get("refund") or 0) == 0 for p in timeline)
+    subtitle = f"Agregasi per {'jam' if granularity == 'hour' else 'hari'} • WIB"
+    if no_refund and timeline:
+        subtitle += " • Bruto = Net (refund 0)"
+    drawing.add(String(0, height - 18, subtitle, fontName="Helvetica", fontSize=6.5, fillColor=muted))
+    _chart_legend(drawing, 118 * mm, height - 13, [("Bruto", "#C0000A"), ("Net", "#15803D")], font_size=6.5)
+    left, right, top, bottom = 42 * mm, width - 8 * mm, height - 27 * mm, 15 * mm
+    plot_w, plot_h = right - left, top - bottom
+    y_max = _nice_chart_max(max([1] + [max(p.get("gross", 0), p.get("net", 0)) for p in timeline]))
+    for step_index in range(5):
+        fraction = step_index / 4
+        yy = bottom + fraction * plot_h
+        drawing.add(Line(left, yy, right, yy, strokeColor=grid, strokeWidth=0.5))
+        drawing.add(String(left - 2 * mm, yy - 2, _short_rupiah(y_max * fraction), fontName="Helvetica", fontSize=5.8, fillColor=muted, textAnchor="end"))
+    drawing.add(Line(left, bottom, left, top, strokeColor=muted, strokeWidth=0.6))
+    drawing.add(Line(left, bottom, right, bottom, strokeColor=muted, strokeWidth=0.6))
+    if not timeline:
+        drawing.add(String(left + plot_w / 2, bottom + plot_h / 2, "Tidak ada transaksi", fontName="Helvetica", fontSize=8, fillColor=muted, textAnchor="middle"))
+        return drawing
+    count = len(timeline)
+    step = max(1, (count + 7) // 8)
+    points_gross = []
+    points_net = []
+    for index, point in enumerate(timeline):
+        xx = left + (index / (count - 1) * plot_w if count > 1 else plot_w / 2)
+        gross_y = bottom + (int(point.get("gross", 0)) / y_max) * plot_h
+        net_y = bottom + (int(point.get("net", 0)) / y_max) * plot_h
+        points_gross.append((xx, gross_y))
+        points_net.append((xx, net_y))
+        if index % step == 0:
+            drawing.add(String(xx, bottom - 8, str(point.get("label", "")), fontName="Helvetica", fontSize=5.8, fillColor=muted, textAnchor="middle"))
+    if len(points_gross) > 1:
+        drawing.add(PolyLine(points_gross, strokeColor=primary, strokeWidth=1.4, strokeLineJoin=1))
+        drawing.add(PolyLine(points_net, strokeColor=success, strokeWidth=1.4, strokeLineJoin=1))
+    else:
+        drawing.add(PolyLine(points_gross + points_gross, strokeColor=primary, strokeWidth=1.4))
+        drawing.add(PolyLine(points_net + points_net, strokeColor=success, strokeWidth=1.4))
+    if max([p.get("gross", 0) for p in timeline] + [0]) == 0:
+        drawing.add(String(left + plot_w / 2, bottom + plot_h / 2, "Tidak ada transaksi", fontName="Helvetica", fontSize=7, fillColor=muted, textAnchor="middle"))
+    return drawing
+
+
+def _pdf_chart_gross_net(charts: dict[str, Any]):
+    from reportlab.graphics.shapes import Drawing, Line, Rect, String
+    from reportlab.lib import colors
+    from reportlab.lib.units import mm
+
+    width, height = 84 * mm, 55 * mm
+    drawing = Drawing(width, height)
+    gross = int((charts.get("gross_vs_net") or {}).get("gross") or 0)
+    net = int((charts.get("gross_vs_net") or {}).get("net") or 0)
+    primary = colors.HexColor("#C0000A")
+    success = colors.HexColor("#15803D")
+    grid = colors.HexColor("#E4E4E7")
+    muted = colors.HexColor("#52525B")
+    text_color = colors.HexColor("#18181B")
+    drawing.add(String(0, height - 9, "Grafik 2. Bruto vs Net", fontName="Helvetica-Bold", fontSize=8.5, fillColor=text_color))
+    _chart_legend(drawing, 44 * mm, height - 13, [("Bruto", "#C0000A"), ("Net", "#15803D")], font_size=6)
+    left, right, top, bottom = 28 * mm, width - 5 * mm, height - 24 * mm, 12 * mm
+    plot_w, plot_h = right - left, top - bottom
+    y_max = _nice_chart_max(max(1, gross, net))
+    for step_index in range(3):
+        yy = bottom + (step_index / 2) * plot_h
+        drawing.add(Line(left, yy, right, yy, strokeColor=grid, strokeWidth=0.5))
+        drawing.add(String(left - 1.5 * mm, yy - 2, _short_rupiah(y_max * step_index / 2), fontName="Helvetica", fontSize=5.5, fillColor=muted, textAnchor="end"))
+    drawing.add(Line(left, bottom, left, top, strokeColor=muted, strokeWidth=0.6))
+    bars = [("Bruto", gross, primary), ("Net", net, success)]
+    bar_w = 16 * mm
+    for index, (label, value, color) in enumerate(bars):
+        cx = left + plot_w * (0.3 + index * 0.4)
+        bar_h = (value / y_max) * plot_h if y_max else 0
+        drawing.add(Rect(cx - bar_w / 2, bottom, bar_w, max(bar_h, 0.8), fillColor=color, strokeColor=None))
+        drawing.add(String(cx, bottom + max(bar_h, 0.8) + 2.5, _short_rupiah(value), fontName="Helvetica", fontSize=6, fillColor=text_color, textAnchor="middle"))
+        drawing.add(String(cx, bottom - 8, label, fontName="Helvetica", fontSize=6.5, fillColor=muted, textAnchor="middle"))
+    return drawing
+
+
+def _pdf_chart_payment(charts: dict[str, Any]):
+    from reportlab.graphics.shapes import Circle, Drawing, Rect, String, Wedge
+    from reportlab.lib import colors
+    from reportlab.lib.units import mm
+
+    width, height = 84 * mm, 55 * mm
+    drawing = Drawing(width, height)
+    composition = charts.get("payment_composition") or {}
+    tunai = max(0, int(composition.get("tunai") or 0))
+    qr = max(0, int(composition.get("qr") or 0))
+    total = tunai + qr
+    primary = colors.HexColor("#C0000A")
+    info = colors.HexColor("#0369A1")
+    muted = colors.HexColor("#52525B")
+    text_color = colors.HexColor("#18181B")
+    drawing.add(String(0, height - 9, "Grafik 3. Komposisi Pembayaran", fontName="Helvetica-Bold", fontSize=8.5, fillColor=text_color))
+    cx, cy, radius = 29 * mm, 24 * mm, 18 * mm
+    if total <= 0:
+        drawing.add(Circle(cx, cy, radius, fillColor=None, strokeColor=colors.HexColor("#E4E4E7"), strokeWidth=7))
+        drawing.add(String(cx, cy - 2, "Rp0", fontName="Helvetica-Bold", fontSize=8, fillColor=text_color, textAnchor="middle"))
+    else:
+        cash_angle = (tunai / total) * 360
+        if cash_angle > 0:
+            drawing.add(Wedge(cx, cy, radius, 0, cash_angle, fillColor=primary, strokeColor=colors.white, strokeWidth=1))
+        if cash_angle < 360:
+            drawing.add(Wedge(cx, cy, radius, cash_angle, 360, fillColor=info, strokeColor=colors.white, strokeWidth=1))
+        hole = radius * 0.56
+        drawing.add(Circle(cx, cy, hole, fillColor=colors.white, strokeColor=colors.white, strokeWidth=1))
+        drawing.add(String(cx, cy + 1.5, "Total", fontName="Helvetica", fontSize=5.8, fillColor=muted, textAnchor="middle"))
+        drawing.add(String(cx, cy - 6, _short_rupiah(total), fontName="Helvetica-Bold", fontSize=6.5, fillColor=text_color, textAnchor="middle"))
+    drawing.add(Rect(52 * mm, 29 * mm, 4.5, 4.5, fillColor=primary, strokeColor=None))
+    drawing.add(String(58 * mm, 29 * mm, f"Tunai  {_short_rupiah(tunai)}", fontName="Helvetica", fontSize=6.3, fillColor=text_color))
+    drawing.add(Rect(52 * mm, 21 * mm, 4.5, 4.5, fillColor=info, strokeColor=None))
+    drawing.add(String(58 * mm, 21 * mm, f"QRIS  {_short_rupiah(qr)}", fontName="Helvetica", fontSize=6.3, fillColor=text_color))
+    drawing.add(String(52 * mm, 12 * mm, "Tunai setelah kembalian;", fontName="Helvetica", fontSize=5.4, fillColor=muted))
+    drawing.add(String(52 * mm, 7 * mm, "kombinasi dialokasikan.", fontName="Helvetica", fontSize=5.4, fillColor=muted))
+    return drawing
+
+
+def _pdf_chart_top_products(charts: dict[str, Any]):
+    from reportlab.graphics.shapes import Drawing, Rect, String
+    from reportlab.lib import colors
+    from reportlab.lib.units import mm
+
+    products = (charts.get("top_products") or [])[:10]
+    row_h = 4.6 * mm
+    width = 165 * mm
+    height = max(30 * mm, 20 * mm + max(1, len(products)) * row_h)
+    drawing = Drawing(width, height)
+    primary = colors.HexColor("#C0000A")
+    muted = colors.HexColor("#52525B")
+    text_color = colors.HexColor("#18181B")
+    drawing.add(String(0, height - 9, "Grafik 4. Produk Terlaris (Top 10, nilai bruto)", fontName="Helvetica-Bold", fontSize=8.5, fillColor=text_color))
+    drawing.add(String(0, height - 17, "Kuantitas bruto sebelum retur/koreksi • nilai penjualan historis", fontName="Helvetica", fontSize=6.3, fillColor=muted))
+    if not products:
+        drawing.add(String(10 * mm, height / 2, "Tidak ada data produk", fontName="Helvetica", fontSize=8, fillColor=muted))
+        return drawing
+    label_w = 47 * mm
+    value_w = 26 * mm
+    bar_max = width - label_w - value_w - 4 * mm
+    max_value = max(1, max(int(p.get("subtotal") or 0) for p in products))
+    y = height - 24 * mm
+    for product in products:
+        name = str(product.get("name") or f"Produk #{product.get('catalog_id')}")
+        if len(name) > 30:
+            name = name[:29] + "…"
+        qty = int(product.get("quantity") or 0)
+        subtotal = int(product.get("subtotal") or 0)
+        bar_w = max(1.5, (subtotal / max_value) * bar_max)
+        drawing.add(String(label_w - 2 * mm, y + 1.2 * mm, name, fontName="Helvetica", fontSize=6.3, fillColor=text_color, textAnchor="end"))
+        drawing.add(Rect(label_w, y, bar_w, 3.4 * mm, fillColor=primary, strokeColor=None))
+        drawing.add(String(label_w + bar_w + 2 * mm, y + 1.2 * mm, f"{_short_rupiah(subtotal)} • {qty}", fontName="Helvetica", fontSize=5.9, fillColor=muted))
+        y -= row_h
+    return drawing
+
+
+def _pdf_chart_transactions(charts: dict[str, Any]):
+    from reportlab.graphics.shapes import Drawing, Line, Rect, String
+    from reportlab.lib import colors
+    from reportlab.lib.units import mm
+
+    width, height = 165 * mm, 44 * mm
+    drawing = Drawing(width, height)
+    timeline = charts.get("timeline") or []
+    muted = colors.HexColor("#52525B")
+    grid = colors.HexColor("#E4E4E7")
+    text_color = colors.HexColor("#18181B")
+    bar_color = colors.HexColor("#71717A")
+    drawing.add(String(0, height - 9, "Grafik 5. Jumlah Transaksi", fontName="Helvetica-Bold", fontSize=8.5, fillColor=text_color))
+    drawing.add(String(42 * mm, height - 9, f"per {'jam' if charts.get('granularity') == 'hour' else 'hari'}", fontName="Helvetica", fontSize=6.3, fillColor=muted))
+    left, right, top, bottom = 20 * mm, width - 5 * mm, height - 18 * mm, 10 * mm
+    plot_w, plot_h = right - left, top - bottom
+    if not timeline:
+        drawing.add(String(left + plot_w / 2, bottom + plot_h / 2, "Tidak ada transaksi", fontName="Helvetica", fontSize=8, fillColor=muted, textAnchor="middle"))
+        return drawing
+    max_count = max(1, max(int(p.get("transactions") or 0) for p in timeline))
+    tick_step = max(1, (max_count + 1) // 2)
+    axis_max = tick_step * 2
+    for step_index in range(3):
+        yy = bottom + (step_index / 2) * plot_h
+        drawing.add(Line(left, yy, right, yy, strokeColor=grid, strokeWidth=0.5))
+        drawing.add(String(left - 1.5 * mm, yy - 2, str(step_index * tick_step), fontName="Helvetica", fontSize=5.5, fillColor=muted, textAnchor="end"))
+    drawing.add(Line(left, bottom, left, top, strokeColor=muted, strokeWidth=0.6))
+    slot = plot_w / len(timeline)
+    bar_w = max(1.2, min(7 * mm, slot * 0.62))
+    label_step = max(1, (len(timeline) + 11) // 12)
+    for index, point in enumerate(timeline):
+        count = int(point.get("transactions") or 0)
+        bar_h = (count / axis_max) * plot_h
+        xx = left + index * slot + (slot - bar_w) / 2
+        if bar_h > 0:
+            drawing.add(Rect(xx, bottom, bar_w, bar_h, fillColor=bar_color, strokeColor=None))
+        if index % label_step == 0:
+            drawing.add(String(xx + bar_w / 2, bottom - 7, str(point.get("label", "")), fontName="Helvetica", fontSize=5.4, fillColor=muted, textAnchor="middle"))
+    return drawing
+
+
 def _pdf_story(report: dict[str, Any], styles: dict[str, Any]) -> list[Any]:
     from reportlab.lib import colors
     from reportlab.lib.units import mm
-    from reportlab.platypus import PageBreak, Paragraph, Spacer, Table, TableStyle
+    from reportlab.platypus import Image, Paragraph, Spacer, Table, TableStyle
+    from reportlab.platypus.flowables import HRFlowable
 
     data = _pdf_report_data(report)
-    story: list[Any] = [
+    period_text = _format_date(data["date"]) if data["date"] else _period_label(data["period"])
+    report_kind = "Harian" if data["date"] else "Bulanan"
+    report_title = f"Laporan Keuangan {report_kind}"
+    if data["shift_id"] is not None:
+        report_title += f" — Shift #{data['shift_id']}"
+    title_block = [
         Paragraph("Dimsum Mentai Cihuy", styles["title"]),
-        Paragraph("Laporan Keuangan Harian/Bulanan", styles["subtitle"]),
+        Paragraph(report_title, styles["subtitle"]),
         Paragraph(
-            f"Cabang: PLAJU &nbsp;&nbsp;|&nbsp;&nbsp; Periode: {_period_label(data['period'])}"
-            + (f" &nbsp;|&nbsp; Tanggal: {_format_date(data['date'])}" if data["date"] else "")
+            f"Filter aktif — Cabang: {data['branch_id']} &nbsp;|&nbsp; Periode: {period_text}"
             + (f" &nbsp;|&nbsp; Shift: #{data['shift_id']}" if data["shift_id"] is not None else ""),
             styles["subtitle"],
         ),
         Paragraph(f"Tanggal cetak: {_print_timestamp()}", styles["small"]),
-        Spacer(1, 6 * mm),
     ]
+    logo_path = Path(__file__).resolve().parents[1] / "frontend" / "src" / "assets" / "logo.jpg"
+    story: list[Any] = []
+    if logo_path.is_file():
+        header = Table(
+            [[Image(str(logo_path), width=16 * mm, height=16 * mm), title_block]],
+            colWidths=[20 * mm, 158 * mm],
+        )
+        header.setStyle(TableStyle([
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ]))
+        story.append(header)
+    else:
+        story.extend(title_block)
+    story.append(HRFlowable(width="100%", thickness=1.2, color=colors.HexColor("#C0000A"), spaceBefore=3, spaceAfter=4))
 
-    summary = [
-        ["Uraian", "Nilai"],
-        ["Penjualan bruto", _format_rupiah(data["gross_sales"])],
-        ["Tunai", _format_rupiah(data["tunai"])],
-        ["QRIS", _format_rupiah(data["qr"])],
-        ["Refund", _format_rupiah(data["refund_total"])],
-        ["Penjualan bersih (net)", _format_rupiah(data["net_sales"])],
-        ["Jumlah transaksi", _format_number(data["transaction_count"])],
+    ops = [
+        ["Operasional", "Nilai"],
         ["Jumlah item", _format_number(data["item_count"])],
         ["Jumlah koreksi", _format_number(data["correction_count"])],
         ["Penyesuaian stok (unit)", _format_number(data["stock_adjustment_units"])],
         ["Pending discrepancy", _format_number(data["pending_discrepancy_count"])],
     ]
-    summary_table = _pdf_table(summary, [120 * mm, 60 * mm], styles, header=True)
     story.append(Paragraph("Ringkasan", styles["h2"]))
-    story.append(summary_table)
+    story.append(_pdf_kpi_cards(data, styles))
+    story.append(Spacer(1, 3 * mm))
+    story.append(_pdf_table(ops, [120 * mm, 58 * mm], styles, header=True))
     story.append(Spacer(1, 5 * mm))
+
+    charts = data.get("charts") or {}
+    if data["transaction_count"] > 0 and charts.get("timeline"):
+        story.append(Paragraph("Grafik laporan", styles["h2"]))
+        story.append(_pdf_chart_trend(charts))
+        story.append(Spacer(1, 3 * mm))
+        pair = Table(
+            [[_pdf_chart_gross_net(charts), _pdf_chart_payment(charts)]],
+            colWidths=[89 * mm, 89 * mm],
+        )
+        pair.setStyle(TableStyle([
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]))
+        story.append(pair)
+        story.append(Spacer(1, 3 * mm))
+        story.append(_pdf_chart_top_products(charts))
+        story.append(Spacer(1, 3 * mm))
+        story.append(_pdf_chart_transactions(charts))
+        story.append(Spacer(1, 4 * mm))
+    else:
+        story.append(Paragraph(
+            "Grafik tidak tersedia karena tidak ada transaksi pada periode ini.",
+            styles["small"],
+        ))
+        story.append(Spacer(1, 3 * mm))
 
     story.append(Paragraph("Rincian produk", styles["h2"]))
     if not data["items"]:
@@ -606,7 +936,7 @@ def _pdf_story(report: dict[str, Any], styles: dict[str, Any]) -> list[Any]:
                 _format_number(item.get("quantity")),
                 _format_rupiah(int(item.get("subtotal") or 0)),
             ])
-        story.append(_pdf_table(rows, [112 * mm, 24 * mm, 44 * mm], styles, header=True))
+        story.append(_pdf_table(rows, [108 * mm, 22 * mm, 48 * mm], styles, header=True))
         story.append(Spacer(1, 2 * mm))
         story.append(Paragraph(
             f"Total item: {_format_number(data['item_count'])} • Total nominal rincian: "
@@ -615,7 +945,7 @@ def _pdf_story(report: dict[str, Any], styles: dict[str, Any]) -> list[Any]:
         ))
 
     if data["refunds"] or data["stock_adjustments"]:
-        story.append(PageBreak())
+        story.append(Spacer(1, 5 * mm))
         story.append(Paragraph("Refund, koreksi, dan penyesuaian stok", styles["h2"]))
         rows = [["Koreksi", "Transaksi asal", "Jenis", "Qty", "Nominal", "Alasan"]]
         for item in data["refunds"] + data["stock_adjustments"]:
@@ -627,7 +957,7 @@ def _pdf_story(report: dict[str, Any], styles: dict[str, Any]) -> list[Any]:
                 _format_rupiah(int(item.get("refund_amount") or 0)),
                 str(item.get("reason") or "-"),
             ])
-        story.append(_pdf_table(rows, [18 * mm, 34 * mm, 32 * mm, 16 * mm, 30 * mm, 86 * mm], styles, header=True))
+        story.append(_pdf_table(rows, [16 * mm, 32 * mm, 26 * mm, 12 * mm, 26 * mm, 66 * mm], styles, header=True, right_cols={3, 4}))
         if data.get("attribution_policy"):
             story.append(Spacer(1, 3 * mm))
             story.append(Paragraph(str(data["attribution_policy"]), styles["small"]))
@@ -641,8 +971,13 @@ def _pdf_page(canvas, doc: Any) -> None:
 
     width, height = doc.pagesize
     canvas.saveState()
+    canvas.setStrokeColor(colors.HexColor("#C0000A"))
+    canvas.setLineWidth(1.2)
+    canvas.line(16 * mm, height - 12 * mm, width - 16 * mm, height - 12 * mm)
+    canvas.setLineWidth(0.8)
+    canvas.line(16 * mm, 14 * mm, width - 16 * mm, 14 * mm)
     canvas.setFont("Helvetica", 7.5)
-    canvas.setFillColor(colors.HexColor("#555555"))
+    canvas.setFillColor(colors.HexColor("#444444"))
     canvas.drawString(16 * mm, 10 * mm, "Dimsum Mentai Cihuy — Cabang PLAJU")
     canvas.drawRightString(width - 16 * mm, 10 * mm, f"Halaman {doc.page}")
     canvas.restoreState()

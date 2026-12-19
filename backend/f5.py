@@ -640,6 +640,7 @@ def _historical_shared_pool_components(
     package_id: int,
     return_qty: int,
     original_qty: int,
+    prior_returned_qty: int = 0,
 ) -> list[tuple[int, int]] | None:
     """Resolve a shared_pool return from the sale's historical stock movements.
 
@@ -647,10 +648,14 @@ def _historical_shared_pool_components(
     was sold.  A sale with one shared_pool line leaves one movement per
     component with reason ``Penjualan paket``; those movements are the
     evidence of the historical composition.  Partial returns restore the
-    historical proportion.  If the sale has no usable historical movement,
-    return None so the caller refuses instead of guessing.
+    historical proportion, and repeated partial returns allocate cumulative
+    quantities so rounding cannot double- or under-restore stock.  If the sale
+    has no usable historical movement, return None so the caller refuses
+    instead of guessing.
     """
     if int(return_qty) <= 0 or int(original_qty) <= 0:
+        return None
+    if int(prior_returned_qty) < 0 or int(prior_returned_qty) + int(return_qty) > int(original_qty):
         return None
     shared_count = d.execute(
         "select count(*) from sale_item si "
@@ -665,7 +670,7 @@ def _historical_shared_pool_components(
     rows = d.execute(
         "select catalog_id, sum(quantity) as quantity "
         "from stock_movement "
-        "where reference_id=? and type='keluar' and reason='Penjualan paket' "
+        "where reference_id=? and type='keluar' and reason in ('Penjualan paket','Penjualan') "
         "group by catalog_id order by catalog_id",
         (sale_id,),
     ).fetchall()
@@ -683,18 +688,68 @@ def _historical_shared_pool_components(
         # A standalone line for a component would mix with the package
         # movement and make the split ambiguous.
         return None
+
+    def components_for(qty: int) -> dict[int, int] | None:
+        if qty <= 0:
+            return {}
+        result: dict[int, int] = {}
+        for row in rows:
+            movement_qty = int(row["quantity"])
+            if movement_qty <= 0:
+                return None
+            numerator = movement_qty * int(qty)
+            restored, remainder = divmod(numerator, int(original_qty))
+            if remainder * 2 >= int(original_qty):
+                restored += 1
+            if restored > movement_qty:
+                return None
+            if restored > 0:
+                result[int(row["catalog_id"])] = int(restored)
+        return result
+
+    prior_qty = int(prior_returned_qty)
+    if prior_qty == 0:
+        # Stock-adjustment returns do not create a package correction_item line,
+        # so recover the prior package quantity from the component stock
+        # movements already restored by earlier corrections.  This keeps
+        # repeated partial returns cumulative and prevents double restoration.
+        restored_rows = d.execute(
+            "select ci.catalog_id, sum(sm.quantity) as quantity "
+            "from correction_item ci "
+            "join correction c on c.id=ci.correction_id "
+            "join stock_movement sm on sm.id=ci.stock_movement_id "
+            f"where c.reference_type='sale' and c.reference_id=? and ci.sale_id=? "
+            f"and ci.catalog_id in ({placeholders}) and sm.type='masuk' "
+            "group by ci.catalog_id",
+            (sale_id, sale_id, *component_ids),
+        ).fetchall()
+        if restored_rows:
+            prior_components = {int(r["catalog_id"]): int(r["quantity"]) for r in restored_rows}
+            matched: int | None = None
+            for candidate in range(1, int(original_qty) + 1):
+                if components_for(candidate) == prior_components:
+                    matched = candidate
+                    break
+            if matched is None:
+                return None
+            prior_qty = matched
+    if prior_qty + int(return_qty) > int(original_qty):
+        return None
+    cumulative_qty = prior_qty + int(return_qty)
+    cumulative = components_for(cumulative_qty)
+    prior = components_for(prior_qty)
+    if cumulative is None or prior is None:
+        return None
     components: list[tuple[int, int]] = []
-    for row in rows:
-        movement_qty = int(row["quantity"])
-        if movement_qty <= 0:
+    for catalog_id, full_qty in cumulative.items():
+        restored = full_qty - int(prior.get(catalog_id, 0))
+        if restored <= 0:
+            # If a component was already fully restored by an earlier
+            # partial return, do not restore it again.
+            continue
+        if restored > int(next(r["quantity"] for r in rows if int(r["catalog_id"]) == catalog_id)):
             return None
-        numerator = movement_qty * int(return_qty)
-        restored, remainder = divmod(numerator, int(original_qty))
-        if remainder * 2 >= int(original_qty):
-            restored += 1
-        if restored <= 0 or restored > movement_qty:
-            return None
-        components.append((int(row["catalog_id"]), int(restored)))
+        components.append((catalog_id, int(restored)))
     return components
 
 
@@ -703,7 +758,18 @@ def _prepare_sale_lines(
     sale: sqlite3.Row,
     lines: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    cash_remaining = int(sale["cash_amount"])
+    sale_total = int(
+        d.execute(
+            "select coalesce(sum(subtotal),0) from sale_item where sale_id=?",
+            (sale["id"],),
+        ).fetchone()[0]
+    )
+    if sale_total <= 0:
+        sale_total = int(sale["cash_amount"]) + int(sale["qr_amount"])
+    # Cash actually collected = transaction value minus QRIS portion.
+    # cash_amount for Tunai is the tender (may include change), so it must not
+    # be used as the refund ceiling.
+    cash_remaining = sale_total - int(sale["qr_amount"])
     prior_cash = d.execute(
         "select coalesce(sum(ci.refund_amount),0) as total "
         "from correction_item ci "
@@ -732,6 +798,7 @@ def _prepare_sale_lines(
             raise F5Error(422, "INVALID_PRODUCT", "Produk tidak ditemukan")
         mode = catalog["stock_mode"]
         stock_restore = False
+        shared_components: list[tuple[int, int]] | None = None
         if mode == "independent":
             stock_restore = True
         else:
@@ -742,51 +809,33 @@ def _prepare_sale_lines(
                     "Produk untracked tidak menghasilkan mutasi stok",
                 )
             if mode == "shared_pool":
-                if method != "Penyesuaian stok":
-                    raise F5Error(
-                        422, "SHARED_POOL_STOCK_ADJUSTMENT_REQUIRED",
-                        "Retur paket shared_pool hanya dapat memakai Penyesuaian stok; "
-                        "tidak ada harga komponen historis untuk refund tunai",
-                        {"catalog_id": catalog_id},
-                    )
                 # Historical movement, not the current catalog recipe.
-                components = _historical_shared_pool_components(
-                    d, sale["id"], catalog_id, qty, int(info["original_qty"])
+                shared_components = _historical_shared_pool_components(
+                    d, sale["id"], catalog_id, qty, int(info["original_qty"]),
+                    int(info["returned_qty"]),
                 )
-                if components is None:
+                if shared_components is None:
+                    if method == "Tunai":
+                        raise F5Error(
+                            422, "SHARED_POOL_STOCK_ADJUSTMENT_REQUIRED",
+                            "Retur paket shared_pool tunai memerlukan bukti komposisi historis; "
+                            "tidak ada mutasi stok yang dibuat",
+                            {"catalog_id": catalog_id},
+                        )
                     raise F5Error(
                         422, "PACKAGE_COMPOSITION_REVIEW",
                         "Retur paket shared_pool memerlukan bukti komposisi historis; "
                         "tidak ada mutasi stok yang dibuat",
                         {"catalog_id": catalog_id},
                     )
-                for component_id, restored_qty in components:
-                    prepared.append({
-                        "catalog_id": component_id,
-                        "qty": restored_qty,
-                        "refund_method": "Penyesuaian stok",
-                        "refund_amount": 0,
-                        "value": 0,
-                        "info": {
-                            "original_qty": restored_qty,
-                            "returned_qty": restored_qty,
-                            "remaining_qty": restored_qty,
-                            "historical_price": 0,
-                            "subtotal": 0,
-                            "historical_name": None,
-                        },
-                        "stock_restore": True,
-                        "stock_movement_type": "masuk",
-                    })
-                continue
         explicit_amount = line.get("refund_amount")
         if method == "Tunai":
             if explicit_amount is not None:
                 amount = _require_int(explicit_amount, "refund_amount", 1)
-                if amount != value:
+                if amount > value:
                     raise F5Error(
                         422, "REFUND_AMOUNT_MISMATCH",
-                        "Refund tunai harus sama dengan nilai historis produk yang dikembalikan",
+                        "Refund tunai tidak boleh melebihi nilai historis produk yang dikembalikan",
                         {"catalog_id": catalog_id, "value": value, "requested": amount},
                     )
             else:
@@ -806,6 +855,37 @@ def _prepare_sale_lines(
                     {"catalog_id": catalog_id, "requested": explicit_amount},
                 )
             amount = 0
+        if mode == "shared_pool":
+            if method == "Tunai":
+                prepared.append({
+                    "catalog_id": catalog_id,
+                    "qty": qty,
+                    "refund_method": "Tunai",
+                    "refund_amount": amount,
+                    "value": value,
+                    "info": info,
+                    "stock_restore": False,
+                    "stock_movement_type": None,
+                })
+            for component_id, restored_qty in (shared_components or []):
+                prepared.append({
+                    "catalog_id": component_id,
+                    "qty": restored_qty,
+                    "refund_method": "Penyesuaian stok",
+                    "refund_amount": 0,
+                    "value": 0,
+                    "info": {
+                        "original_qty": restored_qty,
+                        "returned_qty": restored_qty,
+                        "remaining_qty": restored_qty,
+                        "historical_price": 0,
+                        "subtotal": 0,
+                        "historical_name": None,
+                    },
+                    "stock_restore": True,
+                    "stock_movement_type": "masuk",
+                })
+            continue
         prepared.append({
             "catalog_id": catalog_id,
             "qty": qty,

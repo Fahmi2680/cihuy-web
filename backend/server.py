@@ -1580,8 +1580,9 @@ def _handle_preview_close(handler: BaseHTTPRequestHandler) -> None:
                 )
                 return
             cash_sales = d.execute(
-                'select coalesce(sum(cash_amount),0) from sale where duty_id=? and status="aktif" '
-                'and payment_method in ("Tunai","Kombinasi")',
+                'select coalesce(sum(coalesce((select sum(i.subtotal) from sale_item i where i.sale_id=s.id), '
+                's.cash_amount + s.qr_amount) - s.qr_amount),0) '
+                'from sale s where s.duty_id=? and s.status="aktif"',
                 (shift,),
             ).fetchone()[0]
             qr_sales = d.execute(
@@ -1591,6 +1592,27 @@ def _handle_preview_close(handler: BaseHTTPRequestHandler) -> None:
             ).fetchone()[0]
             exp_val = body_expenses if "expenses" in body else (duty[1] if duty[1] is not None else 0)
             expected = duty[0] + cash_sales - exp_val
+            holders = d.execute(
+                "select id,name,unit from catalog where branch_id=? and is_active=1 "
+                "and stock_mode='independent' order by id",
+                (APPROVED_BRANCH,),
+            ).fetchall()
+            inventory_rows = []
+            for holder in holders:
+                cid = int(holder["id"])
+                snap = inventory.independent_snapshot(d, cid)
+                inventory_rows.append(
+                    {
+                        "catalog_id": cid,
+                        "name": holder["name"],
+                        "unit": holder["unit"],
+                        "system_quantity": int(snap["projected_physical"]),
+                        "book_stock": int(snap["book_stock"]),
+                        "pending_delta": int(snap["pending_delta"]),
+                        "projected_physical": int(snap["projected_physical"]),
+                        "safe_available": int(snap["safe_available"]),
+                    }
+                )
             _json_response(
                 handler, 200,
                 {
@@ -1602,6 +1624,7 @@ def _handle_preview_close(handler: BaseHTTPRequestHandler) -> None:
                     "expenses": exp_val,
                     "shift": shift,
                     "stock": stock(d),
+                    "inventory": inventory_rows,
                 },
             )
     except sqlite3.Error:
@@ -1611,17 +1634,16 @@ def _handle_preview_close(handler: BaseHTTPRequestHandler) -> None:
 def _handle_close(handler: BaseHTTPRequestHandler) -> None:
     """POST /api/close — tutup shift (EP-007).
 
-    Request: { shift, physical>=0, expenses>=0, deposit>=0,
-              idempotency_key?: string, reason?: string,
-              preview_expected?: int, preview_stock?: int }
+    Request: { shift, physical? (alias ID 5), inventory_counts?: [{catalog_id,
+              physical_quantity}], preview_expected, preview_stock,
+              preview_inventory?: [{catalog_id, system_quantity}],
+              expenses, deposit, idempotency_key?, reason? }
     Response: { ok, expected, cash_diff, phys_diff }
-    Snapshot (expected/stock) direvalidasi ulang di dalam transaksi; respons
-    sukses hanya dikirim setelah commit berhasil (AUD-01/AUD-06).
-    Jika phys_diff atau cash_diff non-nol, reason ter-trim wajib diisi
-    (BR-SHIFT-003/BUG-10); tidak ada alasan generik bawaan (AUD-02).
-    Kunci idempotensi terikat duty+operator+payload; konflik -> 409 dan
-    seluruh operasi rollback (AUD-03). Timestamp audit memakai ekspresi
-    waktu database yang sesungguhnya (AUD-04). Approval/penyesuaian tetap F5.
+
+    Audit penutupan mencatat seluruh stock holder independent (PRD
+    AC-EXT-09 / API_CONTRACT §13.6). physical/preview_stock lama tetap
+    diterima sebagai alias kompatibilitas untuk catalog ID 5; klien baru
+    mengirim inventory_counts dan preview_inventory lengkap.
     """
     parsed, err = _auth_ctx(handler)
     if err:
@@ -1637,10 +1659,44 @@ def _handle_close(handler: BaseHTTPRequestHandler) -> None:
     physical = body.get("physical")
     expenses = body.get("expenses")
     deposit = body.get("deposit")
-    for name, val in (("shift", shift), ("physical", physical), ("expenses", expenses), ("deposit", deposit)):
+    if not _is_safe_int(shift, 0):
+        _json_response(handler, 400, {"ok": False, "error": "shift harus bilangan bulat >= 0"})
+        return
+    for name, val in (("expenses", expenses), ("deposit", deposit)):
         if not _is_safe_int(val, 0):
             _json_response(handler, 400, {"ok": False, "error": f"{name} harus bilangan bulat >= 0"})
             return
+    if physical is not None and not _is_safe_int(physical, 0):
+        _json_response(handler, 400, {"ok": False, "error": "physical harus bilangan bulat >= 0"})
+        return
+
+    raw_counts = body.get("inventory_counts")
+    counts: dict[int, int] | None = None
+    if raw_counts is not None:
+        if not isinstance(raw_counts, list) or not raw_counts:
+            _json_response(handler, 400, {"ok": False, "error": "inventory_counts harus array tidak kosong"})
+            return
+        counts = {}
+        for entry in raw_counts:
+            if not isinstance(entry, dict):
+                _json_response(handler, 400, {"ok": False, "error": "inventory_counts harus berisi objek catalog_id dan physical_quantity"})
+                return
+            cid = entry.get("catalog_id")
+            qty = entry.get("physical_quantity")
+            if type(cid) is not int or isinstance(cid, bool) or cid < 0 or not _is_safe_int(cid, 0):
+                _json_response(handler, 400, {"ok": False, "error": "catalog_id pada inventory_counts harus bilangan bulat"})
+                return
+            if not _is_safe_int(qty, 0):
+                _json_response(handler, 400, {"ok": False, "error": "physical_quantity harus bilangan bulat non-negatif"})
+                return
+            if cid in counts:
+                _json_response(handler, 400, {"ok": False, "error": "catalog_id duplikat pada inventory_counts"})
+                return
+            counts[cid] = qty
+    elif physical is None:
+        _json_response(handler, 400, {"ok": False, "error": "Hitungan fisik stock holder wajib diisi"})
+        return
+
     preview_expected = body.get("preview_expected")
     preview_stock = body.get("preview_stock")
     if "preview_expected" not in body or "preview_stock" not in body:
@@ -1652,6 +1708,30 @@ def _handle_close(handler: BaseHTTPRequestHandler) -> None:
     if not _is_safe_int(preview_stock, 0):
         _json_response(handler, 400, {"ok": False, "error": "preview_stock harus bilangan bulat >= 0"})
         return
+    raw_preview_inventory = body.get("preview_inventory")
+    preview_inventory: dict[int, int] | None = None
+    if raw_preview_inventory is not None:
+        if not isinstance(raw_preview_inventory, list) or not raw_preview_inventory:
+            _json_response(handler, 400, {"ok": False, "error": "preview_inventory harus array tidak kosong"})
+            return
+        preview_inventory = {}
+        for entry in raw_preview_inventory:
+            if not isinstance(entry, dict):
+                _json_response(handler, 400, {"ok": False, "error": "preview_inventory harus berisi objek catalog_id dan system_quantity"})
+                return
+            cid = entry.get("catalog_id")
+            qty = entry.get("system_quantity")
+            if type(cid) is not int or isinstance(cid, bool) or cid < 0 or not _is_safe_int(cid, 0):
+                _json_response(handler, 400, {"ok": False, "error": "catalog_id pada preview_inventory harus bilangan bulat"})
+                return
+            if not _is_safe_int(qty, 0):
+                _json_response(handler, 400, {"ok": False, "error": "system_quantity harus bilangan bulat non-negatif"})
+                return
+            if cid in preview_inventory:
+                _json_response(handler, 400, {"ok": False, "error": "catalog_id duplikat pada preview_inventory"})
+                return
+            preview_inventory[cid] = qty
+
     reason_raw = body.get("reason")
     if reason_raw is not None and not isinstance(reason_raw, str):
         _json_response(handler, 400, {"ok": False, "error": "reason harus teks"})
@@ -1660,7 +1740,7 @@ def _handle_close(handler: BaseHTTPRequestHandler) -> None:
 
     idem = body.get("idempotency_key")
     if idem is None:
-        idem = f"close-{shift}-{physical}-{deposit}-{ctx['user']}"
+        idem = f"close-{shift}-{physical if physical is not None else ''}-{deposit}-{ctx['user']}"
     elif not isinstance(idem, str) or not idem.strip() or len(idem) > 128:
         _json_response(handler, 400, {"ok": False, "error": "idempotency_key harus string non-kosong"})
         return
@@ -1678,79 +1758,172 @@ def _handle_close(handler: BaseHTTPRequestHandler) -> None:
             if not duty:
                 pending = (409, {"ok": False, "error": "Shift bukan milik kasir atau sudah ditutup"})
             else:
-                cash_sales = d.execute(
-                    'select coalesce(sum(cash_amount),0) from sale where duty_id=? and status="aktif" '
-                    'and payment_method in ("Tunai","Kombinasi")',
-                    (shift,),
-                ).fetchone()[0]
-                expected = duty[0] + cash_sales - expenses
-                cash_diff = deposit - expected
-                phys_diff = physical - system
-                if preview_expected != expected:
-                    pending = (409, {"ok": False, "error": "Pratinjau kedaluwarsa; perbarui pratinjau sebelum menutup"})
-                elif preview_stock != system:
-                    pending = (409, {"ok": False, "error": "Stok sistem berubah sejak pratinjau; perbarui pratinjau sebelum menutup"})
-                elif (phys_diff != 0 or cash_diff != 0) and not reason:
-                    pending = (400, {"ok": False, "error": "Alasan wajib diisi bila ada selisih stok atau kas"})
+                holders = [
+                    int(r[0])
+                    for r in d.execute(
+                        "select id from catalog where branch_id=? and is_active=1 "
+                        "and stock_mode='independent' order by id",
+                        (APPROVED_BRANCH,),
+                    ).fetchall()
+                ]
+                books = {cid: _catalog_balance(d, cid) for cid in holders}
+                projected_by_holder = {
+                    cid: _projected_quantity(d, cid, books[cid]) for cid in holders
+                }
+                if counts is None:
+                    # Legacy caller: scalar physical is alias for catalog ID 5;
+                    # other holders are recorded at projected balance.
+                    counts = {cid: projected_by_holder[cid] for cid in holders}
+                    counts[SHARED_STOCK_ID] = int(physical)
+                if set(counts) != set(holders) or SHARED_STOCK_ID not in counts:
+                    pending = (400, {"ok": False, "error": "Hitungan fisik wajib lengkap tepat satu per stock holder independent aktif"})
+                elif physical is not None and int(physical) != counts[SHARED_STOCK_ID]:
+                    pending = (400, {"ok": False, "error": "physical harus sama dengan hitungan fisik ID 5 pada inventory_counts"})
                 else:
-                    existing = d.execute(
-                        "select duty_id,sys_stock_at_audit,phys_stock_at_audit,diff,reason,reporter "
-                        "from stock_discrepancy where idempotency_key=?",
-                        (idem,),
-                    ).fetchone()
-                    conflict = bool(existing) and (
-                        existing[0] != shift
-                        or existing[5] != ctx["user"]
-                        or existing[1] != system
-                        or existing[2] != physical
-                        or existing[3] != phys_diff
-                        or (existing[4] or "") != reason
+                    cash_sales = d.execute(
+                        'select coalesce(sum(coalesce((select sum(i.subtotal) from sale_item i where i.sale_id=s.id), '
+                        's.cash_amount + s.qr_amount) - s.qr_amount),0) '
+                        'from sale s where s.duty_id=? and s.status="aktif"',
+                        (shift,),
+                    ).fetchone()[0]
+                    expected = duty[0] + cash_sales - expenses
+                    cash_diff = deposit - expected
+                    phys_diff = counts[SHARED_STOCK_ID] - system
+                    any_phys_diff = any(
+                        counts[cid] != projected_by_holder[cid] for cid in holders
                     )
-                    if conflict:
-                        pending = (409, {"ok": False, "error": "Kunci idempotensi sudah digunakan untuk operasi lain"})
-                    elif existing:
-                        pending = (409, {"ok": False, "error": "Penutupan duplikat untuk kunci idempotensi ini"})
-                    else:
-                        cur = d.execute(
-                            "UPDATE duty SET closed=CURRENT_TIMESTAMP, sys_close=?, phys_close=?, "
-                            "expenses=?, deposit=?, cash_diff_reason=? WHERE id=? AND user=? AND closed IS NULL",
-                            (system, physical, expenses, deposit, (reason or None) if cash_diff != 0 else None, shift, ctx["user"]),
-                        )
-                        if cur.rowcount != 1:
-                            pending = (409, {"ok": False, "error": "Shift bukan milik kasir atau sudah ditutup"})
-                        else:
-                            # F3-EXT model A: observasi penutupan holder id 5
-                            # dicatat per duty; kasus aktif diperbarui anch-nya,
-                            # tidak pernah dibuat kasus pending kedua (plan §3.1).
-                            active_case = _active_discrepancy(d, 5)
-                            projected = _projected_quantity(d, 5, system)
-                            count_cur = d.execute(
-                                "INSERT INTO duty_inventory_count(duty_id,catalog_id,stage,system_quantity,physical_quantity,difference,counted_by) VALUES(?,5,'close',?,?,?,?)",
-                                (shift, projected, physical, physical - projected, ctx["user"]),
+                    preview_inventory_mismatch = False
+                    if preview_inventory is not None:
+                        preview_inventory_mismatch = (
+                            set(preview_inventory) != set(holders)
+                            or any(
+                                preview_inventory.get(cid) != projected_by_holder[cid]
+                                for cid in holders
                             )
-                            if active_case is not None and physical == system:
-                                d.execute(
-                                    "UPDATE stock_discrepancy SET check_status='reconciled_without_adjustment', "
-                                    "anchor_physical=?, anchor_book_stock=?, case_version=case_version+1, "
-                                    "resolved_by=?, resolved_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'), "
-                                    "resolution_reason='Stok fisik sesuai buku saat pemeriksaan penutupan' WHERE id=?",
-                                    (physical, system, ctx["user"], active_case[0]),
-                                )
-                            elif active_case is not None:
-                                d.execute(
-                                    "UPDATE stock_discrepancy SET duty_id=?, sys_stock_at_audit=?, phys_stock_at_audit=?, diff=?, "
-                                    "anchor_physical=?, anchor_book_stock=?, case_version=case_version+1, inventory_count_id=? WHERE id=?",
-                                    (shift, projected, physical, physical - projected, physical, system, count_cur.lastrowid, active_case[0]),
-                                )
-                            elif phys_diff != 0:
-                                d.execute(
-                                    "INSERT INTO stock_discrepancy"
-                                    "(duty_id,sys_stock_at_audit,phys_stock_at_audit,diff,reason,reporter,reported_at,check_status,idempotency_key,catalog_id,inventory_count_id,anchor_physical,anchor_book_stock,case_version) "
-                                    "VALUES(?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now'),'pending',?,5,?,?,?,1)",
-                                    (shift, system, physical, phys_diff, reason, ctx["user"], idem, count_cur.lastrowid, physical, system),
-                                )
-                            d.commit()
-                            pending = (200, {"ok": True, "expected": expected, "cash_diff": cash_diff, "phys_diff": phys_diff})
+                        )
+                    if preview_expected != expected:
+                        pending = (409, {"ok": False, "error": "Pratinjau kedaluwarsa; perbarui pratinjau sebelum menutup"})
+                    elif preview_stock != system:
+                        pending = (409, {"ok": False, "error": "Stok sistem berubah sejak pratinjau; perbarui pratinjau sebelum menutup"})
+                    elif preview_inventory_mismatch:
+                        pending = (409, {"ok": False, "error": "Pratinjau stok berubah; perbarui pratinjau sebelum menutup"})
+                    elif (any_phys_diff or cash_diff != 0) and not reason:
+                        pending = (400, {"ok": False, "error": "Alasan wajib diisi bila ada selisih stok atau kas"})
+                    else:
+                        projected5 = projected_by_holder[SHARED_STOCK_ID]
+                        diff5 = counts[SHARED_STOCK_ID] - projected5
+                        existing = d.execute(
+                            "select duty_id,sys_stock_at_audit,phys_stock_at_audit,diff,reason,reporter "
+                            "from stock_discrepancy where idempotency_key=?",
+                            (idem,),
+                        ).fetchone()
+                        conflict = bool(existing) and (
+                            existing[0] != shift
+                            or existing[5] != ctx["user"]
+                            or existing[1] != projected5
+                            or existing[2] != counts[SHARED_STOCK_ID]
+                            or existing[3] != diff5
+                            or (existing[4] or "") != reason
+                        )
+                        if conflict:
+                            pending = (409, {"ok": False, "error": "Kunci idempotensi sudah digunakan untuk operasi lain"})
+                        elif existing:
+                            pending = (409, {"ok": False, "error": "Penutupan duplikat untuk kunci idempotensi ini"})
+                        else:
+                            cur = d.execute(
+                                "UPDATE duty SET closed=CURRENT_TIMESTAMP, sys_close=?, phys_close=?, "
+                                "expenses=?, deposit=?, cash_diff_reason=? WHERE id=? AND user=? AND closed IS NULL",
+                                (
+                                    system,
+                                    counts[SHARED_STOCK_ID],
+                                    expenses,
+                                    deposit,
+                                    (reason or None) if cash_diff != 0 else None,
+                                    shift,
+                                    ctx["user"],
+                                ),
+                            )
+                            if cur.rowcount != 1:
+                                pending = (409, {"ok": False, "error": "Shift bukan milik kasir atau sudah ditutup"})
+                            else:
+                                holder_meta = {
+                                    int(r[0]): (str(r[1]), str(r[2]))
+                                    for r in d.execute(
+                                        "select id,name,unit from catalog where branch_id=? "
+                                        "and is_active=1 and stock_mode='independent'",
+                                        (APPROVED_BRANCH,),
+                                    ).fetchall()
+                                }
+                                inventory_diffs = []
+                                for cid in holders:
+                                    book = books[cid]
+                                    projected = projected_by_holder[cid]
+                                    phys = counts[cid]
+                                    difference = phys - projected
+                                    name, unit = holder_meta.get(cid, (f"Produk #{cid}", "pcs"))
+                                    inventory_diffs.append({
+                                        "catalog_id": cid,
+                                        "name": name,
+                                        "unit": unit,
+                                        "system_quantity": projected,
+                                        "physical_quantity": phys,
+                                        "difference": difference,
+                                    })
+                                    count_reason = reason if difference != 0 else None
+                                    count_cur = d.execute(
+                                        "INSERT INTO duty_inventory_count(duty_id,catalog_id,stage,system_quantity,physical_quantity,difference,reason,counted_by) "
+                                        "VALUES(?,?,'close',?,?,?,?,?)",
+                                        (shift, cid, projected, phys, difference, count_reason, ctx["user"]),
+                                    )
+                                    count_id = count_cur.lastrowid
+                                    active_case = _active_discrepancy(d, cid)
+                                    if active_case is not None and phys == book:
+                                        resolution_reason = (
+                                            f"Stok fisik sesuai buku saat pemeriksaan penutupan; alasan: {reason}"
+                                            if reason else "Stok fisik sesuai buku saat pemeriksaan penutupan"
+                                        )
+                                        d.execute(
+                                            "UPDATE stock_discrepancy SET check_status='reconciled_without_adjustment', "
+                                            "anchor_physical=?, anchor_book_stock=?, case_version=case_version+1, "
+                                            "inventory_count_id=?, resolved_by=?, resolved_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'), "
+                                            "resolution_reason=? WHERE id=?",
+                                            (phys, book, count_id, ctx["user"], resolution_reason[:500], active_case[0]),
+                                        )
+                                    elif active_case is not None:
+                                        d.execute(
+                                            "UPDATE stock_discrepancy SET duty_id=?, sys_stock_at_audit=?, phys_stock_at_audit=?, diff=?, "
+                                            "reason=COALESCE(?, reason), anchor_physical=?, anchor_book_stock=?, case_version=case_version+1, inventory_count_id=? WHERE id=?",
+                                            (shift, projected, phys, difference, reason or None, phys, book, count_id, active_case[0]),
+                                        )
+                                    elif phys != book:
+                                        disc_key = idem if cid == SHARED_STOCK_ID else f"{idem}:{cid}"
+                                        d.execute(
+                                            "INSERT INTO stock_discrepancy"
+                                            "(duty_id,sys_stock_at_audit,phys_stock_at_audit,diff,reason,reporter,reported_at,check_status,idempotency_key,catalog_id,inventory_count_id,anchor_physical,anchor_book_stock,case_version) "
+                                            "VALUES(?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now'),'pending',?,?,?,?,?,1)",
+                                            (
+                                                shift,
+                                                book,
+                                                phys,
+                                                phys - book,
+                                                reason,
+                                                ctx["user"],
+                                                disc_key,
+                                                cid,
+                                                count_id,
+                                                phys,
+                                                book,
+                                            ),
+                                        )
+                                d.commit()
+                                pending = {
+                                    "ok": True,
+                                    "expected": expected,
+                                    "cash_diff": cash_diff,
+                                    "phys_diff": phys_diff,
+                                    "inventory_diffs": inventory_diffs,
+                                }
+                                pending = (200, pending)
     except sqlite3.IntegrityError as exc:
         _json_response(handler, 409, {"ok": False, "error": "Konflik data penutupan"})
         return
@@ -2440,8 +2613,8 @@ def _normalize_sale_items(raw: Any) -> list[dict[str, int]]:
             raise ValueError("setiap item harus berupa objek")
         catalog_id = item.get("catalog_id")
         qty = item.get("qty")
-        if not _is_safe_int(catalog_id, 1):
-            raise ValueError("catalog_id harus bilangan bulat positif")
+        if not _is_safe_int(catalog_id, 0):
+            raise ValueError("catalog_id harus bilangan bulat >= 0")
         if not _is_safe_int(qty, 1, 1000):
             raise ValueError("qty harus bilangan bulat 1..1000")
         aggregated[int(catalog_id)] = aggregated.get(int(catalog_id), 0) + int(qty)

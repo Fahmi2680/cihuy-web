@@ -93,7 +93,7 @@ test.describe('SCR-K-18/K-19/K-20 Tutup dan selisih', () => {
     await page.getByRole('button', { name: 'Confirm', exact: true }).click()
     expect(await (await closing).json()).toMatchObject({ ok: true, expected: 165000, cash_diff: 0, phys_diff: -3 })
     await expect(page.getByText('Shift ditutup')).toBeVisible()
-    await expect(page.getByText(/dicatat sebagai pending/)).toBeVisible()
+    await expect(page.getByText(/discrepancy pending/)).toBeVisible()
     await expect(page.getByText(/stok sistem tidak diubah/)).toBeVisible()
     const state = await page.evaluate(async () => {
       const csrfRes = await fetch('/api/csrf-token', { credentials: 'same-origin' })
@@ -207,7 +207,7 @@ test.describe('SCR-K-20 Selisih pending (owner)', () => {
     await expect(page.getByTestId('confirm-close-dialog')).toBeVisible()
     await page.getByRole('button', { name: 'Confirm', exact: true }).click()
     expect(await (await closing).json()).toMatchObject({ ok: true, phys_diff: -3 })
-    await expect(page.getByText(/dicatat sebagai pending/)).toBeVisible()
+    await expect(page.getByText(/discrepancy pending/)).toBeVisible()
     await expect(page.getByText(/stok sistem tidak diubah/)).toBeVisible()
     const confirm = await openLogout(page)
     await confirm.click()

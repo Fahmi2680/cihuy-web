@@ -70,10 +70,50 @@ test.describe('F3 close with discrepancy', () => {
     await expect(page.getByTestId('confirm-close-dialog')).toBeVisible()
     await page.getByRole('button', { name: 'Confirm', exact: true }).click()
     await expect(page.getByText(/Shift ditutup/)).toBeVisible()
-    await expect(page.getByText(/selisih stok -3/)).toBeVisible()
-    await expect(page.getByText(/dicatat sebagai pending/)).toBeVisible()
+    await expect(page.getByText(/Selisih stok:.*#5.*-3/)).toBeVisible()
+    await expect(page.getByText(/discrepancy pending/)).toBeVisible()
     await expect(page.getByText(/stok sistem tidak diubah/)).toBeVisible()
     await shot(page, '03-close-discrepancy')
+  })
+})
+
+test.describe('F3 close without discrepancy', () => {
+  test.use({ shift: 'kasir' })
+
+  test('kasir closes without diff and reason field is conditional', async ({ page }) => {
+    await login(page, 'kasir')
+    await page.goto('/inventory/close')
+    await expect(page.getByRole('heading', { name: 'Tutup Shift' })).toBeVisible()
+    await expect(page.getByText(/Pratinjau Penutupan/)).toBeVisible()
+    // expected = 150000 float + 15000 cash - 0 = 165000; physical 136 == stock 136.
+    await page.getByTestId('close-physical').fill('136')
+    await page.getByTestId('close-expenses').fill('0')
+    await page.getByRole('button', { name: 'Perbarui Pratinjau' }).click()
+    await page.getByTestId('close-deposit').fill('165000')
+    await expect(page.getByTestId('close-reason')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Tutup Shift' }).click()
+    await expect(page.getByTestId('confirm-close-dialog')).toBeVisible()
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await expect(page.getByText(/Shift ditutup/)).toBeVisible()
+    await expect(page.getByText(/selisih kas Rp0/)).toBeVisible()
+    await expect(page.getByText(/Selisih stok 0/)).toBeVisible()
+  })
+})
+
+test.describe('F3 close reason policy UI', () => {
+  test.use({ shift: 'kasir' })
+
+  test('unknown reason option is available when stock differs', async ({ page }) => {
+    await login(page, 'kasir')
+    await page.goto('/inventory/close')
+    await expect(page.getByRole('heading', { name: 'Tutup Shift' })).toBeVisible()
+    await page.getByTestId('close-physical').fill('133')
+    await page.getByTestId('close-expenses').fill('0')
+    await page.getByRole('button', { name: 'Perbarui Pratinjau' }).click()
+    await page.getByTestId('close-deposit').fill('165000')
+    await expect(page.getByTestId('close-reason')).toBeVisible()
+    await page.getByTestId('close-reason-unknown').click()
+    await expect(page.getByTestId('close-reason')).toHaveValue('Penyebab belum diketahui; perlu pemeriksaan Owner')
   })
 })
 

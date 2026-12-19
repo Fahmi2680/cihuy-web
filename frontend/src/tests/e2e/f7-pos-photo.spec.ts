@@ -77,17 +77,17 @@ test.describe('F7: POS product photo', () => {
     // Wait for POS to load and product grid visible
     await expect(page.getByRole('heading', { name: 'Katalog produk' })).toBeVisible({ timeout: 10000 })
 
-    // Find the product button that should now show the photo
-    // The product with uploaded photo is the one we added (by name).
-    // We look for ProductImage with data-testid="product-photo" in the row with our product name.
-    const productRow = page.locator('tbody tr', { hasText: productName }).first()
-    const productPhoto = productRow.locator('[data-testid="product-photo"]').first()
+    // Find the product card (button) that should now show the photo.
+    // POS renders products as buttons, not table rows.
+    const productButton = page.locator('button', { hasText: productName }).first()
+    await expect(productButton).toBeVisible({ timeout: 10000 })
+    const productPhoto = productButton.locator('[data-testid="product-photo"]').first()
     await expect(productPhoto).toBeVisible({ timeout: 10000 })
     // Ensure it's an img (not placeholder)
     await expect(productPhoto).toHaveAttribute('src', /\/api\/catalog-photo\/product_photos\//)
 
     // Also verify placeholder NOT shown
-    const placeholder = productRow.locator('[data-testid="product-photo-placeholder"]').first()
+    const placeholder = productButton.locator('[data-testid="product-photo-placeholder"]').first()
     await expect(placeholder).toBeHidden()
   })
 })

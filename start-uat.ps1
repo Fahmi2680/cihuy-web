@@ -48,7 +48,7 @@ function Write-PortOwner([int]$Port) {
 }
 
 function Find-Python {
-  foreach ($name in @('python', 'python3')) {
+  foreach ($name in @('python3', 'python')) {
     $cmd = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($cmd -and $cmd.Source) { return $cmd.Source }
   }
@@ -175,8 +175,18 @@ while ($i -lt $args.Count) {
   $i++
 }
 
-if (-not $script:UatBackendPort) { $script:UatBackendPort = 8781 }
-if (-not $script:UatFrontendPort) { $script:UatFrontendPort = 5174 }
+if (-not $script:UatBackendPort -or -not $script:UatFrontendPort) {
+  $existingConfig = $null
+  if (Test-Path $ConfigPath) {
+    try { $existingConfig = Get-Content $ConfigPath -Raw | ConvertFrom-Json } catch { }
+  }
+  if (-not $script:UatBackendPort) {
+    if ($existingConfig -and $existingConfig.backendPort) { $script:UatBackendPort = [int]$existingConfig.backendPort } else { $script:UatBackendPort = 8781 }
+  }
+  if (-not $script:UatFrontendPort) {
+    if ($existingConfig -and $existingConfig.frontendPort) { $script:UatFrontendPort = [int]$existingConfig.frontendPort } else { $script:UatFrontendPort = 5174 }
+  }
+}
 
 $python = Find-Python
 if (-not $python) { Write-Err "Python tidak ditemukan. Pasang Python 3.10+ dan jalankan ulang."; exit 1 }

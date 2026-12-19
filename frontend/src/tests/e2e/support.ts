@@ -1,7 +1,7 @@
 import { test as base, expect, type Page } from '@playwright/test'
 
 export type { Page }
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
@@ -11,12 +11,21 @@ import path from 'node:path'
 export const frontend = fileURLToPath(new URL('../../../', import.meta.url))
 export type Role = 'owner' | 'kasir'
 const defaultUsers: Record<Role, string> = { owner: 'e2e.owner', kasir: 'e2e.kasir' }
+function pickPython(): string {
+  if (process.env.PYTHON) return process.env.PYTHON
+  for (const candidate of ['python3', 'python']) {
+    const probe = spawnSync(candidate, ['-c', 'import reportlab, PIL'], { stdio: 'ignore' })
+    if (probe.status === 0) return candidate
+  }
+  return 'python'
+}
+const fixturePython = pickPython()
 type Command = (op: string, arg?: unknown) => Promise<unknown>
 export const test = base.extend<{ control: Command; shift: Role | 'none'; users: Record<Role, string> }>({
   shift: ['none', { option: true }],
   users: [defaultUsers, { option: true }],
   control: [async ({ baseURL, shift, users }, use) => {
-    const child = spawn(process.env.PYTHON || 'python', ['-u', path.join(frontend, 'e2e-tools/backend.py')], {
+    const child = spawn(fixturePython, ['-u', path.join(frontend, 'e2e-tools/backend.py')], {
       cwd: frontend, stdio: ['pipe', 'pipe', 'inherit'],
       env: { ...process.env, CIHUY_DEV_MODE: 'true', CIHUY_TEST_MODE: 'true', CIHUY_ALLOWED_ORIGINS: baseURL },
     })

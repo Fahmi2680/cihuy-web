@@ -1,6 +1,6 @@
 // F-01: daftar & detail riwayat kiriman (KRM) read-only. Owner melihat
 // seluruh cabang PLAJU; kasir hanya riwayat shift miliknya (server).
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import {
   listDeliveryHistory,
@@ -8,7 +8,7 @@ import {
   type DeliveryHistoryItem,
   type DeliveryHistoryDetail,
 } from '@/features/f3/api'
-import { Button, Alert, LoadingSkeleton, EmptyState, StatusBadge } from '@/components/ui'
+import { Button, Alert, LoadingSkeleton, EmptyState, StatusBadge, Modal } from '@/components/ui'
 import { Header } from '@/components/layout/Header'
 
 const LIMIT = 20
@@ -40,8 +40,10 @@ export function DeliveryHistoryPage() {
   const [detail, setDetail] = useState<DeliveryHistoryDetail | null>(null)
   const [detailTarget, setDetailTarget] = useState<DeliveryHistoryItem | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const detailRequest = useRef(0)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -61,23 +63,30 @@ export function DeliveryHistoryPage() {
   useEffect(() => { void load() }, [load])
 
   const openDetail = async (item: DeliveryHistoryItem) => {
+    const requestId = ++detailRequest.current
     setDetailTarget(item)
     setDetail(null)
+    setDetailError(null)
     setDetailLoading(true)
     try {
       const res = await getDeliveryDetail(item.shift_id, item.ref)
+      if (requestId !== detailRequest.current) return
       if (!res || !Array.isArray(res.items)) throw new Error('Respons detail tidak lengkap.')
       setDetail(res)
     } catch {
-      setError('Detail kiriman tidak dapat dimuat. Periksa kembali lalu coba lagi.')
+      if (requestId !== detailRequest.current) return
+      setDetailError('Detail kiriman tidak dapat dimuat. Periksa koneksi lalu coba lagi.')
     } finally {
-      setDetailLoading(false)
+      if (requestId === detailRequest.current) setDetailLoading(false)
     }
   }
 
   const closeDetail = () => {
+    detailRequest.current += 1
     setDetail(null)
     setDetailTarget(null)
+    setDetailError(null)
+    setDetailLoading(false)
   }
 
   const pages = Math.max(1, Math.ceil(total / LIMIT))
@@ -141,52 +150,76 @@ export function DeliveryHistoryPage() {
             <Button variant="outline" size="sm" disabled={offset + LIMIT >= total || loading} onClick={() => setOffset(offset + LIMIT)}>Berikutnya</Button>
           </div>
         </section>
-
-        {detail && detailTarget && (
-          <section className="flex flex-col gap-gutter-sm rounded border border-border-outline-variant bg-surface-low p-gutter-md">
-            <div className="flex flex-wrap items-center gap-gutter-sm">
-              <h2 className="font-title text-title-lg">Detail {detailTarget.ref}</h2>
-              <StatusBadge variant={detail.legacy ? 'warning' : 'success'}>{detail.legacy ? 'Format lama' : 'Multi-item'}</StatusBadge>
-              <Button variant="ghost" size="sm" className="ml-auto" onClick={closeDetail}>Tutup</Button>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm font-body text-body-sm">
-              <span><strong>Shift:</strong> #{detail.header.shift_id}</span>
-              <span><strong>Penerima:</strong> {detail.header.receiver}</span>
-              <span><strong>Tanggal:</strong> {formatWib(detail.header.received_at)}</span>
-              <span><strong>Sumber:</strong> {detail.header.source ?? '—'}</span>
-              <span className="col-span-2"><strong>Catatan:</strong> {detail.header.note ?? '—'}</span>
-              <span><strong>Operasi:</strong> {detail.header.operation_id ?? '—'}</span>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-body-sm">
-                <thead>
-                  <tr className="text-left font-label text-label-md text-on-surface-variant">
-                    <th className="py-gutter-xs">Produk</th><th className="py-gutter-xs">Qty</th>
-                    <th className="py-gutter-xs">Unit</th><th className="py-gutter-xs">ID pergerakan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detail.items.map((item, idx) => (
-                    <tr key={`${item.catalog_id}-${idx}`} className="border-t border-border-outline-variant">
-                      <td className="py-gutter-sm">#{item.catalog_id} — {item.historical_name ?? '—'}</td>
-                      <td className="py-gutter-sm tabular-nums">{formatQty(item.quantity)}</td>
-                      <td className="py-gutter-sm">{item.unit_snapshot ?? '—'}</td>
-                      <td className="py-gutter-sm tabular-nums">{formatQty(item.stock_movement_id)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {detailLoading && <p role="status" className="font-body text-body-sm">Memuat detail…</p>}
-          </section>
-        )}
-
-        {detailLoading && !detail && (
-          <div className="flex items-center gap-gutter-sm">
-            <LoadingSkeleton rows={3} />
-          </div>
-        )}
       </main>
+
+      <Modal
+        isOpen={detailTarget !== null}
+        onClose={closeDetail}
+        title="Detail Kiriman"
+        showCloseButton
+        className="max-w-3xl"
+        data-testid="delivery-detail-modal"
+      >
+        <div className="flex min-w-0 flex-col gap-gutter-md">
+          <div className="flex flex-wrap items-center gap-gutter-sm">
+            <span className="font-title text-title-md text-on-surface" data-testid="delivery-detail-ref">{detailTarget?.ref}</span>
+            {detail && <StatusBadge variant={detail.legacy ? 'warning' : 'success'}>{detail.legacy ? 'Format lama' : 'Multi-item'}</StatusBadge>}
+          </div>
+
+          {detailLoading && (
+            <div className="flex flex-col gap-gutter-sm">
+              <p role="status" className="font-body text-body-sm text-on-surface-variant">Memuat detail kiriman…</p>
+              <LoadingSkeleton rows={4} />
+            </div>
+          )}
+
+          {detailError && (
+            <div className="flex flex-col gap-gutter-sm">
+              <Alert title="Detail kiriman" variant="error" message={detailError} dismissible onDismiss={() => setDetailError(null)} />
+              {detailTarget && (
+                <Button variant="outline" size="sm" onClick={() => void openDetail(detailTarget)}>Coba lagi</Button>
+              )}
+            </div>
+          )}
+
+          {detail && !detailLoading && (
+            <>
+              <div className="grid grid-cols-1 gap-gutter-sm font-body text-body-sm sm:grid-cols-2">
+                <span><strong>Shift:</strong> #{detail.header.shift_id}</span>
+                <span><strong>Penerima:</strong> {detail.header.receiver}</span>
+                <span><strong>Tanggal:</strong> {formatWib(detail.header.received_at)}</span>
+                <span><strong>Sumber:</strong> {detail.header.source ?? '—'}</span>
+                <span className="break-words sm:col-span-2"><strong>Catatan:</strong> {detail.header.note ?? '—'}</span>
+                <span className="break-all sm:col-span-2"><strong>Operasi:</strong> {detail.header.operation_id ?? '—'}</span>
+              </div>
+              <div className="min-w-0 overflow-x-auto">
+                <table className="w-full min-w-[420px] text-body-sm">
+                  <thead>
+                    <tr className="text-left font-label text-label-md text-on-surface-variant">
+                      <th className="py-gutter-xs">Produk</th><th className="py-gutter-xs">Qty</th>
+                      <th className="py-gutter-xs">Unit</th><th className="py-gutter-xs">ID pergerakan</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.items.map((item, idx) => (
+                      <tr key={`${item.catalog_id}-${idx}`} className="border-t border-border-outline-variant">
+                        <td className="py-gutter-sm">#{item.catalog_id} — {item.historical_name ?? '—'}</td>
+                        <td className="py-gutter-sm tabular-nums">{formatQty(item.quantity)}</td>
+                        <td className="py-gutter-sm">{item.unit_snapshot ?? '—'}</td>
+                        <td className="py-gutter-sm tabular-nums">{formatQty(item.stock_movement_id)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          <div className="flex justify-end">
+            <Button variant="secondary" size="sm" onClick={closeDetail}>Tutup</Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }

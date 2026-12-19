@@ -192,6 +192,8 @@ def history_list(db: sqlite3.Connection, ctx: dict[str, str], body: dict[str, An
                d.user as duty_user, d.slot as shift_slot,
                (select count(*) from sale_item i where i.sale_id=s.id) as item_count,
                (select coalesce(sum(i.quantity),0) from sale_item i where i.sale_id=s.id) as total_qty,
+               coalesce((select sum(i.subtotal) from sale_item i where i.sale_id=s.id),
+                        s.cash_amount + s.qr_amount) as sale_total,
                (select coalesce(sum(ci.refund_amount),0)
                 from correction_item ci
                 join correction c on c.id=ci.correction_id
@@ -216,7 +218,7 @@ def history_list(db: sqlite3.Connection, ctx: dict[str, str], body: dict[str, An
     items = []
     for row in rows:
         item = dict(row)
-        item["total"] = int(item["cash_amount"]) + int(item["qr_amount"])
+        item["total"] = int(item.pop("sale_total"))
         item["net_total"] = int(item["total"]) - int(item["refund_total"])
         items.append(item)
     return {
@@ -334,7 +336,7 @@ def history_detail(db: sqlite3.Connection, ctx: dict[str, str], body: dict[str, 
     refund_total = sum(
         int(c["refund_amount"]) for c in corrections if c["refund_method"] == "Tunai"
     )
-    gross = int(sale["cash_amount"]) + int(sale["qr_amount"])
+    gross = sum(int(item["subtotal"] or 0) for item in items)
     return {
         "ok": True,
         "sale": sale_row,
@@ -388,14 +390,17 @@ def shift_history(db: sqlite3.Connection, ctx: dict[str, str], body: dict[str, A
         select d.id, d.user, d.slot, d.opened as opened_at, d.closed as closed_at,
                d.sys_close, d.phys_close, d.sys_open, d.phys_open, d.float_cash,
                (select count(*) from sale s where s.duty_id=d.id) as sale_count,
-               (select coalesce(sum(s.cash_amount),0) from sale s where s.duty_id=d.id) as cash_sales,
+               (select coalesce(sum(coalesce((select sum(i.subtotal) from sale_item i where i.sale_id=s.id),
+                                            s.cash_amount+s.qr_amount) - s.qr_amount),0)
+                from sale s where s.duty_id=d.id) as cash_sales,
                (select coalesce(sum(s.qr_amount),0) from sale s where s.duty_id=d.id) as qr_sales,
                (select coalesce(sum(ci.refund_amount),0)
                 from sale s
                 join correction_item ci on ci.sale_id=s.id
                 join correction c on c.id=ci.correction_id
                 where s.duty_id=d.id and ci.refund_method='Tunai') as refund_total,
-               (select coalesce(sum(s.cash_amount+s.qr_amount),0)
+               (select coalesce(sum(coalesce((select sum(i.subtotal) from sale_item i where i.sale_id=s.id),
+                                            s.cash_amount+s.qr_amount)),0)
                 from sale s where s.duty_id=d.id) as gross_sales
         from duty d
         where {where_sql}
@@ -453,6 +458,134 @@ def _report_catalog_stock(db: sqlite3.Connection) -> list[dict[str, Any]]:
     return stock
 
 
+def _wib_datetime(value: Any) -> datetime | None:
+    """Parse a sale/correction timestamp as Asia/Jakarta (UTC+7)."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        parsed = None
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
+            try:
+                parsed = datetime.strptime(text, fmt)
+                break
+            except ValueError:
+                continue
+        if parsed is None:
+            return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(JAKARTA)
+
+
+def _report_charts(
+    *,
+    rows: list[sqlite3.Row],
+    refunds: list[dict[str, Any]],
+    items: list[dict[str, Any]],
+    start: datetime,
+    end: datetime,
+    date_value: str | None,
+    period_value: str,
+    has_date: bool,
+    has_period: bool,
+    gross: int,
+    tunai: int,
+    qr: int,
+    net_sales: int,
+) -> dict[str, Any]:
+    """Build additive chart data from the same authoritative report rows."""
+    granularity = "day" if (has_period and not has_date) else "hour"
+    buckets: list[dict[str, Any]] = []
+    if granularity == "hour":
+        local_date = (
+            date.fromisoformat(date_value)
+            if date_value
+            else start.replace(tzinfo=UTC).astimezone(JAKARTA).date()
+        )
+        for hour in range(24):
+            buckets.append(
+                {
+                    "key": f"{local_date.isoformat()}T{hour:02d}",
+                    "label": f"{hour:02d}:00",
+                    "gross": 0,
+                    "refund": 0,
+                    "net": 0,
+                    "tunai": 0,
+                    "qr": 0,
+                    "transactions": 0,
+                }
+            )
+    else:
+        current = start.replace(tzinfo=UTC).astimezone(JAKARTA).date()
+        end_local = end.replace(tzinfo=UTC).astimezone(JAKARTA).date()
+        while current < end_local:
+            buckets.append(
+                {
+                    "key": current.isoformat(),
+                    "label": f"{current.day:02d}/{current.month:02d}",
+                    "gross": 0,
+                    "refund": 0,
+                    "net": 0,
+                    "tunai": 0,
+                    "qr": 0,
+                    "transactions": 0,
+                }
+            )
+            current += timedelta(days=1)
+    by_key = {bucket["key"]: bucket for bucket in buckets}
+
+    def bucket_key(value: Any) -> str | None:
+        parsed = _wib_datetime(value)
+        if parsed is None:
+            return None
+        if granularity == "hour":
+            return f"{parsed.date().isoformat()}T{parsed.hour:02d}"
+        return parsed.date().isoformat()
+
+    for row in rows:
+        key = bucket_key(row["created"])
+        bucket = by_key.get(key) if key else None
+        if bucket is None:
+            continue
+        total = int(row["sale_total"])
+        qr_value = int(row["qr_amount"])
+        bucket["gross"] += total
+        bucket["tunai"] += total - qr_value
+        bucket["qr"] += qr_value
+        bucket["transactions"] += 1
+    for refund in refunds:
+        key = bucket_key(refund.get("occurred_at"))
+        bucket = by_key.get(key) if key else None
+        if bucket is not None:
+            bucket["refund"] += int(refund.get("refund_amount") or 0)
+    for bucket in buckets:
+        bucket["net"] = bucket["gross"] - bucket["refund"]
+
+    top_products = [
+        {
+            "catalog_id": int(item["catalog_id"]),
+            "name": item["historical_name"],
+            "quantity": int(item["quantity"]),
+            "subtotal": int(item["subtotal"]),
+        }
+        for item in items[:10]
+    ]
+    return {
+        "timezone": "Asia/Jakarta",
+        "granularity": granularity,
+        "timeline": buckets,
+        "payment_composition": {"tunai": int(tunai), "qr": int(qr), "total": int(gross)},
+        "gross_vs_net": {"gross": int(gross), "net": int(net_sales)},
+        "top_products": top_products,
+        "top_products_basis": "gross_quantity_before_returns",
+    }
+
+
 def financial_report(db: sqlite3.Connection, ctx: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
     db.row_factory = sqlite3.Row
     if ctx["role"] != "owner":
@@ -464,21 +597,33 @@ def financial_report(db: sqlite3.Connection, ctx: dict[str, str], body: dict[str
     start_sql, end_sql = _sql_bounds(start, end)
     where = ["julianday(s.created) >= julianday(?)", "julianday(s.created) < julianday(?)"]
     params: list[Any] = [start_sql, end_sql]
+    shift_filter: int | None = None
     if body.get("shift_id") is not None:
+        shift_filter = _int_param(body.get("shift_id"), "shift_id")
         where.append("s.duty_id = ?")
-        params.append(_int_param(body.get("shift_id"), "shift_id"))
+        params.append(shift_filter)
     rows = db.execute(
         f"""
-        select s.id, s.cash_amount, s.qr_amount, s.status
+        select s.id, s.created, s.cash_amount, s.qr_amount, s.status,
+               coalesce((select sum(i.subtotal) from sale_item i where i.sale_id=s.id),
+                        s.cash_amount + s.qr_amount) as sale_total
         from sale s where {' and '.join(where)}
         """,
         params,
     ).fetchall()
-    gross = sum(int(r["cash_amount"]) + int(r["qr_amount"]) for r in rows)
-    cash_sales = sum(int(r["cash_amount"]) for r in rows)
+    gross = sum(int(r["sale_total"]) for r in rows)
+    cash_sales = sum(int(r["sale_total"]) - int(r["qr_amount"]) for r in rows)
     qr_sales = sum(int(r["qr_amount"]) for r in rows)
     transaction_count = len(rows)
 
+    refund_where = [
+        "ci.refund_method='Tunai' and ci.refund_amount>0",
+        "julianday(c.time) >= julianday(?) and julianday(c.time) < julianday(?)",
+    ]
+    refund_params: list[Any] = [start_sql, end_sql]
+    if shift_filter is not None:
+        refund_where.append("ci.sale_id in (select fs.id from sale fs where fs.duty_id = ?)")
+        refund_params.append(shift_filter)
     refund_rows = db.execute(
         f"""
         select c.id as correction_id, c.time as occurred_at, c.reference_type,
@@ -488,15 +633,22 @@ def financial_report(db: sqlite3.Connection, ctx: dict[str, str], body: dict[str
         from correction c
         join correction_item ci on ci.correction_id=c.id
         left join catalog cat on cat.id=ci.catalog_id
-        where ci.refund_method='Tunai' and ci.refund_amount>0
-          and julianday(c.time) >= julianday(?) and julianday(c.time) < julianday(?)
+        where {' and '.join(refund_where)}
         order by c.time, c.id, ci.id
         """,
-        (start_sql, end_sql),
+        refund_params,
     ).fetchall()
     refunds = [dict(r) for r in refund_rows]
     refund_total = sum(int(r["refund_amount"]) for r in refunds)
 
+    adjustment_where = [
+        "ci.refund_method='Penyesuaian stok'",
+        "julianday(c.time) >= julianday(?) and julianday(c.time) < julianday(?)",
+    ]
+    adjustment_params: list[Any] = [start_sql, end_sql]
+    if shift_filter is not None:
+        adjustment_where.append("ci.sale_id in (select fs.id from sale fs where fs.duty_id = ?)")
+        adjustment_params.append(shift_filter)
     adjustment_rows = db.execute(
         f"""
         select c.id as correction_id, c.time as occurred_at, c.reference_type,
@@ -505,11 +657,10 @@ def financial_report(db: sqlite3.Connection, ctx: dict[str, str], body: dict[str
         from correction c
         join correction_item ci on ci.correction_id=c.id
         left join catalog cat on cat.id=ci.catalog_id
-        where ci.refund_method='Penyesuaian stok'
-          and julianday(c.time) >= julianday(?) and julianday(c.time) < julianday(?)
+        where {' and '.join(adjustment_where)}
         order by c.time, c.id, ci.id
         """,
-        (start_sql, end_sql),
+        adjustment_params,
     ).fetchall()
     stock_adjustments = [dict(r) for r in adjustment_rows]
 
@@ -527,21 +678,33 @@ def financial_report(db: sqlite3.Connection, ctx: dict[str, str], body: dict[str
     ).fetchall()
     items = [dict(r) for r in item_rows]
     item_quantity = sum(int(r["quantity"]) for r in items)
-    shift_value = body.get("shift_id")
-    shift_id = None if shift_value is None else _int_param(shift_value, "shift_id")
-
     stock = _report_catalog_stock(db)
     pending_count = sum(1 for row in stock if int(row["pending_delta"]) != 0)
     stock_adjustment_units = sum(int(r["qty"]) for r in stock_adjustments)
     net_sales = gross - refund_total
     period_out = period_value if date_value is None else date_value[:7]
+    charts = _report_charts(
+        rows=rows,
+        refunds=refunds,
+        items=items,
+        start=start,
+        end=end,
+        date_value=date_value,
+        period_value=period_out,
+        has_date="date" in body,
+        has_period="period" in body,
+        gross=gross,
+        tunai=cash_sales,
+        qr=qr_sales,
+        net_sales=net_sales,
+    )
     return {
         "ok": True,
         "report": {
             "branch_id": APPROVED_BRANCH,
             "date": date_value,
             "period": period_out,
-            "shift_id": shift_id,
+            "shift_id": shift_filter,
             "gross_sales": gross,
             "tunai": cash_sales,
             "qr": qr_sales,
@@ -557,6 +720,7 @@ def financial_report(db: sqlite3.Connection, ctx: dict[str, str], body: dict[str
             "stock": stock,
             "refunds": refunds,
             "stock_adjustments": stock_adjustments,
+            "charts": charts,
             "attribution_policy": ATTRIBUTION_POLICY,
             "generated_at": _now(),
         },

@@ -541,6 +541,34 @@ export interface ReportRefund {
   actor: string
 }
 
+export interface ReportTimelinePoint {
+  key: string
+  label: string
+  gross: number
+  refund: number
+  net: number
+  tunai: number
+  qr: number
+  transactions: number
+}
+
+export interface ReportTopProduct {
+  catalog_id: number
+  name: string
+  quantity: number
+  subtotal: number
+}
+
+export interface ReportChartsData {
+  timezone: string
+  granularity: 'hour' | 'day'
+  timeline: ReportTimelinePoint[]
+  payment_composition: { tunai: number; qr: number; total: number }
+  gross_vs_net: { gross: number; net: number }
+  top_products: ReportTopProduct[]
+  top_products_basis: string
+}
+
 export interface F6Report {
   branch_id: string
   date: string | null
@@ -561,6 +589,7 @@ export interface F6Report {
   stock: ReportStock[]
   refunds: ReportRefund[]
   stock_adjustments: ReportRefund[]
+  charts?: ReportChartsData
   attribution_policy: string
   generated_at: string
 }
@@ -884,6 +913,16 @@ export interface DeliveryReferenceResponse {
   consumed?: boolean
 }
 
+export interface PreviewCloseInventory {
+  catalog_id: number
+  name?: string
+  unit: string
+  system_quantity: number
+  book_stock: number
+  pending_delta: number
+  projected_physical: number
+  safe_available: number
+}
 export interface PreviewCloseResponse {
   ok: true
   shift?: number
@@ -893,8 +932,16 @@ export interface PreviewCloseResponse {
   float_cash: number
   expenses: number
   stock: number
+  inventory?: PreviewCloseInventory[]
 }
-
+export interface CloseInventoryCount {
+  catalog_id: number
+  physical_quantity: number
+}
+export interface PreviewInventorySnapshot {
+  catalog_id: number
+  system_quantity: number
+}
 export interface CloseRequest {
   shift: number
   physical: number
@@ -904,8 +951,24 @@ export interface CloseRequest {
   reason?: string
   preview_expected: number
   preview_stock: number
+  inventory_counts?: CloseInventoryCount[]
+  preview_inventory?: PreviewInventorySnapshot[]
 }
-export interface CloseResponse { ok: true; expected: number; cash_diff: number; phys_diff: number }
+export interface CloseInventoryDiff {
+  catalog_id: number
+  name: string
+  unit: string
+  system_quantity: number
+  physical_quantity: number
+  difference: number
+}
+export interface CloseResponse {
+  ok: true
+  expected: number
+  cash_diff: number
+  phys_diff: number
+  inventory_diffs?: CloseInventoryDiff[]
+}
 
 export interface CatalogItem {
   id: number

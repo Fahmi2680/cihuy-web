@@ -196,6 +196,22 @@ Setelah UAT selesai dan persetujuan deployment, sebelum merge ke branch produksi
 
 Checkpoint ini **harus** diselesaikan sebelum merge ke `main`/`production` branch.
 
+## 16. Addendum P0/P1–P4 — Audit inventory penutupan & visualisasi laporan
+
+- Audit menemukan dan memperbaiki bug aplikasi: penutupan shift kini mencatat
+  `duty_inventory_count` stage `close` untuk seluruh stock holder independent
+  (5 holder), bukan hanya `catalog_id=5`; preview-close mengembalikan daftar
+  `inventory` dan close menerima `inventory_counts` + `preview_inventory`.
+- Grafik laporan Owner dan PDF (tren, bruto vs net, komposisi pembayaran, top
+  produk, jumlah transaksi) memakai satu sumber backend F6 `charts`; PDF
+  memakai ReportLab dengan logo/brand, KPI cards, tabel wrapping, header tabel
+  berulang, filter aktif, dan nomor halaman.
+- Seed demo final: 4.183 sale, bruto Rp289.623.500, refund Rp1.191.500, net
+  Rp288.432.000, 7.300 duty_inventory_count, 730 shift, 183 kiriman, 12 header
+  + 120 event QRIS reconciliation, 32 discrepancy, 14 foto produk.
+- Verifier demo 48/48 PASS; full regression final dan laporan
+  `docs/REPORT_VISUALIZATION_IMPLEMENTATION_REPORT.md` menjadi acuan final review.
+
 ---
 
 ## 14. Keputusan dan persetujuan

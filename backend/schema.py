@@ -77,6 +77,16 @@ _INVENTORY_BALANCE_SQL = (
     "on m.catalog_id=c.id and m.branch_id='PLAJU' "
     "where c.stock_mode='independent' group by c.id"
 )
+_SUMMARY_VIEW_SQL = (
+    "CREATE VIEW summary AS SELECT v.*,float_cash+cash_sales-coalesce(expenses,0) expected FROM ("
+    "SELECT d.*,"
+    "coalesce(sum(CASE WHEN s.id IS NULL THEN 0 ELSE "
+    "coalesce((select sum(i.subtotal) from sale_item i where i.sale_id=s.id), "
+    "s.cash_amount+s.qr_amount) - s.qr_amount END),0) cash_sales,"
+    "coalesce(sum(CASE WHEN s.id IS NULL THEN 0 ELSE s.qr_amount END),0) qr_sales "
+    "FROM duty d LEFT JOIN sale s ON s.duty_id=d.id AND s.status='aktif' "
+    "GROUP BY d.id) v"
+)
 
 
 def _normalize_sql(sql):
@@ -394,11 +404,7 @@ def _apply_f3_r02(d):
     d.execute("drop trigger if exists delivery_guard")
     d.execute(_DELIVERY_GUARD_SQL)
     d.execute("drop view if exists summary")
-    d.execute(
-        """CREATE VIEW summary AS SELECT v.*,float_cash+cash_sales-coalesce(expenses,0) expected FROM (
-           SELECT d.*,coalesce(sum(s.cash_amount),0) cash_sales,coalesce(sum(s.qr_amount),0) qr_sales
-           FROM duty d LEFT JOIN sale s ON s.duty_id=d.id AND s.status='aktif' GROUP BY d.id) v"""
-    )
+    d.execute(_SUMMARY_VIEW_SQL)
     d.execute(
         "create table if not exists duty_f3_r02_marker(revision integer primary key check(revision=1))"
     )
@@ -1091,6 +1097,9 @@ def _apply_f6_extension(d):
         "or updated_by is null or trim(updated_by)='' "
         "or updated_at is null or trim(updated_at)=''"
     )
+    # Keep the summary view aligned with authoritative sale_item totals.
+    d.execute("drop view if exists summary")
+    d.execute(_SUMMARY_VIEW_SQL)
     d.execute(
         "create table if not exists f6_schema_marker(revision integer primary key check(revision=1))"
     )
@@ -1526,9 +1535,7 @@ OBJECTS = (
        s.status,s.cash_amount,s.qr_amount FROM sale s JOIN
        (SELECT sale_id,MIN(historical_name) historical_name,SUM(subtotal) total FROM sale_item GROUP BY sale_id) i
        ON s.id=i.sale_id""",
-    """CREATE VIEW summary AS SELECT v.*,float_cash+cash_sales-coalesce(expenses,0) expected FROM (
-       SELECT d.*,coalesce(sum(s.cash_amount),0) cash_sales,coalesce(sum(s.qr_amount),0) qr_sales
-       FROM duty d LEFT JOIN sale s ON s.duty_id=d.id AND s.status='aktif' GROUP BY d.id) v""",
+    _SUMMARY_VIEW_SQL,
     """CREATE TRIGGER revoke_inactive_cashier AFTER UPDATE OF is_active ON cashier WHEN NEW.is_active=0
        BEGIN DELETE FROM session WHERE user=NEW.user; END""",
     "DELETE FROM session WHERE user IN (SELECT user FROM cashier WHERE is_active=0)",

@@ -3,6 +3,7 @@ import { useOutletContext } from 'react-router-dom'
 import { getReportF6, exportReportPdf, type F6Report } from '@/api/client'
 import { Button, Alert, LoadingSkeleton, EmptyState, StatusBadge } from '@/components/ui'
 import { Header } from '@/components/layout/Header'
+import { ReportChartsSection } from '@/features/f6/ReportCharts'
 
 function formatRupiah(value: number): string {
   return `${value < 0 ? '-' : ''}Rp${Math.abs(value).toLocaleString('id-ID')}`
@@ -93,6 +94,8 @@ export function OwnerReportsPage() {
                 </div>
               ))}
             </section>
+
+            <ReportChartsSection charts={report.charts} />
 
             <section className="rounded border border-border-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
               <div className="flex flex-wrap items-center gap-gutter-sm">

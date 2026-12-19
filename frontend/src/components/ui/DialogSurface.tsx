@@ -44,6 +44,6 @@ export function DialogSurface({ children, onClose, label, labelledBy, describedB
   }, [])
   return createPortal(<div className={`fixed inset-0 z-50 flex bg-on-surface/40 ${drawer ? '' : 'items-center justify-center p-gutter-md'}`} data-testid={testId} onClick={event => { if (event.target === event.currentTarget) onClose() }}>
     <div ref={panel} role="dialog" aria-modal="true" aria-label={label} aria-labelledby={labelledBy} aria-describedby={describedBy} tabIndex={-1}
-      className={`bg-surface-lowest overflow-y-auto ${drawer ? 'w-[260px] max-w-full h-full flex flex-col border-r border-border-outline-variant' : 'max-h-full max-w-md w-full rounded-lg p-gutter-lg shadow-lg flex flex-col gap-gutter-md'} ${className}`}>{children}</div>
+    className={`bg-surface-lowest overflow-y-auto ${drawer ? 'w-[260px] max-w-full h-full flex flex-col border-r border-border-outline-variant' : `max-h-full ${className.split(/\s+/).some((item) => item.startsWith('max-w-')) ? '' : 'max-w-md'} w-full rounded-lg p-gutter-lg shadow-lg flex flex-col gap-gutter-md`} ${className}`}>{children}</div>
   </div>, document.body)
 }

@@ -7,23 +7,26 @@ import { ProductImage } from './ProductImage'
 export function CatalogPhotoManager({
   product,
   onUpdated,
+  notice,
+  onNotice,
 }: {
   product: CatalogItem
   onUpdated: () => void
+  notice: string | null
+  onNotice: (message: string | null) => void
 }) {
   const [uploading, setUploading] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
 
   const handleFile = async (file: File) => {
     setUploading(true)
     setError(null)
-    setNotice(null)
+    onNotice(null)
     try {
       const result = await uploadProductPhoto(product.id, file, Boolean(product.photo_ref))
       if (!result) throw new Error('Upload foto gagal atau respons server tidak lengkap.')
-      setNotice('Foto produk berhasil disimpan.')
+      onNotice('Foto produk berhasil disimpan.')
       onUpdated()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Upload foto gagal.')
@@ -36,11 +39,11 @@ export function CatalogPhotoManager({
     if (!product.photo_ref || deleting) return
     setDeleting(true)
     setError(null)
-    setNotice(null)
+    onNotice(null)
     try {
       const result = await deleteProductPhoto(product.id)
       if (!result) throw new Error('Hapus foto gagal atau respons server tidak lengkap.')
-      setNotice('Foto produk dihapus.')
+      onNotice('Foto produk dihapus.')
       onUpdated()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Hapus foto gagal.')
@@ -60,7 +63,7 @@ export function CatalogPhotoManager({
           </div>
         </div>
         {error && <Alert title="Foto produk" variant="error" message={error} dismissible onDismiss={() => setError(null)} />}
-        {notice && <Alert title="Foto produk" variant="success" message={notice} dismissible onDismiss={() => setNotice(null)} />}
+        {notice && <Alert title="Foto produk" variant="success" message={notice} dismissible onDismiss={() => onNotice(null)} />}
         <div className="flex flex-wrap items-center gap-gutter-sm">
           <label className="inline-flex min-h-[40px] cursor-pointer items-center rounded border border-border-outline-variant px-gutter-sm font-body text-body-sm hover:bg-surface-low">
             {uploading ? 'Mengunggah…' : product.photo_ref ? 'Ganti Foto' : 'Unggah Foto'}

@@ -254,7 +254,7 @@ components:
 
     CloseShiftRequest:
       type: object
-      required: [shift, physical, expenses, deposit, preview_expected, preview_stock]
+      required: [shift, expenses, deposit, preview_expected, preview_stock]
       properties:
         shift:
           type: integer
@@ -264,7 +264,27 @@ components:
           type: integer
           minimum: 0
           example: 70
-          description: "Stok fisik akhir (audit)"
+          description: "Alias kompatibilitas lama untuk hitungan fisik holder ID 5; opsional bila inventory_counts dikirim"
+        inventory_counts:
+          type: array
+          minItems: 1
+          description: "Hitungan fisik penutupan untuk SELURUH stock holder independent aktif PLAJU; wajib lengkap satu entri per holder"
+          items:
+            $ref: '#/components/schemas/OpenShiftCount'
+        preview_inventory:
+          type: array
+          minItems: 1
+          description: "Snapshot system_quantity seluruh holder dari preview-close; divalidasi ulang dalam transaksi"
+          items:
+            type: object
+            required: [catalog_id, system_quantity]
+            properties:
+              catalog_id:
+                type: integer
+                minimum: 0
+              system_quantity:
+                type: integer
+                minimum: 0
         expenses:
           type: integer
           minimum: 0
@@ -346,6 +366,20 @@ components:
               type: integer
             stock:
               type: integer
+            inventory:
+              type: array
+              description: "Snapshot seluruh stock holder independent untuk audit penutupan"
+              items:
+                type: object
+                properties:
+                  catalog_id: { type: integer }
+                  name: { type: string }
+                  unit: { type: string }
+                  system_quantity: { type: integer }
+                  book_stock: { type: integer }
+                  pending_delta: { type: integer }
+                  projected_physical: { type: integer }
+                  safe_available: { type: integer }
 
     # ---------------------------------------------------------------
     # Sale
@@ -1372,6 +1406,46 @@ components:
             limit: { type: integer }
             offset: { type: integer }
 
+    ReportCharts:
+      type: object
+      properties:
+        timezone: { type: string, example: Asia/Jakarta }
+        granularity: { type: string, enum: [hour, day] }
+        timeline:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              label: { type: string }
+              gross: { type: integer }
+              refund: { type: integer }
+              net: { type: integer }
+              tunai: { type: integer }
+              qr: { type: integer }
+              transactions: { type: integer }
+        payment_composition:
+          type: object
+          properties:
+            tunai: { type: integer }
+            qr: { type: integer }
+            total: { type: integer }
+        gross_vs_net:
+          type: object
+          properties:
+            gross: { type: integer }
+            net: { type: integer }
+        top_products:
+          type: array
+          items:
+            type: object
+            properties:
+              catalog_id: { type: integer }
+              name: { type: string }
+              quantity: { type: integer }
+              subtotal: { type: integer }
+        top_products_basis: { type: string }
+
     ReportF6Response:
       type: object
       required: [ok]
@@ -1379,7 +1453,10 @@ components:
         - $ref: '#/components/schemas/OkResponse'
         - type: object
           properties:
-            report: { type: object }
+            report:
+              type: object
+              properties:
+                charts: { $ref: '#/components/schemas/ReportCharts' }
 
     QRReconciliationItem:
       type: object
@@ -2102,7 +2179,9 @@ paths:
         `recent_transactions`). Dengan `format: f6` mengembalikan laporan F6
         (`gross_sales`, `tunai`, `qr`, `refund_total`, `net_sales`,
         `transaction_count`, `items` array, `stock`, `refunds`,
-        `stock_adjustments`, `attribution_policy`).
+        `stock_adjustments`, `charts`, `attribution_policy`). `charts` adalah
+        data grafik aditif dari backend yang sama (timeline per jam/hari,
+        komposisi pembayaran, bruto vs net, top produk, jumlah transaksi).
       requestBody:
         required: true
         content:

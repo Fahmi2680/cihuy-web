@@ -37,6 +37,7 @@ ANDROID_OPERATIONAL_DB = (ANDROID_REPO / ".local/plaju-central.sqlite").resolve(
 DEFAULT_DEV_DB = REPO_ROOT / ".local/dev/cihuy-web.sqlite"
 DEFAULT_TEST_DIR = REPO_ROOT / ".local/test"
 DEFAULT_UAT_DIR = REPO_ROOT / ".local/uat"
+DEFAULT_DEMO_DIR = REPO_ROOT / ".local/demo"
 
 # Sensitive path fragments that must never appear in a resolved database path.
 FORBIDDEN_PATH_FRAGMENTS = (
@@ -51,6 +52,7 @@ APPROVED_ROOTS = (
     str(DEFAULT_DEV_DB.parent).lower(),
     str(DEFAULT_TEST_DIR).lower(),
     str(DEFAULT_UAT_DIR).lower(),
+    str(DEFAULT_DEMO_DIR).lower(),
 )
 
 

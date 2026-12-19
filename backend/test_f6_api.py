@@ -84,9 +84,11 @@ class F6ApiTests(_ExtBase):
         qr: int,
         method: str,
         created: str,
-        price: int = 10000,
+        price: int | None = None,
         status: str = "aktif",
     ) -> None:
+        if price is None:
+            price = cash + qr
         with closing(connect_validated(self.db)) as d:
             d.execute(
                 "insert into sale(id,duty_id,seller,branch_id,menu,qty,method,received,"
@@ -277,8 +279,36 @@ class F6ApiTests(_ExtBase):
         self.assertEqual(report["stock_adjustment_units"], 2)
         self.assertEqual(len(report["refunds"]), 1)
         self.assertEqual(len(report["stock_adjustments"]), 1)
-        self.assertEqual(report["items"][0]["subtotal"], 10000)
+        self.assertEqual(report["items"][0]["subtotal"], 15000)
         self.assertIn("belum persetujuan bisnis", report["attribution_policy"])
+
+    def test_report_shift_filter_applies_to_sales_charts_and_refunds(self):
+        first_shift = self._insert_shift("kasir", "2026-12-18 08:00:00")
+        self._insert_sale("S-FLT-A", first_shift, "kasir", 10000, 0, "Tunai", "2026-12-18T10:00:00+07:00")
+        self._insert_correction(11, "S-FLT-A", 5, 1, "Tunai", 2000, "2026-12-18T12:00:00+07:00", "Retur shift pertama")
+        second_shift = self._insert_shift("owner", "2026-12-18 08:00:00", slot="Sore")
+        self._insert_sale("S-FLT-B", second_shift, "owner", 0, 5000, "QRIS", "2026-12-18T11:00:00+07:00")
+        self._insert_correction(12, "S-FLT-B", 5, 1, "Tunai", 3000, "2026-12-18T13:00:00+07:00", "Retur shift kedua")
+
+        status, body, _ = self._call(self.owner, "report", {"date": "2026-12-18", "shift_id": first_shift, "format": "f6"})
+        self.assertEqual(status, 200, body)
+        report = body["report"]
+        self.assertEqual(report["shift_id"], first_shift)
+        self.assertEqual(report["gross_sales"], 10000)
+        self.assertEqual(report["refund_total"], 2000)
+        self.assertEqual(report["net_sales"], 8000)
+        self.assertEqual(report["transaction_count"], 1)
+        self.assertEqual([r["sale_id"] for r in report["refunds"]], ["S-FLT-A"])
+        self.assertEqual(report["charts"]["gross_vs_net"], {"gross": 10000, "net": 8000})
+        self.assertEqual(report["charts"]["payment_composition"], {"tunai": 10000, "qr": 0, "total": 10000})
+        bucket = next(p for p in report["charts"]["timeline"] if p["label"] == "10:00")
+        self.assertEqual((bucket["gross"], bucket["refund"], bucket["net"], bucket["transactions"]), (10000, 0, 10000, 1))
+        self.assertEqual(report["charts"]["granularity"], "hour")
+
+        status, body, _ = self._call(self.owner, "report", {"period": "2026-12", "shift_id": first_shift, "format": "f6"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["report"]["charts"]["granularity"], "day")
+        self.assertEqual(body["report"]["refund_total"], 2000)
 
     def test_history_detail_snapshot_scope_and_correction(self):
         owner_shift = self._insert_shift("owner", "2026-12-18 08:00:00")

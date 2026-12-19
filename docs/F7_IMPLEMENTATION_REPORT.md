@@ -172,7 +172,7 @@ No Critical or High defects.
 
 - [x] F8 technically closed (19 Dec 2026 12:00 WIB) — **DONE**
 - [x] Baseline regression green — **DONE**
-- [x] UAT Owner/Kasir desktop/mobile completed — **DONE** (manual evidence)
+- [ ] UAT Owner/Kasir desktop/mobile **FINAL** completed — **PENDING** (bukti yang ada baru simulasi/pengujian internal; UAT pengguna nyata belum dijalankan)
 - [x] Security/RBAC negative tests pass — **DONE**
 - [x] Restart/persistency verified — **DONE**
 - [x] Backup/recovery drill incl. product photos — **DONE**

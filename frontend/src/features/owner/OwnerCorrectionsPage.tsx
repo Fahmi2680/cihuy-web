@@ -24,6 +24,16 @@ const errorMessage = (error: unknown): string => {
   return 'Permintaan gagal. Coba kembali.'
 }
 
+// catalog_id 0 is a valid legacy product ID. Reject empty/whitespace,
+// negative, fractional, nonnumeric, and unsafe values without coercing empty
+// input to 0 via Number('').
+const parseCatalogId = (value: string): number | null => {
+  const text = value.trim()
+  if (!/^\d+$/.test(text)) return null
+  const parsed = Number(text)
+  return Number.isSafeInteger(parsed) ? parsed : null
+}
+
 type DraftItem = {
   catalog_id: string
   qty: string
@@ -131,21 +141,18 @@ export function OwnerCorrectionsPage() {
         setActionError('Tambahkan minimal satu item.')
         return
       }
-      const parsed = items.map((row) => ({
-        catalog_id: Number(row.catalog_id),
+      const catalogIds = items.map((row) => parseCatalogId(row.catalog_id))
+      if (catalogIds.some((id) => id === null)) {
+        setActionError('ID produk harus bilangan bulat tidak negatif.')
+        return
+      }
+      const parsed = items.map((row, index) => ({
+        catalog_id: catalogIds[index] as number,
         qty: Number(row.qty),
         refund_method: row.refund_method,
         refund_amount:
           row.refund_amount === '' ? undefined : Number(row.refund_amount),
       }))
-      if (
-        parsed.some(
-          (row) => !Number.isInteger(row.catalog_id) || row.catalog_id <= 0,
-        )
-      ) {
-        setActionError('ID produk harus bilangan bulat positif.')
-        return
-      }
       if (parsed.some((row) => !Number.isInteger(row.qty) || row.qty <= 0)) {
         setActionError('Quantity retur harus bilangan bulat positif.')
         return

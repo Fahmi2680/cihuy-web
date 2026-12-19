@@ -41,7 +41,7 @@ function Write-PortOwner([int]$Port) {
 }
 
 function Find-Python {
-  foreach ($name in @('python', 'python3')) {
+  foreach ($name in @('python3', 'python')) {
     $cmd = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($cmd -and $cmd.Source) { return $cmd.Source }
   }
