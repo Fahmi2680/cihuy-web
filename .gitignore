@@ -6,6 +6,7 @@ node_modules/
 # Build output
 dist/
 build/
+.vitest/
 
 # Python virtual environments & cache
 .venv/
@@ -71,3 +72,7 @@ uploads/
 # F3 UAT local startup configuration and databases
 .f3-uat.config.json
 .local/uat/
+
+# UAT evidence and local helper (never commit)
+docs/evidence/
+frontend/evidence_modal.mjs

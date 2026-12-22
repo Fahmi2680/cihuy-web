@@ -13,8 +13,8 @@ Dimsum Mentai Cihuy — Responsive Web POS & Inventory Management System
 | Versi | 1.2 Draft |
 | Status | Draft untuk review |
 | Tanggal | 11 Des 2026 |
-| Repository target | C:\capstone\cihuy-web |
-| File output | C:\capstone\cihuy-web\docs\API_CONTRACT.md |
+| Repository target | <repo> |
+| File output | <repo>/docs\API_CONTRACT.md |
 | Referensi wajib | PROJECT_SCOPE.md (v1.0 Draft), MIGRATION_AUDIT.md (v1.1), PRD.md (v1.3 Draft), SYSTEM_ARCHITECTURE.md, DATABASE_DESIGN.md (v1.2 Draft) |
 | Sumber audit | backend/server.py (implementasi web), central/service.py (Android read-only reference), migration_v4.py (read-only), app/src/main/assets/*.sql (read-only) |
 | Pemilik dokumen | Tim pengembang capstone |
@@ -408,9 +408,16 @@ Source: service.py:471-481
 
 5.11 EP-011 Correction
 
-Request: `{"action": "add", "reference_type": "sale|stock_movement", "reference_id": "string", "reason": "string", "act_koreksi": "batal|penyesuaian|retur", "qty_kembali": int, "operation_id": "string (UUID, opsional)", "direction": "masuk|keluar", "refund_confirmed": true}`
+Request: `{"action": "add", "reference_type": "sale|stock_movement", "reference_id": "string", "reason": "string", "act_koreksi": "batal|penyesuaian|retur", "items": [{"catalog_id": int, "qty": int, "refund_method": "Tunai|Penyesuaian stok", "refund_amount": int?}], "qty_kembali": int, "operation_id": "string (UUID, opsional)", "direction": "masuk|keluar", "refund_method": "Tunai|Penyesuaian stok", "refund_confirmed": true}`
 
-Response: `{ok: true}` atau `{ok: true, correction: [...]}`
+Catatan koreksi sale:
+- `retur` wajib memuat `items`; backend memvalidasi `catalog_id` berasal dari `sale_item` transaksi dan `qty <= sisa` yang belum dikembalikan.
+- `batal` boleh mengosongkan `items`; backend mengambil seluruh sisa kuantitas dari transaksi asli, menghitung refund dari harga historis, menandai sale `batal`, dan menolak pembatalan kedua dengan `ALREADY_CANCELLED` (409). Jika `items` dikirim, seluruh sisa produk wajib tercakup.
+- Untuk sale dengan beberapa baris `shared_pool`, pembatalan penuh memakai bukti `stock_movement` historis agregat per komponen (bukan `package_composition` saat ini) dan mengurangi komponen yang sudah direstorasi koreksi sebelumnya. Jika bukti tidak lengkap atau sisa/refund tidak dapat diatribusikan dengan aman, backend tetap fail-closed; retur parsial multi-`shared_pool` yang ambigu tetap ditolak.
+- `operation_id` yang sama dengan payload identik mengembalikan `duplicate=true` tanpa mutasi baru; payload berbeda dengan `operation_id` sama ditolak 409.
+- `correction.refund_method` pada header hanya mengagregasi metode refund pembayaran (`Tunai`, `QRIS`, atau `Campuran` bila keduanya); baris `Penyesuaian stok` tidak ikut menentukan metode refund header. `refund_amount` tetap jumlah nominal refund pembayaran dan tidak terpengaruh item penyesuaian stok.
+
+Response: `{ok: true}` atau `{ok: true, duplicate: bool, correction: [...]}`
 
 Source: service.py:482-600
 
@@ -1240,19 +1247,36 @@ owner melihat seluruh cabang. Foto bukti tidak tersedia publik tanpa auth.
   nosniff`. Owner/kasir yang berwenang dapat melihat; kasir lain 404.
 
 14.6 `POST /api/backup` — backup, verifikasi, restore terisolasi (owner-only)
-- `action: "create"`: backup SQLite via backup API, salin bukti QRIS, hitung
-  SHA-256, `integrity_check`, `foreign_key_check`, counts, manifest JSON.
-- `action: "list"`: daftar manifest.
-- `action: "verify"`: `{backup_path}`; verifikasi ulang manifest/integritas.
-- `action: "restore"`: `{backup_path, target_path}`; restore ke path target
-  terpisah, jalankan smoke test dan counts. Target harus berada di dalam
-  direktori backup terisolasi (`backup/`), tidak boleh ada, dan tidak boleh
-  database operasional/aktif atau hardlink ke sana; path luar 403, target
-  sudah ada 409, operasional 403. Tidak ada UI restore yang menimpa produksi.
+- `action: "create"`: backup SQLite via backup API, salin bukti QRIS (`photos/`)
+  dan foto produk (`product_photos/`), hitung SHA-256 tiap file, `integrity_check`,
+  `foreign_key_check`, jumlah record relevan, dan manifest JSON v2. Backup
+  menggunakan medium snapshot yang konsisten; file media berasal dari snapshot
+  yang sama dengan database.
+- `action: "list"`: daftar manifest, termasuk `legacy_compatible`; path backup/media pada respons di-resolve absolut agar klien dapat memakai langsung, sementara file manifest tetap relatif.
+- `action: "verify"`: `{backup_path}`; verifikasi ulang manifest/integritas:
+  keberadaan database, SHA-256 database, `integrity_check`, `foreign_key_check`,
+  schema version, manifest hash/huruf, jumlah record pada manifest, semua file
+  QRIS/foto produk, SHA-256/ukuran file, dan konsistensi referensi DB terhadap
+  file fisik. File extra, symlink/escape, manifest rusak, atau checksum mismatch
+  menghasilkan 400/403 yang jelas; status partial tidak diperlakukan sebagai
+  sukses.
+- `action: "restore"`: `{backup_path, target_path, overwrite?}`; restore ke path
+  target terpisah. Server memverifikasi backup, membuat staging media+DB,
+  memverifikasi ulang staging, lalu menujukan media/database ke target. Jika
+  gagal atau `overwrite=true`, rollback mengembalikan kondisi target sebelum
+  restore. Target harus berada di dalam direktori backup terisolasi (`backup/`),
+  tidak boleh ada (kecuali `overwrite=true`), dan tidak boleh database
+  operasional/aktif atau hardlink ke sana; path luar 403, target sudah ada 409,
+  operasional 403. Tidak ada UI restore yang menimpa produksi.
 - Backup/restore hanya owner; kliensi tidak dapat memilih path database aktif.
-- Backup file bukti QRIS disalin agar referensi tetap valid; manifest memuat
+- Backup file bukti QRIS dan foto produk disalin agar referensi tetap valid;
+  manifest memuat `photos_files`/`product_photos_files` (path, size, SHA-256),
   `photos_copied`, `photos_verified`, counts, dan path foto. Backup gagal
-  verifikasi foto jika bukti hilang/berubah.
+  verifikasi foto jika bukti hilang/berubah atau ada file extra/symlink.
+- Restore tidak menyentuh database aktif; pengguna tidak boleh lupa target dan
+  harus memverifikasi hasil dengan `/api/backup/verify` atau endpoint verify
+  internal sebelum memakai target. Legacy manifest v1 (tanpa field v2) tetap
+  diverifikasi dengan yang tersedia dan ditandai `legacy_compatible`.
 
 14.7 Perubahan schema/marker F6
 - `PRAGMA user_version=7` dengan marker `f6_schema_marker(revision=1)`.

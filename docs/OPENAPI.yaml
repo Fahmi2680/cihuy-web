@@ -776,7 +776,7 @@ components:
           enum: [batal, retur, penyesuaian]
         items:
           type: array
-          description: "Baris koreksi untuk sale. Untuk retur parsial wajib; untuk batal harus memuat seluruh sisa produk."
+          description: "Baris koreksi untuk sale. Untuk retur parsial wajib; untuk batal boleh dikosongkan agar server menghitung seluruh sisa produk, atau bila dikirim harus memuat seluruh sisa produk. Untuk multi-shared_pool, batal memakai mutasi stok historis agregat dan tetap fail-closed bila bukti/sisa ambigu."
           items:
             type: object
             required: [catalog_id, qty]
@@ -1534,24 +1534,46 @@ components:
             updated_at: { type: string }
 
     BackupManifest:
-      type: object
-      properties:
-        backup_id: { type: string }
-        created_at: { type: string }
-        created_by: { type: string }
-        source_database: { type: string }
-        backup_path: { type: string }
-        photos_path: { type: string }
-        photos_copied: { type: integer }
-        schema_version: { type: integer }
-        integrity_check: { type: string }
-        foreign_key_check: { type: string }
-        counts:
           type: object
-          additionalProperties: { type: integer }
-        sha256: { type: string }
-        size_bytes: { type: integer }
-        manifest_path: { type: string, nullable: true }
+          properties:
+            backup_id: { type: string }
+            created_at: { type: string }
+            created_by: { type: string }
+            source_database: { type: string }
+            backup_path: { type: string }
+            photos_path: { type: string }
+            photos_copied: { type: integer }
+            photos_verified: { type: integer }
+            product_photos_copied: { type: integer }
+            product_photos_verified: { type: integer }
+            schema_version: { type: integer }
+            integrity_check: { type: string }
+            foreign_key_check: { type: string }
+            counts:
+              type: object
+              additionalProperties: { type: integer }
+            sha256: { type: string }
+            size_bytes: { type: integer }
+            manifest_path: { type: string, nullable: true }
+            manifest_version: { type: integer, nullable: true }
+            manifest_sha256: { type: string, nullable: true }
+            photos_files:
+              type: array
+              items:
+                type: object
+                properties:
+                  path: { type: string }
+                  size_bytes: { type: integer }
+                  sha256: { type: string }
+            product_photos_files:
+              type: array
+              items:
+                type: object
+                properties:
+                  path: { type: string }
+                  size_bytes: { type: integer }
+                  sha256: { type: string }
+            legacy_compatible: { type: boolean, nullable: true }
 
     BackupListResponse:
       type: object

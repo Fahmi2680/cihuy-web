@@ -10,6 +10,7 @@ $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $DemoDir = Join-Path $RepoRoot '.local\demo'
 $DbPath = Join-Path $DemoDir 'cihuy-demo-2026.sqlite'
 $PidFile = Join-Path $DemoDir 'demo.pids.json'
+$LogDir = Join-Path $DemoDir 'logs'
 $BackendPort = 8801
 $FrontendPort = 5194
 $AllowedOrigins = "http://localhost:$FrontendPort,http://127.0.0.1:$FrontendPort"
@@ -45,9 +46,17 @@ function Write-PortOwner([int]$Port) {
 }
 
 function Find-Python {
+  $candidates = @()
+  if ($env:CIHUY_PYTHON) { $candidates += $env:CIHUY_PYTHON }
   foreach ($name in @('python3', 'python')) {
     $cmd = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($cmd -and $cmd.Source) { return $cmd.Source }
+    if ($cmd -and $cmd.Source) { $candidates += $cmd.Source }
+  }
+  foreach ($candidate in $candidates) {
+    try {
+      $version = & $candidate -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null
+      if ($LASTEXITCODE -eq 0 -and ($version -match '^3\.')) { return $candidate }
+    } catch { }
   }
   return $null
 }
@@ -121,6 +130,12 @@ if ($checkMode) {
 }
 
 New-Item -ItemType Directory -Force -Path $DemoDir | Out-Null
+New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+$BackendOutLog = Join-Path $LogDir 'backend.out.log'
+$BackendErrLog = Join-Path $LogDir 'backend.err.log'
+$FrontendOutLog = Join-Path $LogDir 'frontend.out.log'
+$FrontendErrLog = Join-Path $LogDir 'frontend.err.log'
+Remove-Item $BackendOutLog, $BackendErrLog, $FrontendOutLog, $FrontendErrLog -Force -ErrorAction SilentlyContinue
 $env:CIHUY_DB_PATH = $DbPath
 $env:CIHUY_BACKEND_PORT = [string]$BackendPort
 $env:CIHUY_DEV_MODE = 'false'
@@ -129,7 +144,7 @@ $env:CIHUY_ALLOWED_ORIGINS = $AllowedOrigins
 
 $backendWindow = Start-Process powershell -PassThru -WorkingDirectory $RepoRoot -ArgumentList @(
   '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "& '$python' -m backend.server --port $BackendPort --db '$DbPath'"
-)
+) -RedirectStandardOutput $BackendOutLog -RedirectStandardError $BackendErrLog
 $backendEntry = New-TrackedEntry $backendWindow
 Write-PidFile $backendEntry $null
 
@@ -141,12 +156,18 @@ for ($n = 0; $n -lt 60; $n++) {
     if ($response.StatusCode -eq 200) { $ready = $true; break }
   } catch { Start-Sleep -Milliseconds 500 }
 }
-if (-not $ready) { Write-Err "Backend demo tidak merespons. Cek jendela backend."; exit 1 }
+if (-not $ready) {
+  Write-Err "Backend demo tidak merespons. Log backend:"
+  foreach ($log in @($BackendOutLog, $BackendErrLog)) {
+    if (Test-Path $log) { Write-Host "--- $log ---"; Get-Content $log -Tail 40 | ForEach-Object { Write-Host $_ } }
+  }
+  exit 1
+}
 
 $env:CIHUY_BACKEND_TARGET = $BackendTarget
 $frontendWindow = Start-Process powershell -PassThru -WorkingDirectory (Join-Path $RepoRoot 'frontend') -ArgumentList @(
   '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "npm run dev -- --host 0.0.0.0 --port $FrontendPort --strictPort --bypass-lock"
-)
+) -RedirectStandardOutput $FrontendOutLog -RedirectStandardError $FrontendErrLog
 $frontendEntry = New-TrackedEntry $frontendWindow
 Write-PidFile $backendEntry $frontendEntry
 
@@ -158,7 +179,13 @@ for ($n = 0; $n -lt 60; $n++) {
     if ($front.StatusCode -eq 200) { $frontendReady = $true; break }
   } catch { Start-Sleep -Milliseconds 500 }
 }
-if (-not $frontendReady) { Write-Err "Frontend demo tidak merespons."; exit 1 }
+if (-not $frontendReady) {
+  Write-Err "Frontend demo tidak merespons. Log frontend:"
+  foreach ($log in @($FrontendOutLog, $FrontendErrLog)) {
+    if (Test-Path $log) { Write-Host "--- $log ---"; Get-Content $log -Tail 40 | ForEach-Object { Write-Host $_ } }
+  }
+  exit 1
+}
 
 $proxyReady = $false
 for ($n = 0; $n -lt 30; $n++) {
