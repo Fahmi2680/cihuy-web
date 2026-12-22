@@ -167,3 +167,39 @@ class ReportChartsTests(_ExtBase):
             self.assertEqual(self._sum_chart(empty_charts, "transactions"), 0)
             self.assertEqual(empty_charts["top_products"], [])
             self.assertEqual(empty_charts["payment_composition"], {"tunai": 0, "qr": 0, "total": 0})
+
+    def test_date_range_includes_end_and_payment_methods_count_combined_once(self):
+        duty_id = self._duty("2026-12-18 08:00:00")
+        self._sale("S1", duty_id, "Kombinasi", 20000, 8000, 12000, "2026-12-18T09:00:00+07:00",
+                   [(100, "Produk A", 2)])
+        self._sale("S2", duty_id, "Tunai", 10000, 10000, 0, "2026-12-19T10:00:00+07:00",
+                   [(100, "Produk A", 1)])
+        self._sale("S3", duty_id, "QRIS", 5000, 0, 5000, "2026-12-20T11:00:00+07:00",
+                   [(101, "Produk B", 1)])
+        with _site(self.db) as httpd:
+            self._httpd = httpd
+            owner = self._login(httpd, "owner")
+            status, body, _ = self._call(owner, "report", {
+                "date_from": "2026-12-18", "date_to": "2026-12-19", "format": "f6",
+            })
+            self.assertEqual(status, 200, body)
+            report = body["report"]
+            self.assertEqual(report["gross_sales"], 30000)
+            self.assertEqual(report["transaction_count"], 2)
+            self.assertEqual(report["date"], None)
+            charts = report["charts"]
+            self.assertEqual(charts["granularity"], "day")
+            self.assertEqual(len(charts["timeline"]), 2)
+            self.assertEqual(sum(int(p["gross"]) for p in charts["timeline"]), 30000)
+
+            methods = report["payment_methods"]
+            self.assertEqual(methods["Tunai"]["count"], 1)
+            self.assertEqual(methods["Tunai"]["total"], 10000)
+            self.assertEqual(methods["Kombinasi"]["count"], 1)
+            # Kombinasi dicatat sekali: 20000, bukan 20000 + 12000.
+            self.assertEqual(methods["Kombinasi"]["total"], 20000)
+            self.assertEqual(methods["Kombinasi"]["qr"], 12000)
+            self.assertEqual(methods["Kombinasi"]["tunai"], 8000)
+            self.assertEqual(methods["QRIS"]["count"], 0)
+            self.assertEqual(sum(m["total"] for m in methods.values()), report["gross_sales"])
+            self.assertEqual(sum(m["count"] for m in methods.values()), report["transaction_count"])

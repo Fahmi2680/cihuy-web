@@ -10,6 +10,7 @@ import base64
 import hashlib
 import http.client
 import json
+import secrets
 import os
 import sqlite3
 import threading
@@ -32,16 +33,16 @@ class F6ApiTests(_ExtBase):
         self.kasir = self._auth("kasir")
         self._last_sale_key = ""
 
-    def _auth(self, user: str) -> dict[str, str]:
+    def _auth(self, user: str, password: str | None = None) -> dict[str, str]:
         if self._httpd is None:
             from backend.test_f3_ext_migration import _site
 
             cm = _site(self.db)
             self._httpd = cm.__enter__()
             self.addCleanup(cm.__exit__, None, None, None)
-        return self._login(self._httpd, user)
+        return self._login(self._httpd, user, password)
 
-    def _login(self, httpd, user: str = "kasir") -> dict[str, str]:
+    def _login(self, httpd, user: str = "kasir", password: str | None = None) -> dict[str, str]:
         status, pre_body, preauth = _http_req(httpd, "GET", "csrf-token")
         self.assertEqual(status, 200)
         preauth_cookie = _get_cookie(preauth, "csrf_preauth").split(";")[0]
@@ -49,7 +50,7 @@ class F6ApiTests(_ExtBase):
             httpd,
             "POST",
             "login",
-            {"user": user, "password": user + "_pass_test_fixture_2026"},
+            {"user": user, "password": password or schema._fixture_password(self.db, user)},
             cookie=preauth_cookie,
             token=pre_body["csrf_token"],
         )
@@ -401,13 +402,15 @@ class F6ApiTests(_ExtBase):
         self.assertEqual(status, 200)
         self.assertEqual(raw, jpeg)
 
-        self._add_cashier("kasir2", "kasir2_pass_test_fixture_2026")
-        kasir2 = self._auth("kasir2")
+        kasir2_password = secrets.token_urlsafe(32)
+        self._add_cashier("kasir2", kasir2_password)
+        kasir2 = self._auth("kasir2", kasir2_password)
         status, raw, _ = self._http_get_raw(kasir2, body["photo_ref"])
         self.assertEqual(status, 404)
 
         status, body, _ = self._http_upload(self.kasir, "dup.jpg", jpeg)
         self.assertEqual(status, 409, body)
+        self.assertEqual(body["code"], "EVIDENCE_EXISTS")
         self.assertEqual(self._q("select count(*) from qr_payment_evidence where sale_id='S-QRIS'")[0][0], 1)
         self.assertEqual(self._q("select count(*) from sale where id='S-QRIS'")[0][0], before)
 
@@ -416,6 +419,37 @@ class F6ApiTests(_ExtBase):
         status, body, _ = self._http_upload(self.kasir, "cash.jpg", jpeg)
         self.assertEqual(status, 422, body)
         self.assertEqual(self._q("select count(*) from qr_payment_evidence where sale_id='S-CASH'")[0][0], 0)
+
+    def test_photo_upload_rejects_non_qris_and_zero_qr_without_mutation(self):
+        shift = self._insert_shift("kasir", "2026-12-18 08:00:00")
+        self._insert_sale("S-CASH-ONLY", shift, "kasir", 3000, 0, "Tunai", "2026-12-18T10:00:00+07:00")
+        self._insert_sale("S-MIX-ZERO", shift, "kasir", 5000, 0, "Kombinasi", "2026-12-18T11:00:00+07:00")
+        self._insert_sale("S-CASH-WITH-QR", shift, "kasir", 3000, 5000, "Tunai", "2026-12-18T12:00:00+07:00")
+        jpeg = b"\xff\xd8\xff\xe0" + b"cash-proof" * 20 + b"\xff\xd9"
+        photos_dir = Path(self.db).parent / "photos"
+        before_photos = sorted(p.name for p in photos_dir.glob("*")) if photos_dir.exists() else []
+        for sale_id in ("S-CASH-ONLY", "S-MIX-ZERO", "S-CASH-WITH-QR"):
+            before_sale = tuple(self._q(
+                "select payment_method,cash_amount,qr_amount,status,qr_photo_ref from sale where id=?",
+                (sale_id,),
+            )[0])
+            before_evidence = self._q(
+                "select count(*) from qr_payment_evidence where sale_id=?", (sale_id,)
+            )[0][0]
+            self._set_sale_key(sale_id)
+            status, body, _ = self._http_upload(self.kasir, "cash.jpg", jpeg)
+            self.assertEqual(status, 422, body)
+            self.assertEqual(body["code"], "NOT_QRIS_EVIDENCE")
+            self.assertEqual(tuple(self._q(
+                "select payment_method,cash_amount,qr_amount,status,qr_photo_ref from sale where id=?",
+                (sale_id,),
+            )[0]), before_sale)
+            self.assertEqual(self._q(
+                "select count(*) from qr_payment_evidence where sale_id=?", (sale_id,)
+            )[0][0], before_evidence)
+        after_photos = sorted(p.name for p in photos_dir.glob("*")) if photos_dir.exists() else []
+        self.assertEqual(after_photos, before_photos)
+        self.assertEqual(self._q("select count(*) from qr_payment_evidence")[0][0], 0)
 
     def test_photo_upload_png_pdf_and_magic_rejection(self):
         shift = self._insert_shift("kasir", "2026-12-18 08:00:00")
@@ -449,6 +483,39 @@ class F6ApiTests(_ExtBase):
         status, body, _ = self._http_upload(self.kasir, "wrong.jpg", png, "image/jpeg")
         self.assertEqual(status, 415, body)
         self.assertEqual(self._q("select count(*) from qr_payment_evidence where sale_id='S-MISMATCH'")[0][0], 0)
+
+    def test_photo_upload_jpeg_png_pdf_passes_startup_and_duplicate_rejected(self):
+        shift = self._insert_shift("kasir", "2026-12-18 08:00:00")
+        self._insert_sale("S-U-JPEG", shift, "kasir", 0, 5000, "QRIS", "2026-12-18T10:00:00+07:00")
+        self._insert_sale("S-U-PNG", shift, "kasir", 0, 6000, "QRIS", "2026-12-18T10:30:00+07:00")
+        self._insert_sale("S-U-PDF", shift, "kasir", 0, 7000, "QRIS", "2026-12-18T11:00:00+07:00")
+        jpeg = b"\xff\xd8\xff\xe0" + b"integration-jpeg" + b"\xff\xd9"
+        png = b"\x89PNG\r\n\x1a\n" + b"integration-png"
+        pdf = b"%PDF-1.7\nintegration-proof\n%%EOF\n"
+        photos_dir = Path(self.db).parent / "photos"
+
+        self._set_sale_key("S-U-JPEG")
+        status, body, _ = self._http_upload(self.kasir, "bukti.jpg", jpeg, "image/jpeg")
+        self.assertEqual(status, 200, body)
+        self._set_sale_key("S-U-PNG")
+        status, body, _ = self._http_upload(self.kasir, "bukti.png", png, "image/png")
+        self.assertEqual(status, 200, body)
+        self._set_sale_key("S-U-PDF")
+        status, body, _ = self._http_upload(self.kasir, "bukti.pdf", pdf, "application/pdf")
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self._q("select count(*) from qr_payment_evidence")[0][0], 3)
+        self.assertEqual(len(list(photos_dir.glob("*"))), 3)
+
+        # Startup validator must accept all three upload types.
+        schema.initialize_database(self.db, schema_version=7)
+
+        self._set_sale_key("S-U-PDF")
+        status, body, _ = self._http_upload(self.kasir, "duplicate.pdf", pdf, "application/pdf")
+        self.assertEqual(status, 409, body)
+        self.assertEqual(body["code"], "EVIDENCE_EXISTS")
+        self.assertEqual(self._q("select count(*) from qr_payment_evidence where sale_id='S-U-PDF'")[0][0], 1)
+        self.assertEqual(self._q("select count(*) from qr_payment_evidence")[0][0], 3)
+        self.assertEqual(len(list(photos_dir.glob("*"))), 3)
 
     def test_photo_upload_concurrent_same_sale_single_evidence(self):
         shift = self._insert_shift("kasir", "2026-12-18 08:00:00")

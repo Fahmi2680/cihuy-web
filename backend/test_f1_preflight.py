@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 from . import csrf, server as web
 from .database import DEFAULT_TEST_DIR, connect_validated
+from . import schema as backend_schema
 from .schema import initialize_database
 
 ORIGIN = 'http://localhost:54173'  # Nilai header saja; koneksi hanya ke port milik tes.
@@ -86,7 +87,7 @@ class F1Preflight(unittest.TestCase):
     def login(self, httpd):
         pre, cookie = self.bootstrap(httpd)
         status, body, cookies = request(httpd, 'POST', 'login',
-            {'user': 'owner', 'password': 'owner_pass_test_fixture_2026'},
+            {'user': 'owner', 'password': backend_schema._fixture_password(self.db, 'owner')},
             cookie=cookie.split(';')[0], token=pre)
         self.assertEqual(status, 200)
         self.assertEqual(body.get('role'), 'owner')

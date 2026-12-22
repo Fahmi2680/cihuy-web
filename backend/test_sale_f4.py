@@ -31,6 +31,7 @@ class SaleF4Tests(_ExtBase):
 
     def setUp(self):
         super().setUp()
+        self._kasir_passwords = {}
         with _mode():
             schema.initialize_database(self.db, schema_version=6)
 
@@ -130,24 +131,26 @@ class SaleF4Tests(_ExtBase):
 
     def _insert_kasir(self, username):
         salt = secrets.token_bytes(16)
+        password = secrets.token_urlsafe(32)
+        self._kasir_passwords[username] = password
         with closing(connect_validated(self.db)) as d, d:
             d.execute(
                 "insert into cashier(user,salt,hash,role,is_active) values(?,?,?,?,1)",
-                (
-                    username,
-                    salt,
-                    password_hash(username + "_pass_test_fixture_2026", salt),
-                    "kasir",
-                ),
+                (username, salt, password_hash(password, salt), "kasir"),
             )
         rows = self._q("select user,role,is_active,hash from cashier where user=?", (username,))
         self.assertEqual(len(rows), 1, rows)
-        expected = password_hash(username + "_pass_test_fixture_2026", salt)
+        expected = password_hash(password, salt)
         self.assertEqual(rows[0][3], expected, (rows[0][3], expected))
 
     def _add_kasir(self, httpd, username):
         self._insert_kasir(username)
         return self._login(httpd, username)
+
+    def _login(self, httpd, user="kasir", password=None):
+        if password is None:
+            password = self._kasir_passwords.get(user)
+        return super()._login(httpd, user, password)
 
     def _exec(self, sql, args=()):
         with closing(connect_validated(self.db)) as d, d:
@@ -328,6 +331,31 @@ class SaleF4Tests(_ExtBase):
             self.assertEqual(rejection[4], "INSUFFICIENT_STOCK")
             self.assertEqual(self._q("select count(*) from sale where id=?", (key,))[0][0], 0)
             self.assertEqual(self._q("select count(*) from stock_movement where reference_id=?", (key,))[0][0], 0)
+
+    def test_shared_pool_without_composition_rejected_without_sale(self):
+        with self._site_db() as httpd:
+            kasir = self._login(httpd, "kasir")
+            with closing(connect_validated(self.db)) as d, d:
+                invalid_id = d.execute(
+                    "INSERT INTO catalog(name,price,type,unit,branch_id,is_active,stock_mode,category_id) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
+                    ("Eceran Shared Invalid", 12000, "eceran", "pcs", "PLAJU", 1, "shared_pool", 1),
+                ).lastrowid
+            shift = self._open_shift(kasir)
+            key = str(uuid.uuid4())
+            status, body, _ = self._call(
+                kasir,
+                "sale",
+                self._sale_body(shift, key, [{"catalog_id": invalid_id, "qty": 1}], "Tunai", 12000, 0, 12000),
+            )
+            self.assertEqual(status, 422, body)
+            self.assertEqual(body.get("code"), "INVALID_PRODUCT")
+            self.assertEqual(body.get("detail", {}).get("catalog_id"), invalid_id)
+            self.assertEqual(self._count_sales_for_key(key), 0)
+            self.assertEqual(
+                self._q("select count(*) from stock_movement where reference_id=?", (key,))[0][0],
+                0,
+            )
 
     def test_invalid_payment_and_quantity_do_not_write_sale(self):
         with self._site_db() as httpd:

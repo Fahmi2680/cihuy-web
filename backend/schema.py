@@ -34,7 +34,8 @@ from pathlib import Path
 
 from .database import connect_validated, resolve_database_path
 
-ASSETS_DIR = Path(__file__).resolve().parents[1] / "backend" / "schema_assets"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ASSETS_DIR = REPO_ROOT / "backend" / "schema_assets"
 
 # Revisi F3 (R02) di dalam user_version 5: kolom alasan selisih kas pada duty.
 # Marker eksplisit membedakan v5 lama (pra-R02, tanpa kolom) dari v5 kini,
@@ -1150,7 +1151,10 @@ def _validate_f6(d):
         "select count(*) from qr_payment_evidence "
         "where photo_ref is null or trim(photo_ref)='' "
         "or sha256 is null or length(sha256) != 64 "
-        "or size_bytes <= 0 or content_type not like 'image/%'"
+        "or sha256 glob '*[^0-9a-fA-F]*' "
+        "or size_bytes is null or size_bytes <= 0 "
+        "or content_type is null "
+        "or content_type not in ('image/jpeg','image/png','application/pdf')"
     ).fetchone()[0]:
         raise MigrationError("qr_payment_evidence metadata invariant violated")
     if d.execute("pragma foreign_key_check").fetchone():
@@ -1576,7 +1580,7 @@ def initialize_database(db_path: str | Path, schema_version: int = 5) -> None:
 def _copy_schema_assets() -> None:
     """Copy SQL asset files from the Android repo (read-only reference)."""
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    android_assets = Path("C:/capstone/cihuy-android/app/src/main/assets")
+    android_assets = REPO_ROOT.parent / "cihuy-android" / "app" / "src" / "main" / "assets"
     for name in ("ledger.sql", "shift.sql", "delivery.sql", "mvp.sql"):
         src = android_assets / name
         dst = ASSETS_DIR / name
@@ -1584,28 +1588,69 @@ def _copy_schema_assets() -> None:
             dst.write_bytes(src.read_bytes())
 
 
+_FIXTURE_CREDENTIALS: dict[str, dict[str, str]] = {}
+
+
 def _insert_fixtures(db_path: str | Path) -> None:
     """Insert synthetic owner and cashier accounts for testing.
 
-    Passwords are synthetic test fixtures only — never production credentials.
+    Each database gets freshly generated passwords. They are kept in memory for
+    the test process that owns that database; production mode never calls this
+    function and no default password is ever used.
     """
     import hashlib
     import secrets
 
-    def password_hash(p: str, salt: bytes) -> bytes:
-        return hashlib.pbkdf2_hmac("sha256", p.encode(), salt, 600000)
+    resolved = Path(db_path).resolve()
+    known = _FIXTURE_CREDENTIALS.get(str(resolved), {})
 
     with closing(connect_validated(db_path)) as d:
-        # Owner account
-        owner_salt = secrets.token_bytes(16)
-        d.execute(
-            "insert or ignore into cashier(user,salt,hash,role,is_active) values(?,?,?,?,1)",
-            ("owner", owner_salt, password_hash("owner_pass_test_fixture_2026", owner_salt), "owner"),
-        )
-        # Kasir account
-        kasir_salt = secrets.token_bytes(16)
-        d.execute(
-            "insert or ignore into cashier(user,salt,hash,role,is_active) values(?,?,?,?,1)",
-            ("kasir", kasir_salt, password_hash("kasir_pass_test_fixture_2026", kasir_salt), "kasir"),
-        )
+        owner_exists = d.execute(
+            "select 1 from cashier where user='owner' and is_active=1 limit 1"
+        ).fetchone()
+        kasir_exists = d.execute(
+            "select 1 from cashier where user='kasir' and is_active=1 limit 1"
+        ).fetchone()
+        if owner_exists and kasir_exists:
+            # Keep the existing accounts and their current passwords. Re-running
+            # initialization must not rotate credentials underneath live sessions.
+            _FIXTURE_CREDENTIALS[str(resolved)] = known
+        else:
+            passwords = {
+                "owner": secrets.token_urlsafe(32),
+                "kasir": secrets.token_urlsafe(32),
+            }
+
+            def password_hash(p: str, salt: bytes) -> bytes:
+                return hashlib.pbkdf2_hmac("sha256", p.encode(), salt, 600000)
+
+            if not owner_exists:
+                owner_salt = secrets.token_bytes(16)
+                d.execute(
+                    "insert or ignore into cashier(user,salt,hash,role,is_active) values(?,?,?,?,1)",
+                    ("owner", owner_salt, password_hash(passwords["owner"], owner_salt), "owner"),
+                )
+            if not kasir_exists:
+                kasir_salt = secrets.token_bytes(16)
+                d.execute(
+                    "insert or ignore into cashier(user,salt,hash,role,is_active) values(?,?,?,?,1)",
+                    ("kasir", kasir_salt, password_hash(passwords["kasir"], kasir_salt), "kasir"),
+                )
+            _FIXTURE_CREDENTIALS[str(resolved)] = passwords
         d.commit()
+
+    # Each test gets a clean login-failure slate; the limiter is process-global.
+    from . import auth
+
+    auth._clear_failures("owner")
+    auth._clear_failures("kasir")
+
+
+def _fixture_password(db_path: str | Path, role: str) -> str:
+    """Return the random password generated for a test database and role."""
+    creds = _FIXTURE_CREDENTIALS.get(str(Path(db_path).resolve()))
+    if not creds or not creds.get(role):
+        raise RuntimeError(
+            f"Fixture credentials for {Path(db_path).resolve()} / {role} are not initialized"
+        )
+    return creds[role]

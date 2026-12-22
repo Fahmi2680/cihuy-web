@@ -11,8 +11,11 @@ approval.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
+import logging
 import os
+import stat
 import re
 import shutil
 import sqlite3
@@ -29,6 +32,7 @@ from typing import Any, Iterable
 from . import inventory
 
 APPROVED_BRANCH = "PLAJU"
+SCHEMA_VERSION = 7
 JAKARTA = timezone(timedelta(hours=7))
 UTC = timezone.utc
 MAX_LIMIT = 100
@@ -44,6 +48,7 @@ PHOTO_MAGIC = {
     "application/pdf": (b"%PDF-", ".pdf"),
 }
 _PHOTO_LOCK = threading.Lock()
+logger = logging.getLogger(__name__)
 
 ATTRIBUTION_POLICY = (
     "Refund dan koreksi diatribusikan pada correction.time (tanggal kejadian) "
@@ -103,6 +108,24 @@ def _pagination(body: dict[str, Any]) -> tuple[int, int]:
 
 def _bounds(body: dict[str, Any]) -> tuple[datetime, datetime, str, str | None]:
     """Return WIB-local half-open bounds converted to naive UTC strings."""
+    date_from = body.get("date_from") or body.get("start_date")
+    date_to = body.get("date_to") or body.get("end_date")
+    if date_from is not None or date_to is not None:
+        if date_from is None or date_to is None:
+            raise F6Error(400, "INVALID_PARAMETER", "date_from dan date_to wajib diisi bersamaan")
+        if not isinstance(date_from, str) or not DATE_RE.fullmatch(date_from):
+            raise F6Error(400, "INVALID_PARAMETER", "date_from harus YYYY-MM-DD")
+        if not isinstance(date_to, str) or not DATE_RE.fullmatch(date_to):
+            raise F6Error(400, "INVALID_PARAMETER", "date_to harus YYYY-MM-DD")
+        start_date = date.fromisoformat(date_from)
+        end_date = date.fromisoformat(date_to)
+        if end_date < start_date:
+            raise F6Error(400, "INVALID_PARAMETER", "date_to tidak boleh sebelum date_from")
+        start_local = datetime.combine(start_date, time.min, tzinfo=JAKARTA)
+        end_local = datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=JAKARTA)
+        start_utc = start_local.astimezone(UTC).replace(tzinfo=None)
+        end_utc = end_local.astimezone(UTC).replace(tzinfo=None)
+        return start_utc, end_utc, start_date.isoformat()[:7], None
     date_value = body.get("date")
     period = body.get("period")
     if date_value is not None:
@@ -497,9 +520,10 @@ def _report_charts(
     tunai: int,
     qr: int,
     net_sales: int,
+    granularity_override: str | None = None,
 ) -> dict[str, Any]:
     """Build additive chart data from the same authoritative report rows."""
-    granularity = "day" if (has_period and not has_date) else "hour"
+    granularity = granularity_override or ("day" if (has_period and not has_date) else "hour")
     buckets: list[dict[str, Any]] = []
     if granularity == "hour":
         local_date = (
@@ -584,6 +608,31 @@ def _report_charts(
         "top_products": top_products,
         "top_products_basis": "gross_quantity_before_returns",
     }
+
+
+def _report_payment_methods(rows: list[sqlite3.Row]) -> dict[str, dict[str, int]]:
+    """Aggregate payment methods once per sale; a combined sale is one row."""
+    methods = {
+        "Tunai": {"count": 0, "tunai": 0, "qr": 0, "total": 0},
+        "QRIS": {"count": 0, "tunai": 0, "qr": 0, "total": 0},
+        "Kombinasi": {"count": 0, "tunai": 0, "qr": 0, "total": 0},
+    }
+    for row in rows:
+        total = int(row["sale_total"])
+        qr_value = int(row["qr_amount"])
+        cash_value = total - qr_value
+        if qr_value > 0 and cash_value > 0:
+            method = "Kombinasi"
+        elif qr_value > 0:
+            method = "QRIS"
+        else:
+            method = "Tunai"
+        bucket = methods[method]
+        bucket["count"] += 1
+        bucket["tunai"] += cash_value
+        bucket["qr"] += qr_value
+        bucket["total"] += total
+    return methods
 
 
 def financial_report(db: sqlite3.Connection, ctx: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
@@ -683,6 +732,7 @@ def financial_report(db: sqlite3.Connection, ctx: dict[str, str], body: dict[str
     stock_adjustment_units = sum(int(r["qty"]) for r in stock_adjustments)
     net_sales = gross - refund_total
     period_out = period_value if date_value is None else date_value[:7]
+    has_range = any(key in body for key in ("date_from", "start_date", "date_to", "end_date"))
     charts = _report_charts(
         rows=rows,
         refunds=refunds,
@@ -697,6 +747,7 @@ def financial_report(db: sqlite3.Connection, ctx: dict[str, str], body: dict[str
         tunai=cash_sales,
         qr=qr_sales,
         net_sales=net_sales,
+        granularity_override="day" if has_range else None,
     )
     return {
         "ok": True,
@@ -721,6 +772,7 @@ def financial_report(db: sqlite3.Connection, ctx: dict[str, str], body: dict[str
             "refunds": refunds,
             "stock_adjustments": stock_adjustments,
             "charts": charts,
+            "payment_methods": _report_payment_methods(rows),
             "attribution_policy": ATTRIBUTION_POLICY,
             "generated_at": _now(),
         },
@@ -1127,6 +1179,249 @@ def photo_download(db_path: str, ctx: dict[str, str], photo_ref: str) -> tuple[s
     return content_type, data, headers
 
 
+BACKUP_MANIFEST_VERSION = 2
+_PRODUCT_PHOTO_REF_RE = re.compile(
+    r"^product_photos/[A-Za-z0-9_-]+\.(?:jpg|png|webp)$"
+    )
+
+
+def _quote_ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _table_counts(db: sqlite3.Connection) -> dict[str, int]:
+    tables = [
+        row[0]
+        for row in db.execute(
+            "select name from sqlite_master "
+            "where type='table' and name not like 'sqlite_%' order by name"
+        )
+    ]
+    return {
+        table: int(db.execute(f"select count(*) from {_quote_ident(table)}").fetchone()[0])
+        for table in tables
+    }
+
+
+def _all_table_counts(path: Path) -> dict[str, int]:
+    with closing(sqlite3.connect(path)) as db:
+        return _table_counts(db)
+
+
+def _canonical_manifest(manifest: dict[str, Any]) -> bytes:
+    body = dict(manifest)
+    body.pop("manifest_sha256", None)
+    return json.dumps(
+        body, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+
+
+def _manifest_sha256(manifest: dict[str, Any]) -> str:
+    return hashlib.sha256(_canonical_manifest(manifest)).hexdigest()
+
+
+def _load_manifest(manifest_path: Path) -> dict[str, Any] | None:
+    if not manifest_path.is_file():
+        raise F6Error(500, "BACKUP_MANIFEST_MISSING", "Manifest backup tidak ditemukan")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise F6Error(500, "BACKUP_MANIFEST_INVALID", "Manifest backup rusak") from exc
+    if not isinstance(manifest, dict):
+        raise F6Error(500, "BACKUP_MANIFEST_INVALID", "Format manifest backup tidak valid")
+    if manifest.get("manifest_version") == BACKUP_MANIFEST_VERSION and not _manifest_is_legacy_compat(manifest):
+        expected = manifest.get("manifest_sha256")
+        if not isinstance(expected, str) or not hmac.compare_digest(
+            expected, _manifest_sha256(manifest)
+        ):
+            raise F6Error(500, "BACKUP_MANIFEST_CORRUPT", "Checksum manifest tidak cocok")
+    return manifest
+
+
+def _resolve_under_root(
+    root: Path,
+    value: str,
+    label: str,
+    *,
+    allow_absolute: bool = True,
+    ) -> Path:
+    if value is None:
+        raise F6Error(400, "INVALID_PARAMETER", f"{label} wajib diisi")
+    raw = Path(value)
+    if ".." in raw.parts:
+        raise F6Error(500, "BACKUP_PATH_ESCAPE", f"{label} tidak boleh memuat '..'")
+    canonical = root.resolve()
+    try:
+        if raw.is_absolute():
+            if not allow_absolute:
+                raise F6Error(500, "BACKUP_PATH_ESCAPE", f"{label} tidak boleh absolut")
+            # Only the configured root may alias the canonical directory.
+            prefix = root.absolute() if raw.is_relative_to(root.absolute()) else canonical
+            relative = raw.relative_to(prefix)
+        elif raw.anchor:
+            raise ValueError("Path tanpa root lengkap")
+        else:
+            relative = raw
+        current = canonical
+        for part in relative.parts:
+            current = current / part
+            try:
+                info = current.lstat()
+            except FileNotFoundError:
+                continue  # A new restore target need not exist yet.
+            # Windows junctions are reparse points, not ordinary symlinks.
+            if (stat.S_ISLNK(info.st_mode)
+                    or (os.name == "nt" and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+                    or (stat.S_ISREG(info.st_mode) and info.st_nlink > 1)):
+                raise F6Error(500, "BACKUP_PATH_ESCAPE", f"{label} memuat tautan")
+        resolved = current.resolve()
+        resolved.relative_to(canonical)
+    except (ValueError, OSError, RuntimeError) as exc:
+        raise F6Error(500, "BACKUP_PATH_ESCAPE", f"{label} di luar root yang diizinkan") from exc
+    return resolved
+
+
+def _media_entries(root: Path, label: str) -> list[dict[str, Any]]:
+    if root.is_symlink():
+        raise F6Error(500, "BACKUP_MEDIA_UNSAFE", f"{label} adalah symlink")
+    if not root.exists():
+        return []
+    if not root.is_dir():
+        raise F6Error(500, "BACKUP_MEDIA_UNSAFE", f"{label} bukan direktori")
+    entries: list[dict[str, Any]] = []
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise F6Error(500, "BACKUP_MEDIA_UNSAFE", f"{label} memuat symlink")
+        if path.is_dir():
+            continue
+        if not path.is_file():
+            raise F6Error(500, "BACKUP_MEDIA_UNSAFE", f"{label} memuat file khusus")
+        relative = path.relative_to(root).as_posix()
+        if Path(relative).is_absolute() or ".." in Path(relative).parts:
+            raise F6Error(500, "BACKUP_PATH_ESCAPE", f"{label} path tidak aman")
+        entries.append(
+            {
+                "path": relative,
+                "size_bytes": path.stat().st_size,
+                "sha256": _sha256_file(path),
+            }
+        )
+    return entries
+
+
+def _compare_media_entries(
+    actual: list[dict[str, Any]],
+    expected: list[dict[str, Any]],
+    label: str,
+    *,
+    strict: bool,
+    ) -> dict[str, dict[str, Any]]:
+    actual_map = {entry["path"]: entry for entry in actual}
+    expected_map = {entry["path"]: entry for entry in expected}
+    if strict:
+        missing = sorted(set(expected_map) - set(actual_map))
+        extra = sorted(set(actual_map) - set(expected_map))
+        if missing:
+            raise F6Error(500, "BACKUP_MEDIA_MISSING", f"{label} tidak lengkap")
+        if extra:
+            raise F6Error(500, "BACKUP_MEDIA_UNEXPECTED", f"{label} berisi file tak terduga")
+    else:
+        missing = sorted(set(expected_map) - set(actual_map))
+        if missing:
+            raise F6Error(500, "BACKUP_MEDIA_MISSING", f"{label} tidak lengkap")
+    for relative, expected_entry in expected_map.items():
+        actual_entry = actual_map[relative]
+        if int(actual_entry["size_bytes"]) != int(expected_entry["size_bytes"]):
+            raise F6Error(500, "BACKUP_MEDIA_MISMATCH", f"{label} ukuran tidak cocok")
+        if actual_entry["sha256"] != expected_entry["sha256"]:
+            raise F6Error(500, "BACKUP_MEDIA_MISMATCH", f"{label} checksum tidak cocok")
+    return actual_map
+
+
+def _db_media_refs(db_path: Path) -> tuple[list[tuple[str, int, str]], list[str]]:
+    with closing(sqlite3.connect(db_path)) as db:
+        qr_rows = db.execute(
+            "select photo_ref,size_bytes,sha256 from qr_payment_evidence"
+        ).fetchall()
+        product_rows = db.execute(
+            "select photo_ref from catalog "
+            "where photo_ref is not null and trim(photo_ref) <> ''"
+        ).fetchall()
+    qr_refs: list[tuple[str, int, str]] = []
+    for photo_ref, size_bytes, sha256 in qr_rows:
+        if not PHOTO_REF_RE.fullmatch(photo_ref):
+            raise F6Error(500, "BACKUP_DB_MEDIA_REF_INVALID", "Referensi QRIS tidak valid")
+        qr_refs.append((photo_ref, int(size_bytes), sha256))
+    product_refs: list[str] = []
+    for (photo_ref,) in product_rows:
+        if not _PRODUCT_PHOTO_REF_RE.fullmatch(photo_ref):
+            raise F6Error(500, "BACKUP_DB_MEDIA_REF_INVALID", "Referensi foto produk tidak valid")
+        product_refs.append(photo_ref)
+    return qr_refs, product_refs
+
+
+def _verify_media_against_db(
+    db_path: Path,
+    photos_dir: Path,
+    product_dir: Path,
+    manifest: dict[str, Any] | None,
+    *,
+    strict: bool,
+    ) -> tuple[int, int, dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    qr_refs, product_refs = _db_media_refs(db_path)
+    actual_photos = _media_entries(photos_dir, "photos")
+    actual_product = _media_entries(product_dir, "product_photos")
+    expected_photos = []
+    expected_product = []
+    if isinstance(manifest, dict) and isinstance(manifest.get("photos_files"), list):
+        expected_photos = [
+            entry for entry in manifest["photos_files"] if isinstance(entry, dict)
+        ]
+    if (
+        isinstance(manifest, dict)
+        and isinstance(manifest.get("product_photos_files"), list)
+    ):
+        expected_product = [
+            entry
+            for entry in manifest["product_photos_files"]
+            if isinstance(entry, dict)
+        ]
+    if strict:
+        photo_map = _compare_media_entries(
+            actual_photos, expected_photos, "photos", strict=True
+        )
+        product_map = _compare_media_entries(
+            actual_product, expected_product, "product_photos", strict=True
+        )
+    else:
+        photo_map = _compare_media_entries(
+            actual_photos, expected_photos, "photos", strict=False
+        )
+        product_map = _compare_media_entries(
+            actual_product, expected_product, "product_photos", strict=False
+        )
+    for photo_ref, size_bytes, sha256 in qr_refs:
+        filename = photo_ref.split("/", 1)[1]
+        entry = photo_map.get(filename)
+        if entry is None:
+            raise F6Error(500, "BACKUP_PHOTO_MISSING", "Bukti QRIS hilang")
+        if int(entry["size_bytes"]) != int(size_bytes) or entry["sha256"] != sha256:
+            raise F6Error(500, "BACKUP_PHOTO_MISMATCH", "Bukti QRIS tidak sesuai manifest")
+    for photo_ref in product_refs:
+        filename = photo_ref.split("/", 1)[1]
+        entry = product_map.get(filename)
+        if entry is None:
+            raise F6Error(500, "BACKUP_PHOTO_MISSING", "Foto produk hilang")
+    if isinstance(manifest, dict):
+        if "photos_verified" in manifest and int(manifest["photos_verified"]) != len(qr_refs):
+            raise F6Error(500, "BACKUP_INVALID", "Jumlah bukti QRIS tidak sesuai manifest")
+        if "product_photos_verified" in manifest and int(
+            manifest["product_photos_verified"]
+        ) != len(product_refs):
+            raise F6Error(500, "BACKUP_INVALID", "Jumlah foto produk tidak sesuai manifest")
+    return len(qr_refs), len(product_refs), photo_map, product_map
+
+
 def _sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -1136,23 +1431,30 @@ def _sha256_file(path: Path) -> str:
 
 
 def _verify_sqlite(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise F6Error(404, "BACKUP_DB_MISSING", "Database backup tidak ditemukan")
+    if path.is_symlink():
+        raise F6Error(500, "BACKUP_DB_UNSAFE", "Database backup adalah symlink")
     with closing(sqlite3.connect(path)) as db:
-        integrity = db.execute("pragma integrity_check").fetchone()[0]
-        foreign_keys = db.execute("pragma foreign_key_check").fetchall()
-        version = db.execute("pragma user_version").fetchone()[0]
-        counts = {
-            "sale": int(db.execute("select count(*) from sale").fetchone()[0]),
-            "correction": int(db.execute("select count(*) from correction").fetchone()[0]),
-            "stock_discrepancy": int(db.execute("select count(*) from stock_discrepancy").fetchone()[0]),
-            "qr_reconciliation": int(db.execute("select count(*) from qr_reconciliation").fetchone()[0]),
-            "qr_payment_evidence": int(db.execute("select count(*) from qr_payment_evidence").fetchone()[0]),
-        }
+        try:
+            integrity = db.execute("pragma integrity_check").fetchone()[0]
+            foreign_keys = db.execute("pragma foreign_key_check").fetchall()
+            version = db.execute("pragma user_version").fetchone()[0]
+            counts = _table_counts(db)
+        except sqlite3.DatabaseError as exc:
+            raise F6Error(500, "BACKUP_DB_INVALID", str(exc)) from exc
+    if str(integrity).lower() != "ok":
+        raise F6Error(500, "BACKUP_DB_INVALID", f"integrity_check: {integrity}")
+    if foreign_keys:
+        raise F6Error(500, "BACKUP_DB_FK", "foreign_key_check gagal")
+    if int(version) != SCHEMA_VERSION:
+        raise F6Error(500, "BACKUP_SCHEMA_MISMATCH", f"schema_version {version} != {SCHEMA_VERSION}")
     return {
         "path": str(path),
         "size_bytes": path.stat().st_size,
         "sha256": _sha256_file(path),
-        "integrity_check": integrity,
-        "foreign_key_check": "ok" if not foreign_keys else f"{len(foreign_keys)} violations",
+        "integrity_check": str(integrity),
+        "foreign_key_check": [],
         "schema_version": int(version),
         "counts": counts,
     }
@@ -1180,7 +1482,7 @@ def _verify_backup_product_photos(
     backup_path: Path,
     product_photos_dir: Path,
     expected_sha256: dict[str, str] | None = None,
-) -> tuple[int, dict[str, str]]:
+    ) -> tuple[int, dict[str, str]]:
     """Verify catalog.photo_ref files and return ref -> sha256 for the manifest."""
     product_photos_dir = product_photos_dir.resolve()
     with closing(sqlite3.connect(backup_path)) as db:
@@ -1208,11 +1510,323 @@ def _verify_backup_product_photos(
     return len(rows), sha_map
 
 
+def _manifest_is_v2(manifest: dict[str, Any] | None) -> bool:
+    return (
+        isinstance(manifest, dict)
+        and manifest.get("manifest_version") == BACKUP_MANIFEST_VERSION
+        and isinstance(manifest.get("photos_files"), list)
+        and isinstance(manifest.get("product_photos_files"), list)
+        and isinstance(manifest.get("manifest_sha256"), str)
+        and all(
+            key in manifest
+            for key in (
+                "product_photos_sha256",
+                "product_photos_copied",
+                "product_photos_verified",
+                "product_photos_path",
+            )
+        )
+    )
+
+
+def _manifest_is_legacy_compat(manifest: dict[str, Any] | None) -> bool:
+    return (
+        isinstance(manifest, dict)
+        and manifest.get("manifest_version") == BACKUP_MANIFEST_VERSION
+        and not all(
+            key in manifest
+            for key in (
+                "product_photos_sha256",
+                "product_photos_copied",
+                "product_photos_verified",
+                "product_photos_path",
+            )
+        )
+    )
+
+
+def _resolve_manifest_media(
+    manifest: dict[str, Any] | None,
+    backup_path: Path,
+    key: str,
+    default_name: str,
+    *,
+    allow_absolute: bool,
+    ) -> Path:
+    value = manifest.get(key) if isinstance(manifest, dict) else None
+    if value is None:
+        value = default_name
+    return _resolve_under_root(
+        backup_path.parent, str(value), key, allow_absolute=allow_absolute
+    )
+
+
+def _copy_media_entries(source: Path, destination: Path, label: str) -> list[dict[str, Any]]:
+    if source.is_symlink():
+        raise F6Error(500, "BACKUP_MEDIA_UNSAFE", f"{label} adalah symlink")
+    if not source.exists():
+        destination.mkdir(parents=True, exist_ok=True)
+        return []
+    if not source.is_dir():
+        raise F6Error(500, "BACKUP_MEDIA_UNSAFE", f"{label} bukan direktori")
+    entries = _media_entries(source, label)
+    destination.mkdir(parents=True, exist_ok=True)
+    for entry in entries:
+        source_file = source / entry["path"]
+        destination_file = destination / entry["path"]
+        destination_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source_file, destination_file)
+    copied = _media_entries(destination, label)
+    _compare_media_entries(copied, entries, label, strict=True)
+    return entries
+
+
+def _snapshot_target(target: Path, snapshot_root: Path) -> None:
+    """Salin target (DB + media) ke snapshot sebelum ada target yang berubah."""
+    snapshot_root.mkdir(parents=True, exist_ok=True)
+    if target.exists() or target.is_symlink():
+        if target.is_dir() and not target.is_symlink():
+            raise F6Error(500, "RESTORE_TARGET_INVALID", "Target restore harus file SQLite")
+        shutil.copy2(target, snapshot_root / "target.sqlite")
+    for media_name in ("photos", "product_photos"):
+        source = target.parent / media_name
+        if source.exists() or source.is_symlink():
+            if source.is_symlink() or not source.is_dir():
+                raise F6Error(500, "RESTORE_TARGET_INVALID", f"Media target {media_name} tidak valid")
+            shutil.copytree(source, snapshot_root / media_name)
+    # Penanda menandakan snapshot selesai lengkap sebelum target berubah.
+    (snapshot_root / "complete").write_text("1", encoding="utf-8")
+
+
+def _rollback_source(rollback_root: Path, name: str) -> Path | None:
+    """Ambil salah satu salinan lama (snapshot utamakan, current cadangan)."""
+    for root in (rollback_root / "snapshot", rollback_root / "current"):
+        candidate = root / name
+        if candidate.exists() or candidate.is_symlink():
+            return candidate
+    return None
+
+
+def _restore_rollback(target: Path, rollback_root: Path) -> None:
+    """Kembalikan DB dan media dari salinan rollback.
+
+    Salinan snapshot diambil sebelum target diganti, jadi menghapus target dan
+    media yang sedang ditulis tidak dapat menghapus satu-satunya salinan lama.
+    Jika sumber DB tidak ada, rollback dianggap gagal sebelum target dihapus.
+    """
+    db_source = _rollback_source(rollback_root, "target.sqlite") or _rollback_source(
+        rollback_root, "current.sqlite"
+    )
+    if db_source is None:
+        if any(_rollback_source(rollback_root, name) is not None for name in ("photos", "product_photos")):
+            raise F6Error(
+                500,
+                "ROLLBACK_FAILED",
+                f"Salinan rollback tidak lengkap di {rollback_root}",
+            )
+        # Target tidak pernah ada (mis. overwrite ke path baru); kembali ke keadaan semula.
+        for candidate in (target, target.parent / "photos", target.parent / "product_photos"):
+            if candidate.is_dir() and not candidate.is_symlink():
+                shutil.rmtree(candidate)
+            elif candidate.exists() or candidate.is_symlink():
+                candidate.unlink()
+        return
+    # Target dan media hanya dihapus setelah sumber DB rollback terverifikasi ada.
+    for candidate in (target, target.parent / "photos", target.parent / "product_photos"):
+        if candidate.is_dir() and not candidate.is_symlink():
+            shutil.rmtree(candidate)
+        elif candidate.exists() or candidate.is_symlink():
+            candidate.unlink()
+    shutil.copy2(db_source, target)
+    for media_name in ("photos", "product_photos"):
+        source = _rollback_source(rollback_root, media_name)
+        if source is None:
+            continue
+        destination = target.parent / media_name
+        if source.is_dir() and not source.is_symlink():
+            shutil.copytree(source, destination)
+        else:
+            shutil.copy2(source, destination)
+
+
+def _replace_target(stage_root: Path, target: Path, *, overwrite: bool) -> None:
+    """Tukar target secara bertahap dengan rollback utuh di rollback_root.
+
+    Urutan untuk overwrite:
+    1. salin target lama ke rollback_root/snapshot (DB, photos, product_photos);
+    2. pindahkan target lama ke rollback_root/current (bukan menimpa snapshot);
+    3. tukar photos, product_photos, lalu db dari staging ke target.
+
+    Penggunaan lama menaruh salinan di rollback_root/photos lalu mencoba
+    os.replace target lama ke jalur yang sama, sehingga Linux menolak
+    OSError 39 (Directory not empty). Pemisahan snapshot/current menghilangkan
+    tabrakan jalur dan memastikan rollback lengkap sebelum target berubah.
+    """
+    rollback_root = stage_root / "rollback"
+    if overwrite:
+        snapshot_root = rollback_root / "snapshot"
+        _snapshot_target(target, snapshot_root)
+        current_root = rollback_root / "current"
+        current_root.mkdir(parents=True, exist_ok=True)
+        if target.exists() or target.is_symlink():
+            os.replace(target, current_root / "current.sqlite")
+        for media_name in ("photos", "product_photos"):
+            source = target.parent / media_name
+            if source.exists() or source.is_symlink():
+                os.replace(source, current_root / media_name)
+    else:
+        if target.exists() or target.is_symlink():
+            raise F6Error(409, "TARGET_EXISTS", "Target restore sudah ada; pilih target baru")
+        for media_name in ("photos", "product_photos"):
+            source = target.parent / media_name
+            if source.exists() or source.is_symlink():
+                raise F6Error(409, "RESTORE_CONFLICT", f"Target sudah memuat {media_name}")
+    os.replace(stage_root / "photos", target.parent / "photos")
+    os.replace(stage_root / "product_photos", target.parent / "product_photos")
+    os.replace(stage_root / "db", target)
+
+
+def _verify_stage(
+    stage_db: Path,
+    stage_photos: Path,
+    stage_product: Path,
+    manifest: dict[str, Any],
+    ) -> dict[str, Any]:
+    verified = _verify_sqlite(stage_db)
+    if (
+        manifest.get("sha256") != verified["sha256"]
+        or int(manifest.get("size_bytes", -1)) != verified["size_bytes"]
+        or int(manifest.get("schema_version", -1)) != verified["schema_version"]
+    ):
+        raise F6Error(500, "RESTORE_VERIFICATION_FAILED", "Database hasil staging tidak sesuai manifest")
+    if _manifest_is_v2(manifest):
+        if manifest.get("counts") != verified["counts"]:
+            raise F6Error(500, "RESTORE_VERIFICATION_FAILED", "Jumlah record staging tidak sesuai manifest")
+        qr_count, product_count, _, _ = _verify_media_against_db(
+            stage_db, stage_photos, stage_product, manifest, strict=True
+        )
+        if int(manifest.get("photos_verified", -1)) != qr_count:
+            raise F6Error(500, "RESTORE_VERIFICATION_FAILED", "Jumlah bukti QRIS staging tidak sesuai manifest")
+        if int(manifest.get("product_photos_verified", -1)) != product_count:
+            raise F6Error(500, "RESTORE_VERIFICATION_FAILED", "Jumlah foto produk staging tidak sesuai manifest")
+    else:
+        if manifest.get("counts"):
+            for key, value in manifest["counts"].items():
+                if verified["counts"].get(key) != value:
+                    raise F6Error(500, "RESTORE_VERIFICATION_FAILED", f"Jumlah record {key} tidak sesuai manifest")
+        qr_count, product_count, _, _ = _verify_media_against_db(
+            stage_db, stage_photos, stage_product, manifest, strict=False
+        )
+        if "photos_verified" in manifest and int(manifest["photos_verified"]) != qr_count:
+            raise F6Error(500, "RESTORE_VERIFICATION_FAILED", "Jumlah bukti QRIS staging tidak sesuai manifest")
+        if "product_photos_verified" in manifest and int(
+            manifest["product_photos_verified"]
+        ) != product_count:
+            raise F6Error(500, "RESTORE_VERIFICATION_FAILED", "Jumlah foto produk staging tidak sesuai manifest")
+    return verified
+
+
+def _verify_backup_full(backup_path: str | Path) -> dict[str, Any]:
+    path = Path(backup_path).resolve()
+    if not path.is_file():
+        raise F6Error(404, "BACKUP_DB_MISSING", "Backup database tidak ditemukan")
+    verified = _verify_sqlite(path)
+    manifest_path = path.with_suffix(".manifest.json")
+    manifest = _load_manifest(manifest_path)
+    assert manifest is not None
+    if _manifest_is_v2(manifest):
+        root = path.parent
+        backup_value = manifest.get("backup_path")
+        if not isinstance(backup_value, str) or Path(backup_value).is_absolute():
+            raise F6Error(500, "BACKUP_MANIFEST_INVALID", "Manifest backup_path harus relatif")
+        if (root / backup_value).resolve() != path:
+            raise F6Error(500, "BACKUP_MANIFEST_INVALID", "Manifest backup_path tidak cocok")
+        if int(manifest.get("schema_version", -1)) != SCHEMA_VERSION:
+            raise F6Error(500, "BACKUP_SCHEMA_MISMATCH", "Manifest schema_version tidak valid")
+        if manifest.get("sha256") != verified["sha256"]:
+            raise F6Error(500, "BACKUP_CHECKSUM_MISMATCH", "SHA-256 database tidak sesuai manifest")
+        if int(manifest.get("size_bytes", -1)) != verified["size_bytes"]:
+            raise F6Error(500, "BACKUP_SIZE_MISMATCH", "Ukuran database tidak sesuai manifest")
+        if manifest.get("counts") != verified["counts"]:
+            raise F6Error(500, "BACKUP_COUNTS_MISMATCH", "Jumlah record tidak sesuai manifest")
+        photos_dir = _resolve_under_root(
+            root, manifest["photos_path"], "photos_path", allow_absolute=False
+        )
+        product_dir = _resolve_under_root(
+            root, manifest["product_photos_path"], "product_photos_path", allow_absolute=False
+        )
+        if not photos_dir.is_dir() or not product_dir.is_dir():
+            raise F6Error(500, "BACKUP_MEDIA_MISSING", "Direktori media backup tidak ditemukan")
+        qr_count, product_count, photo_map, product_map = _verify_media_against_db(
+            path, photos_dir, product_dir, manifest, strict=True
+        )
+        if int(manifest.get("photos_verified", -1)) != qr_count:
+            raise F6Error(500, "BACKUP_COUNTS_MISMATCH", "Jumlah bukti QRIS tidak sesuai manifest")
+        if int(manifest.get("product_photos_verified", -1)) != product_count:
+            raise F6Error(500, "BACKUP_COUNTS_MISMATCH", "Jumlah foto produk tidak sesuai manifest")
+        photos_files = manifest.get("photos_files", [])
+        product_files = manifest.get("product_photos_files", [])
+        if int(manifest.get("photos_copied", -1)) != len(photos_files):
+            raise F6Error(500, "BACKUP_COUNTS_MISMATCH", "Jumlah file QRIS tidak sesuai manifest")
+        if int(manifest.get("product_photos_copied", -1)) != len(product_files):
+            raise F6Error(500, "BACKUP_COUNTS_MISMATCH", "Jumlah foto produk tidak sesuai manifest")
+        if int(manifest.get("photos_bytes", -1)) != sum(int(e["size_bytes"]) for e in photos_files):
+            raise F6Error(500, "BACKUP_SIZE_MISMATCH", "Total ukuran QRIS tidak sesuai manifest")
+        if int(manifest.get("product_photos_bytes", -1)) != sum(
+            int(e["size_bytes"]) for e in product_files
+        ):
+            raise F6Error(500, "BACKUP_SIZE_MISMATCH", "Total ukuran foto produk tidak sesuai manifest")
+        product_sha_map = manifest.get("product_photos_sha256")
+        if isinstance(product_sha_map, dict):
+            for photo_ref in _db_media_refs(path)[1]:
+                filename = photo_ref.split("/", 1)[1]
+                if photo_ref in product_sha_map and product_sha_map[photo_ref] != product_map[filename]["sha256"]:
+                    raise F6Error(500, "BACKUP_MEDIA_MISMATCH", "Checksum foto produk tidak sesuai manifest")
+        return {
+            "manifest": manifest,
+            "backup": verified,
+            "photos_dir": photos_dir,
+            "product_dir": product_dir,
+            "photos_count": len(photos_files),
+            "product_count": len(product_files),
+            "qr_count": qr_count,
+            "product_ref_count": product_count,
+            "strict": True,
+        }
+    photos_dir = _resolve_manifest_media(
+        manifest, path, "photos_path", "photos", allow_absolute=True
+    )
+    product_dir = _resolve_manifest_media(
+        manifest, path, "product_photos_path", "product_photos", allow_absolute=True
+    )
+    qr_count, product_count, _, _ = _verify_media_against_db(
+        path, photos_dir, product_dir, manifest, strict=False
+    )
+    for key, value in (manifest.get("counts") or {}).items():
+        if verified["counts"].get(key) != value:
+            raise F6Error(500, "BACKUP_COUNTS_MISMATCH", f"Jumlah record {key} tidak sesuai manifest")
+    if "photos_verified" in manifest and int(manifest["photos_verified"]) != qr_count:
+        raise F6Error(500, "BACKUP_COUNTS_MISMATCH", "Jumlah bukti QRIS tidak sesuai manifest")
+    if "product_photos_verified" in manifest and int(
+        manifest["product_photos_verified"]
+    ) != product_count:
+        raise F6Error(500, "BACKUP_COUNTS_MISMATCH", "Jumlah foto produk tidak sesuai manifest")
+    return {
+        "manifest": manifest,
+        "backup": verified,
+        "photos_dir": photos_dir,
+        "product_dir": product_dir,
+        "photos_count": len(_media_entries(photos_dir, "photos")),
+        "product_count": len(_media_entries(product_dir, "product_photos")),
+        "qr_count": qr_count,
+        "product_ref_count": product_count,
+        "strict": False,
+    }
 def backup_database(
     db_path: str,
     backup_dir: str,
     actor: str,
-) -> dict[str, Any]:
+    ) -> dict[str, Any]:
     """Create a consistent SQLite backup via the backup API, verify it, and
     include QRIS photo files. The operational database is never modified.
     """
@@ -1224,7 +1838,7 @@ def _backup_database_locked(
     db_path: str,
     backup_dir: str,
     actor: str,
-) -> dict[str, Any]:
+    ) -> dict[str, Any]:
     source = Path(db_path).resolve()
     directory = Path(backup_dir).resolve()
     directory.mkdir(parents=True, exist_ok=True)
@@ -1234,111 +1848,122 @@ def _backup_database_locked(
     while target.exists():
         target = directory / f"cihuy-{stamp}-{suffix}.sqlite"
         suffix += 1
-    src = sqlite3.connect(f"file:{source}?mode=ro", uri=True, timeout=30)
-    dst = sqlite3.connect(target)
-    try:
-        src.backup(dst)
-        dst.commit()
-    finally:
-        dst.close()
-        src.close()
-    verified = _verify_sqlite(target)
-    if verified["integrity_check"] != "ok" or verified["foreign_key_check"] != "ok":
-        try:
-            target.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise F6Error(500, "BACKUP_VERIFICATION_FAILED", "Backup gagal verifikasi integritas")
-    photos_source = source.parent / "photos"
-    photos_copied = 0
-    try:
-        if photos_source.is_dir():
-            photos_backup = directory / "photos"
-            photos_backup.mkdir(parents=True, exist_ok=True)
-            for photo in photos_source.rglob("*"):
-                if photo.is_file():
-                    relative = photo.relative_to(photos_source)
-                    destination = photos_backup / relative
-                    destination.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(photo, destination)
-                    photos_copied += 1
-        photos_verified = _verify_backup_photos(target, (directory / "photos").resolve())
-        product_source = source.parent / "product_photos"
-        product_copied = 0
-        product_sha256: dict[str, str] = {}
-        if product_source.is_dir():
-            product_backup = directory / "product_photos"
-            product_backup.mkdir(parents=True, exist_ok=True)
-            for photo in product_source.rglob("*"):
-                if photo.is_file() and not photo.is_symlink():
-                    relative = photo.relative_to(product_source)
-                    destination = product_backup / relative
-                    destination.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(photo, destination)
-                    product_copied += 1
-        product_verified, product_sha256 = _verify_backup_product_photos(
-            target, (directory / "product_photos").resolve()
-        )
-    except Exception:
-        try:
-            target.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
-    manifest = {
-        "backup_id": target.stem,
-        "created_at": _now(),
-        "created_by": actor,
-        "source_database": str(source),
-        "backup_path": str(target),
-        "photos_path": str(directory / "photos"),
-        "photos_copied": photos_copied,
-        "photos_verified": photos_verified,
-        "product_photos_path": str(directory / "product_photos"),
-        "product_photos_copied": product_copied,
-        "product_photos_verified": product_verified,
-        "product_photos_sha256": product_sha256,
-        "schema_version": verified["schema_version"],
-        "integrity_check": verified["integrity_check"],
-        "foreign_key_check": verified["foreign_key_check"],
-        "counts": verified["counts"],
-        "sha256": verified["sha256"],
-        "size_bytes": verified["size_bytes"],
-    }
+    photos_name = f"photos-{target.stem}"
+    product_name = f"product_photos-{target.stem}"
+    photos_backup = directory / photos_name
+    product_backup = directory / product_name
     manifest_path = directory / f"{target.stem}.manifest.json"
-    manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True),
-        encoding="utf-8",
-    )
-    manifest["manifest_path"] = str(manifest_path)
-    manifest["photos_copied"] = photos_copied
-    manifest["photos_verified"] = photos_verified
-    manifest["product_photos_copied"] = product_copied
-    manifest["product_photos_verified"] = product_verified
-    return manifest
+    cleanup_paths = [target, manifest_path, photos_backup, product_backup]
 
+    def cleanup() -> None:
+        for path in cleanup_paths:
+            try:
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
-def verify_backup(backup_path: str) -> dict[str, Any]:
-    path = Path(backup_path).resolve()
-    if not path.is_file():
-        raise F6Error(404, "NOT_FOUND", "Backup tidak ditemukan")
-    verified = _verify_sqlite(path)
-    if verified["integrity_check"] != "ok" or verified["foreign_key_check"] != "ok":
-        raise F6Error(500, "BACKUP_INVALID", "Backup gagal verifikasi integritas")
-    manifest_path = path.with_suffix(".manifest.json")
-    manifest = None
-    if manifest_path.is_file():
+    try:
+        src = sqlite3.connect(f"file:{source}?mode=ro", uri=True, timeout=30)
+        dst = sqlite3.connect(target)
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            manifest = None
-    if manifest and ("product_photos_path" in manifest or "product_photos_copied" in manifest):
-        product_dir = Path(str(manifest.get("product_photos_path") or (path.parent / "product_photos"))).resolve()
-        expected = manifest.get("product_photos_sha256") or None
-        _, product_sha = _verify_backup_product_photos(path, product_dir, expected)
-        if len(product_sha) != int(manifest.get("product_photos_verified", 0)):
-            raise F6Error(500, "BACKUP_INVALID", "Jumlah foto produk dalam backup tidak sesuai manifest")
-    return {"ok": True, "backup": verified, "manifest": manifest}
+            src.backup(dst)
+            dst.commit()
+        finally:
+            dst.close()
+            src.close()
+        verified = _verify_sqlite(target)
+        if verified["integrity_check"] != "ok" or verified["foreign_key_check"] != []:
+            raise F6Error(500, "BACKUP_VERIFICATION_FAILED", "Backup gagal verifikasi integritas")
+        qr_refs, product_refs = _db_media_refs(target)
+        photos_entries = _copy_media_entries(
+            source.parent / "photos", photos_backup, "photos"
+        )
+        product_entries = _copy_media_entries(
+            source.parent / "product_photos", product_backup, "product_photos"
+        )
+        photo_map = {entry["path"]: entry for entry in photos_entries}
+        product_map = {entry["path"]: entry for entry in product_entries}
+        photos_sha_map = {
+            photo_ref: photo_map[photo_ref.split("/", 1)[1]]["sha256"]
+            for photo_ref, _, _ in qr_refs
+        }
+        product_sha_map = {
+            photo_ref: product_map[photo_ref.split("/", 1)[1]]["sha256"]
+            for photo_ref in product_refs
+        }
+        manifest = {
+            "manifest_version": BACKUP_MANIFEST_VERSION,
+            "backup_id": target.stem,
+            "created_at": _now(),
+            "created_by": actor,
+            "source_database": str(source),
+            "backup_path": target.name,
+            "photos_path": photos_name,
+            "product_photos_path": product_name,
+            "photos_copied": len(photos_entries),
+            "photos_verified": len(qr_refs),
+            "photos_bytes": sum(int(entry["size_bytes"]) for entry in photos_entries),
+            "photos_files": photos_entries,
+            "photos_sha256": photos_sha_map,
+            "product_photos_copied": len(product_entries),
+            "product_photos_verified": len(product_refs),
+            "product_photos_bytes": sum(
+                int(entry["size_bytes"]) for entry in product_entries
+            ),
+            "product_photos_files": product_entries,
+            "product_photos_sha256": product_sha_map,
+            "schema_version": verified["schema_version"],
+            "integrity_check": verified["integrity_check"],
+            "foreign_key_check": "ok" if not verified["foreign_key_check"] else "violations",
+            "counts": verified["counts"],
+            "sha256": verified["sha256"],
+            "size_bytes": verified["size_bytes"],
+        }
+        manifest["manifest_sha256"] = _manifest_sha256(manifest)
+        manifest_path.write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        _verify_backup_full(target)
+        response = dict(manifest)
+        response["backup_path"] = str(target)
+        response["photos_path"] = str(photos_backup)
+        response["product_photos_path"] = str(product_backup)
+        response["manifest_path"] = str(manifest_path)
+        return response
+    except Exception:
+        cleanup()
+        raise
+
+
+def verify_backup(backup_path: str, allowed_root: str | None = None) -> dict[str, Any]:
+    if allowed_root:
+        try:
+            path = _resolve_under_root(
+                Path(allowed_root), backup_path, "backup_path", allow_absolute=True
+            )
+        except F6Error as exc:
+            if exc.code == "BACKUP_PATH_ESCAPE":
+                raise F6Error(403, "RESTORE_FORBIDDEN", "Backup di luar root terisolasi") from exc
+            raise
+    else:
+        path = Path(backup_path).resolve()
+    if not path.is_file():
+        raise F6Error(404, "BACKUP_DB_MISSING", "Backup database tidak ditemukan")
+    result = _verify_backup_full(path)
+    return {
+        "ok": True,
+        "backup": result["backup"],
+        "manifest": result["manifest"],
+        "strict": result["strict"],
+        "photos_count": result["photos_count"],
+        "product_count": result["product_count"],
+        "qr_count": result["qr_count"],
+        "product_ref_count": result["product_ref_count"],
+    }
 
 
 def restore_backup(
@@ -1346,87 +1971,126 @@ def restore_backup(
     target_path: str,
     operational_db: str,
     allowed_root: str,
-) -> dict[str, Any]:
-    backup = Path(backup_path).resolve()
-    target = Path(target_path).resolve()
+    overwrite_target: bool = False,
+    ) -> dict[str, Any]:
     operational = Path(operational_db).resolve()
-    allowed = Path(allowed_root).resolve()
-    if not backup.is_file():
-        raise F6Error(404, "NOT_FOUND", "Backup tidak ditemukan")
-    if target == operational:
+    allowed = Path(allowed_root)
+    try:
+        backup = _resolve_under_root(
+            allowed, backup_path, "backup_path", allow_absolute=True
+        )
+        target = _resolve_under_root(
+            allowed, target_path, "target_path", allow_absolute=True
+        )
+    except F6Error as exc:
+        if exc.code == "BACKUP_PATH_ESCAPE":
+            raise F6Error(403, "RESTORE_FORBIDDEN", "Path restore di luar root terisolasi") from exc
+        raise
+    if target == operational or (
+        target.exists() or target.is_symlink()
+    ) and _same_file(target, operational):
         raise F6Error(403, "RESTORE_FORBIDDEN", "Restore ke database operasional tidak diizinkan")
-    if allowed not in target.parents:
-        raise F6Error(403, "RESTORE_FORBIDDEN", "Target harus berada di dalam direktori backup terisolasi")
     if target.suffix != ".sqlite":
         raise F6Error(400, "INVALID_PARAMETER", "Target harus berakhiran .sqlite")
-    if target.is_dir():
+    if target.is_dir() or target.is_symlink():
         raise F6Error(400, "INVALID_PARAMETER", "Target harus berupa file SQLite")
-    if target.exists():
-        try:
-            if os.path.samefile(target, operational):
-                raise F6Error(403, "RESTORE_FORBIDDEN", "Restore ke database operasional tidak diizinkan")
-        except OSError:
-            pass
-        raise F6Error(409, "TARGET_EXISTS", "Target restore sudah ada; pilih target baru")
-    verified = _verify_sqlite(backup)
-    if verified["integrity_check"] != "ok" or verified["foreign_key_check"] != "ok":
-        raise F6Error(500, "BACKUP_INVALID", "Backup gagal verifikasi integritas")
-    manifest_path = backup.with_suffix(".manifest.json")
-    manifest = None
-    if manifest_path.is_file():
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            manifest = None
-    product_source = backup.parent / "product_photos"
-    if manifest and manifest.get("product_photos_path"):
-        product_source = Path(str(manifest["product_photos_path"])).resolve()
-    product_photos_copied = 0
-    if product_source.is_dir():
-        target_photos = target.parent / "product_photos"
-        if target.parent == product_source.parent:
-            pass
-        elif target_photos.exists():
-            raise F6Error(409, "RESTORE_CONFLICT", "Target sudah memiliki direktori product_photos")
-        else:
-            shutil.copytree(product_source, target_photos)
-            product_photos_copied = sum(1 for p in target_photos.rglob("*") if p.is_file())
+    if target == backup or target == backup.with_suffix(".manifest.json"):
+        raise F6Error(400, "INVALID_PARAMETER", "Target tidak boleh berupa file backup atau manifest")
+    if target.exists() or target.is_symlink():
+        if not overwrite_target:
+            raise F6Error(409, "TARGET_EXISTS", "Target restore sudah ada; pilih target baru")
     target.parent.mkdir(parents=True, exist_ok=True)
-    src = sqlite3.connect(backup)
-    dst = sqlite3.connect(target)
+    result = _verify_backup_full(backup)
+    manifest = result["manifest"]
+    if target.parent == backup:
+        if result["photos_dir"] == target.parent / "photos" or result["product_dir"] == target.parent / "product_photos":
+            raise F6Error(409, "RESTORE_CONFLICT", "Target berbenturan dengan media backup sumber")
+    stage_root = allowed.resolve() / f".restore-{uuid.uuid4().hex}"
+    stage_db = stage_root / "db"
+    stage_photos = stage_root / "photos"
+    stage_product = stage_root / "product_photos"
+    rollback_root = stage_root / "rollback"
     try:
-        src.backup(dst)
-        dst.commit()
+        stage_root.mkdir(parents=True, exist_ok=False)
+        shutil.copy2(backup, stage_db)
+        _copy_media_entries(result["photos_dir"], stage_photos, "photos")
+        _copy_media_entries(result["product_dir"], stage_product, "product_photos")
+        _verify_stage(stage_db, stage_photos, stage_product, manifest)
+        _replace_target(stage_root, target, overwrite=overwrite_target)
+        _verify_stage(target, target.parent / "photos", target.parent / "product_photos", manifest)
+        restored = _verify_sqlite(target)
+        qr_refs, product_refs = _db_media_refs(target)
+        qr_count = len(qr_refs)
+        product_count = len(product_refs)
+        return {
+            "ok": True,
+            "target_path": str(target),
+            "backup_path": str(backup),
+            "schema_version": restored["schema_version"],
+            "counts": restored["counts"],
+            "integrity_check": restored["integrity_check"],
+            "foreign_key_check": "ok",
+            "photos_copied": len(result["manifest"].get("photos_files", [])),
+            "product_photos_copied": len(
+                result["manifest"].get("product_photos_files", [])
+            ),
+            "photos_verified": qr_count,
+            "product_photos_verified": product_count,
+            "rollback_path": str(rollback_root) if overwrite_target else None,
+            "smoke_ok": True,
+        }
+    except Exception as exc:
+        rollback_ready = (
+            overwrite_target
+            and rollback_root.exists()
+            and (rollback_root / "snapshot" / "complete").exists()
+        )
+        if rollback_ready:
+            try:
+                _restore_rollback(target, rollback_root)
+            except Exception as rollback_exc:
+                logger.exception(
+                    "Restore rollback gagal; salinan rollback dipertahankan di %s",
+                    rollback_root,
+                )
+                raise F6Error(
+                    500,
+                    "RESTORE_ROLLBACK_FAILED",
+                    f"Restore gagal dan rollback juga gagal; salinan disimpan di {rollback_root} (rollback gagal: {rollback_exc})",
+                ) from rollback_exc
+            raise F6Error(
+                500,
+                "RESTORE_FAILED",
+                f"Restore gagal; target dipulihkan dari rollback {rollback_root}",
+            ) from exc
+        if not overwrite_target:
+            for candidate in (
+                target,
+                target.parent / "photos",
+                target.parent / "product_photos",
+            ):
+                try:
+                    if candidate.is_dir() and not candidate.is_symlink():
+                        shutil.rmtree(candidate)
+                    else:
+                        candidate.unlink(missing_ok=True)
+                except OSError as cleanup_exc:
+                    logger.warning(
+                        "Bersihan target partial gagal di %s: %s",
+                        candidate,
+                        cleanup_exc,
+                    )
+        raise
     finally:
-        dst.close()
-        src.close()
-    restored = _verify_sqlite(target)
-    if restored["integrity_check"] != "ok" or restored["foreign_key_check"] != "ok":
-        try:
-            target.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise F6Error(500, "RESTORE_VERIFICATION_FAILED", "Restore gagal verifikasi integritas")
-    target_photos = target.parent / "product_photos"
-    product_verified, _ = _verify_backup_product_photos(target, target_photos)
-    if product_verified and product_source.is_dir() is False:
-        try:
-            target.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise F6Error(500, "RESTORE_PHOTO_MISSING", "Backup tidak memuat foto produk")
-    return {
-        "ok": True,
-        "target_path": str(target),
-        "backup_path": str(backup),
-        "schema_version": restored["schema_version"],
-        "counts": restored["counts"],
-        "integrity_check": restored["integrity_check"],
-        "foreign_key_check": restored["foreign_key_check"],
-        "product_photos_copied": product_photos_copied,
-        "product_photos_verified": product_verified,
-        "smoke_ok": True,
-    }
+        if not overwrite_target or not rollback_root.exists():
+            shutil.rmtree(stage_root, ignore_errors=True)
+
+
+def _same_file(left: Path, right: Path) -> bool:
+    try:
+        return os.path.samefile(left, right)
+    except OSError:
+        return False
 
 
 def backup_action(db_path: str, ctx: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
@@ -1437,7 +2101,7 @@ def backup_action(db_path: str, ctx: dict[str, str], body: dict[str, Any]) -> di
     if action == "create":
         return {"ok": True, "backup": backup_database(db_path, backup_dir, ctx["user"])}
     if action == "list":
-        directory = Path(backup_dir)
+        directory = Path(backup_dir).resolve()
         items = []
         if directory.is_dir():
             for manifest in sorted(directory.glob("*.manifest.json"), reverse=True)[:100]:
@@ -1445,13 +2109,22 @@ def backup_action(db_path: str, ctx: dict[str, str], body: dict[str, Any]) -> di
                     data = json.loads(manifest.read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError):
                     continue
+                if isinstance(data, dict):
+                    # The manifest stores media paths relative to the backup DB so
+                    # the archive remains relocatable. List responses expose the
+                    # resolved paths, matching the create/verify responses.
+                    for key in ("backup_path", "photos_path", "product_photos_path"):
+                        value = data.get(key)
+                        if isinstance(value, str) and not Path(value).is_absolute():
+                            data[key] = str(directory / value)
+                    data["manifest_path"] = str(manifest)
                 items.append(data)
         return {"ok": True, "items": items, "total": len(items)}
     if action == "verify":
         backup_path = _clean_text(body.get("backup_path"), max_length=512)
         if not backup_path:
             raise F6Error(400, "INVALID_PARAMETER", "backup_path wajib diisi")
-        return verify_backup(backup_path)
+        return verify_backup(backup_path, backup_dir)
     if action == "restore":
         backup_path = _clean_text(body.get("backup_path"), max_length=512)
         if not backup_path:
@@ -1460,5 +2133,14 @@ def backup_action(db_path: str, ctx: dict[str, str], body: dict[str, Any]) -> di
         if target is None:
             stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
             target = str(Path(backup_dir) / f"restore-{stamp}.sqlite")
-        return restore_backup(backup_path, target, db_path, backup_dir)
+        overwrite = body.get("overwrite_target") is True or str(
+            body.get("overwrite_target", "")
+        ).lower() in {"1", "true", "yes"}
+        return restore_backup(
+            backup_path,
+            target,
+            db_path,
+            backup_dir,
+            overwrite_target=overwrite,
+        )
     raise F6Error(400, "INVALID_PARAMETER", "action harus create, list, verify, atau restore")

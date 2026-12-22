@@ -19,6 +19,7 @@ import sqlite3
 
 from . import server as web
 from .database import DEFAULT_TEST_DIR, connect_validated
+from . import schema as backend_schema
 
 ORIGIN = "http://localhost:54173"
 
@@ -87,7 +88,7 @@ class CatalogHttpCase(unittest.TestCase):
         preauth_cookie = get_cookie(preauth_set_cookie, "csrf_preauth").split(";")[0]
         status, _, session_set_cookie = http_req(
             httpd, "POST", "login",
-            {"user": user, "password": user + "_pass_test_fixture_2026"},
+            {"user": user, "password": backend_schema._fixture_password(self.db, user)},
             cookie=preauth_cookie, token=pre_body["csrf_token"],
         )
         self.assertEqual(status, 200)
@@ -405,6 +406,218 @@ class CatalogInventoryTests(CatalogHttpCase):
             # nonexistent id -> 404
             status, _b, _ = self.call(owner, "catalog", {"action": "update", "id": 999999, "name": "X", "price": 1, "is_active": 1})
             self.assertEqual(status, 404)
+
+    def test_catalog_duplicate_name_add_and_update(self):
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            owner = self.login(httpd, "owner")
+            kasir = self.login(httpd, "kasir")
+            add_base = {
+                "action": "add", "price": 22000, "type": "eceran", "unit": "pcs",
+                "stock_mode": "untracked", "category_id": 1,
+            }
+            # Exact duplicate of seeded product (all catalog rows are checked).
+            status, body, _ = self.call(owner, "catalog", {**add_base, "name": "Dimsum Mentai"})
+            self.assertEqual(status, 409, body)
+            self.assertEqual(body.get("code"), "DUPLICATE_PRODUCT_NAME")
+            # Case and whitespace variants normalize to the same name.
+            status, body, _ = self.call(owner, "catalog", {**add_base, "name": "  dImSuM   mEnTaI  "})
+            self.assertEqual(status, 409, body)
+            self.assertEqual(body.get("code"), "DUPLICATE_PRODUCT_NAME")
+            # A unique product can still be added.
+            status, body, _ = self.call(owner, "catalog", {**add_base, "name": "Produk Unik UAT"})
+            self.assertEqual(status, 200, body)
+            unique_id = body["id"]
+            # Inactive products are included in duplicate checks.
+            status, body, _ = self.call(owner, "catalog", {
+                "action": "add", "name": "Paket Draft Unik", "price": 24000,
+                "type": "paket", "category_id": 1,
+            })
+            self.assertEqual(status, 200, body)
+            self.assertEqual(self.rows("SELECT is_active FROM catalog WHERE id=?", (body["id"],)), [(0,)])
+            status, body, _ = self.call(owner, "catalog", {
+                **add_base, "name": "  PAKET   DRAFT unik ",
+            })
+            self.assertEqual(status, 409, body)
+            self.assertEqual(body.get("code"), "DUPLICATE_PRODUCT_NAME")
+            # Renaming to another product's name is rejected.
+            status, body, _ = self.call(owner, "catalog", {
+                "action": "update", "id": unique_id, "name": "Dimsum Mentai Keju",
+                "price": 22000, "is_active": 1, "stock_mode": "untracked", "category_id": 1,
+            })
+            self.assertEqual(status, 409, body)
+            self.assertEqual(body.get("code"), "DUPLICATE_PRODUCT_NAME")
+            # Editing without changing the normalized name remains allowed.
+            status, body, _ = self.call(owner, "catalog", {
+                "action": "update", "id": unique_id, "name": "  Produk   Unik UAT ",
+                "price": 23000, "is_active": 1, "stock_mode": "untracked", "category_id": 1,
+            })
+            self.assertEqual(status, 200, body)
+            self.assertEqual(
+                self.rows("SELECT name,price FROM catalog WHERE id=?", (unique_id,)),
+                [("Produk Unik UAT", 23000)],
+            )
+            # Duplicate name check does not hide the existing duplicate from owner/kasir views.
+            self.assertIn(0, self.catalog_by_id(kasir))
+            self.assertIn(0, self.catalog_by_id(owner))
+
+    def test_catalog_rejects_eceran_shared_pool_and_hides_unsellable_shared_pool(self):
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            owner = self.login(httpd, "owner")
+            kasir = self.login(httpd, "kasir")
+            # New eceran + shared_pool combination is rejected.
+            status, body, _ = self.call(owner, "catalog", {
+                "action": "add", "name": "Eceran Shared Invalid", "price": 12000,
+                "type": "eceran", "unit": "pcs", "stock_mode": "shared_pool", "category_id": 1,
+            })
+            self.assertEqual(status, 400, body)
+            self.assertEqual(body.get("code"), "INVALID_STOCK_MODE")
+            # A new package without composition is an inactive draft and hidden from POS.
+            status, body, _ = self.call(owner, "catalog", {
+                "action": "add", "name": "Paket Draft Shared", "price": 24000,
+                "type": "paket", "category_id": 1,
+            })
+            self.assertEqual(status, 200, body)
+            draft_id = body["id"]
+            self.assertNotIn(draft_id, self.catalog_by_id(kasir))
+            # Legacy active eceran/shared_pool row without composition must also be hidden
+            # from cashier/POS and fail closed in inventory.
+            with closing(connect_validated(self.db)) as d, d:
+                raw_legacy_id = d.execute(
+                    "INSERT INTO catalog(name,price,type,unit,branch_id,is_active,stock_mode,category_id) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
+                    ("Legacy Eceran Shared", 12000, "eceran", "pcs", "PLAJU", 1, "shared_pool", 1),
+                ).lastrowid
+                assert raw_legacy_id is not None
+                legacy_id = int(raw_legacy_id)
+            self.assertNotIn(legacy_id, self.catalog_by_id(kasir))
+            self.assertIn(legacy_id, self.catalog_by_id(owner))
+            from . import inventory
+            with closing(connect_validated(self.db)) as d:
+                requirements, invalid, component_ids = inventory.expand_sale_requirements(
+                    d, [{"catalog_id": legacy_id, "qty": 1}]
+                )
+                self.assertEqual(requirements, {})
+                self.assertIn((legacy_id, "paket tanpa komposisi"), invalid)
+                self.assertEqual(component_ids, set())
+                self.assertEqual(inventory.shared_pool_available(d, legacy_id), 0)
+                legacy_row = next(r for r in inventory.inventory_rows(d) if r["catalog_id"] == legacy_id)
+                self.assertFalse(legacy_row["can_sell"])
+            # Changing an existing eceran product to shared_pool is rejected.
+            status, body, _ = self.call(owner, "catalog", {
+                "action": "add", "name": "Eceran Tetap Valid", "price": 12000,
+                "type": "eceran", "unit": "pcs", "stock_mode": "untracked", "category_id": 1,
+            })
+            self.assertEqual(status, 200, body)
+            eceran_id = body["id"]
+            status, body, _ = self.call(owner, "catalog", {
+                "action": "update", "id": eceran_id, "name": "Eceran Tetap Valid",
+                "price": 12000, "is_active": 1, "stock_mode": "shared_pool", "category_id": 1,
+            })
+            self.assertEqual(status, 400, body)
+            self.assertEqual(body.get("code"), "INVALID_STOCK_MODE")
+            self.assertEqual(
+                self.rows("SELECT stock_mode FROM catalog WHERE id=?", (eceran_id,)),
+                [("untracked",)],
+            )
+
+    def test_catalog_update_type_unit_and_history_guard(self):
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            owner = self.login(httpd, "owner")
+            kasir = self.login(httpd, "kasir")
+            add = {
+                "action": "add", "price": 10000, "type": "eceran", "unit": "pcs",
+                "stock_mode": "untracked", "category_id": 1,
+            }
+            status, body, _ = self.call(owner, "catalog", {**add, "name": "Produk Tipe Unit"})
+            self.assertEqual(status, 200, body)
+            editable_id = body["id"]
+
+            status, body, _ = self.call(owner, "catalog", {
+                "action": "update", "id": editable_id, "name": "Produk Tipe Unit",
+                "price": 10000, "is_active": 1, "stock_mode": "untracked",
+                "category_id": 1, "type": "eceran", "unit": "kotak",
+            })
+            self.assertEqual(status, 200, body)
+            self.assertEqual(self.rows("SELECT type,unit FROM catalog WHERE id=?", (editable_id,)), [("eceran", "kotak")])
+
+            # A no-history product can be converted to an inactive package draft.
+            status, body, _ = self.call(owner, "catalog", {
+                "action": "update", "id": editable_id, "name": "Produk Tipe Unit",
+                "price": 10000, "is_active": 0, "stock_mode": None,
+                "category_id": 1, "type": "paket", "unit": "box",
+            })
+            self.assertEqual(status, 200, body)
+            self.assertEqual(self.rows("SELECT type,unit,is_active,stock_mode FROM catalog WHERE id=?", (editable_id,)),
+                             [("paket", "box", 0, None)])
+
+            # Historical products reject type/unit changes even when the name and
+            # status stay the same, preserving sale semantics and stock basis.
+            status, body, _ = self.call(owner, "catalog", {**add, "name": "Produk Histori Tipe Unit"})
+            self.assertEqual(status, 200, body)
+            historical_id = body["id"]
+            with closing(connect_validated(self.db)) as d, d:
+                duty_id = d.execute(
+                    "INSERT INTO duty(user,slot,branch_id,sys_open,phys_open,float_cash) VALUES('kasir','Pagi','PLAJU',75,75,0)"
+                ).lastrowid
+                d.execute(
+                    "INSERT INTO sale(id,menu,qty,method,received,duty_id,seller,payment_method,cash_amount,qr_amount) "
+                    "VALUES(?,0,1,'Tunai',?,?,'kasir','Tunai',?,0)",
+                    ("histori-type-unit", 10000, duty_id, 10000),
+                )
+                d.execute(
+                    "INSERT INTO sale_item(sale_id,catalog_id,quantity,historical_price,subtotal) "
+                    "VALUES(?,?,1,10000,10000)",
+                    ("histori-type-unit", historical_id),
+                )
+            status, body, _ = self.call(owner, "catalog", {
+                "action": "update", "id": historical_id, "name": "Produk Histori Tipe Unit",
+                "price": 10000, "is_active": 1, "stock_mode": "untracked",
+                "category_id": 1, "type": "eceran", "unit": "kotak",
+            })
+            self.assertEqual(status, 400, body)
+            self.assertEqual(self.rows("SELECT type,unit,is_active FROM catalog WHERE id=?", (historical_id,)),
+                             [("eceran", "pcs", 1)])
+            # Kasir cannot toggle activation either.
+            status, body, _ = self.call(kasir, "catalog", {
+                "action": "update", "id": historical_id, "name": "Produk Histori Tipe Unit",
+                "price": 10000, "is_active": 0, "stock_mode": "untracked",
+                "category_id": 1, "type": "eceran", "unit": "pcs",
+            })
+            self.assertEqual(status, 403, body)
+
+    def test_catalog_activates_legacy_eceran_shared_pool_rejected(self):
+        with site(self.db) as httpd:
+            self._httpd = httpd
+            owner = self.login(httpd, "owner")
+            kasir = self.login(httpd, "kasir")
+            with closing(connect_validated(self.db)) as d, d:
+                raw_legacy_id = d.execute(
+                    "INSERT INTO catalog(name,price,type,unit,branch_id,is_active,stock_mode,category_id) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
+                    ("Legacy Eceran Shared UI", 12000, "eceran", "pcs", "PLAJU", 0, "shared_pool", 1),
+                ).lastrowid
+                assert raw_legacy_id is not None
+            legacy_id = int(raw_legacy_id)
+            # Reactivating the legacy invalid combination is rejected atomically.
+            status, body, _ = self.call(owner, "catalog", {
+                "action": "update", "id": legacy_id, "name": "Legacy Eceran Shared UI",
+                "price": 12000, "is_active": 1, "stock_mode": "shared_pool",
+                "category_id": 1, "type": "eceran", "unit": "pcs",
+            })
+            self.assertEqual(status, 400, body)
+            self.assertEqual(body.get("code"), "INVALID_STOCK_MODE")
+            self.assertEqual(self.rows("SELECT is_active FROM catalog WHERE id=?", (legacy_id,)), [(0,)])
+            # Editing/deactivating the inactive legacy row without activation stays allowed.
+            status, body, _ = self.call(owner, "catalog", {
+                "action": "update", "id": legacy_id, "name": "Legacy Eceran Shared UI",
+                "price": 12000, "is_active": 0, "stock_mode": "shared_pool",
+                "category_id": 1, "type": "eceran", "unit": "pcs",
+            })
+            self.assertEqual(status, 200, body)
+            self.assertNotIn(legacy_id, self.catalog_by_id(kasir))
 
     def test_package_composition_add_owner_only_and_duplicate(self):
         # Revised per AUD-05: package->package composition is unsupported; only

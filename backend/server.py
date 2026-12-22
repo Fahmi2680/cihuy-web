@@ -598,12 +598,12 @@ def _handle_report(handler: BaseHTTPRequestHandler) -> None:
     if requested_format not in {"legacy", "f6"}:
         _json_response(handler, 400, {"ok": False, "error": "format laporan tidak valid"})
         return
-    unknown = body.keys() - {"date", "period", "shift_id", "branch_id", "format"}
+    unknown = body.keys() - {"date", "period", "shift_id", "branch_id", "date_from", "date_to", "format"}
     if unknown:
         _json_response(handler, 400, {"ok": False, "error": "Parameter laporan tidak dikenal"})
         return
 
-    filters = {k: v for k, v in body.items() if k in ("date", "period", "shift_id", "branch_id")}
+    filters = {k: v for k, v in body.items() if k in ("date", "period", "shift_id", "branch_id", "date_from", "date_to")}
     try:
         with closing(connect_validated(db_path)) as db:
             if requested_format == "f6":
@@ -1939,6 +1939,35 @@ def _handle_close(handler: BaseHTTPRequestHandler) -> None:
 # (stock-movement), daftar selisih stok (owner).
 # ---------------------------------------------------------------------------
 
+def _normalize_catalog_name(value: Any) -> str:
+    """Normalize a product name for duplicate comparison.
+
+    Display names keep their original casing; uniqueness compares trimmed,
+    lowercase, whitespace-collapsed names across every catalog row (including
+    inactive rows), matching the audit rule for BUG-UAT-002.
+    """
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.strip().lower().split())
+
+
+def _clean_catalog_name(value: str) -> str:
+    return " ".join(value.strip().split())
+
+
+def _catalog_name_exists(
+    d: sqlite3.Connection,
+    normalized: str,
+    exclude_id: int | None = None,
+) -> bool:
+    for row in d.execute("select id, name from catalog").fetchall():
+        if exclude_id is not None and int(row[0]) == int(exclude_id):
+            continue
+        if _normalize_catalog_name(row[1]) == normalized:
+            return True
+    return False
+
+
 def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
     """POST /api/catalog — manajemen katalog (EP-009).
 
@@ -1977,12 +2006,29 @@ def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
                         "select c.id,c.name,c.price,c.type,c.unit,c.branch_id,c.is_active,c.photo_ref,"
                         "c.category_id,pc.name as category_name,c.stock_mode,c.is_internal "
                         "from catalog c left join product_category pc on pc.id=c.category_id "
-                        "where c.is_active=1 and c.price>0 and (c.type<>'paket' or exists ("
-                        "select 1 from package_composition pc2 where pc2.package_id=c.id "
-                        "and pc2.component_id=? and pc2.quantity=?)) order by c.id",
+                        "where c.is_active=1 and c.price>0 and ("
+                        "  (c.type<>'paket' and c.stock_mode<>'shared_pool') or exists ("
+                        "    select 1 from package_composition pc2 "
+                        "    join catalog comp on comp.id=pc2.component_id "
+                        "    where pc2.package_id=c.id and pc2.component_id=? and pc2.quantity=? "
+                        "      and comp.is_active=1 and comp.stock_mode='independent'"
+                        "  )"
+                        ") order by c.id",
                         (SHARED_STOCK_ID, SHARED_STOCK_QTY),
                     ).fetchall()
-                pending = (200, {"ok": True, "catalog": [dict(r) for r in rows]})
+                # Expose the inventory sellability flag so POS can also hide
+                # shared_pool products without a valid composition (fail-closed).
+                inventory_by_id = {
+                    int(row["catalog_id"]): row for row in inventory.inventory_rows(d)
+                }
+                catalog_items = []
+                for row in rows:
+                    item = dict(row)
+                    inventory_row = inventory_by_id.get(int(item["id"]))
+                    if inventory_row is not None:
+                        item["can_sell"] = bool(inventory_row["can_sell"])
+                    catalog_items.append(item)
+                pending = (200, {"ok": True, "catalog": catalog_items})
             elif action == "delivery-items":
                 rows = d.execute(
                     "select id,name,unit,stock_mode,is_internal from catalog "
@@ -1995,16 +2041,24 @@ def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
                     pending = (403, {"ok": False, "error": "Akses ditolak; hanya owner"})
                 else:
                     name = body.get("name")
+                    clean_name = _clean_catalog_name(name) if isinstance(name, str) else ""
+                    normalized_name = _normalize_catalog_name(name)
                     price = body.get("price")
                     cat_type = body.get("type", "paket")
                     unit = body.get("unit", "pcs")
                     branch = body.get("branch_id", APPROVED_BRANCH)
                     if branch != APPROVED_BRANCH:
                         pending = (400, {"ok": False, "error": "branch_id harus PLAJU"})
-                    elif not isinstance(name, str) or not name.strip():
+                    elif not clean_name:
                         pending = (400, {"ok": False, "error": "Nama produk wajib diisi"})
-                    elif name.strip() == "Stok Gabungan Dimsum":
+                    elif normalized_name == _normalize_catalog_name("Stok Gabungan Dimsum"):
                         pending = (400, {"ok": False, "error": "Nama stok internal tidak dapat digunakan"})
+                    elif _catalog_name_exists(d, normalized_name):
+                        pending = (409, {
+                            "ok": False,
+                            "error": "Nama produk sudah digunakan",
+                            "code": "DUPLICATE_PRODUCT_NAME",
+                        })
                     elif not _is_safe_int(price, 1):
                         pending = (400, {"ok": False, "error": "Harga harus bilangan bulat > 0"})
                     elif cat_type not in ("eceran", "paket"):
@@ -2019,6 +2073,12 @@ def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
                         category_id = body.get("category_id")
                         if stock_mode is not None and stock_mode not in ("independent", "shared_pool", "untracked"):
                             pending = (400, {"ok": False, "error": "stock_mode tidak dikenal"})
+                        elif cat_type == "eceran" and stock_mode == "shared_pool":
+                            pending = (400, {
+                                "ok": False,
+                                "error": "Kombinasi tipe eceran dan stock_mode shared_pool tidak valid",
+                                "code": "INVALID_STOCK_MODE",
+                            })
                         elif initial_active == 1 and stock_mode is None:
                             pending = (400, {"ok": False, "error": "stock_mode wajib untuk produk aktif"})
                         elif (
@@ -2033,7 +2093,7 @@ def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
                         else:
                             cur = d.execute(
                                 "INSERT INTO catalog(name,price,type,unit,branch_id,is_active,stock_mode,category_id) VALUES(?,?,?,?,?,?,?,?)",
-                                (name.strip(), price, cat_type, unit.strip(), branch, initial_active, stock_mode, category_id),
+                                (clean_name, price, cat_type, unit.strip(), branch, initial_active, stock_mode, category_id),
                             )
                             pending = (200, {"ok": True, "id": cur.lastrowid})
             elif action == "update":
@@ -2042,60 +2102,102 @@ def _handle_catalog(handler: BaseHTTPRequestHandler) -> None:
                 else:
                     cid = body.get("id")
                     name = body.get("name")
+                    clean_name = _clean_catalog_name(name) if isinstance(name, str) else ""
+                    normalized_name = _normalize_catalog_name(name)
                     price = body.get("price")
                     is_active = body.get("is_active")
                     if not _is_safe_int(cid, 0):
                         pending = (400, {"ok": False, "error": "id harus bilangan bulat"})
                     elif cid == SHARED_STOCK_ID:
                         pending = (400, {"ok": False, "error": "Stok internal gabungan tidak dapat diubah sebagai produk"})
-                    elif not isinstance(name, str) or not name.strip():
+                    elif not clean_name:
                         pending = (400, {"ok": False, "error": "Nama produk wajib diisi"})
+                    elif normalized_name == _normalize_catalog_name("Stok Gabungan Dimsum"):
+                        pending = (400, {"ok": False, "error": "Nama stok internal tidak dapat digunakan"})
                     elif not _is_safe_int(price, 1):
                         pending = (400, {"ok": False, "error": "Harga harus bilangan bulat > 0"})
                     elif type(is_active) is not int or isinstance(is_active, bool) or is_active not in (0, 1):
                         pending = (400, {"ok": False, "error": "is_active harus 0 atau 1"})
                     else:
                         existing = d.execute(
-                            "SELECT type,stock_mode,category_id FROM catalog WHERE id=?", (cid,)
+                            "SELECT type,stock_mode,category_id,name,unit FROM catalog WHERE id=?", (cid,)
                         ).fetchone()
                         if existing is None:
                             pending = (404, {"ok": False, "error": "Produk tidak ditemukan"})
                         else:
-                            final_mode = body.get("stock_mode", existing[1])
-                            final_category = body.get("category_id", existing[2])
-                            has_history = bool(
-                                d.execute("select 1 from sale_item where catalog_id=? limit 1", (cid,)).fetchone()
-                                or d.execute("select 1 from stock_movement where catalog_id=? limit 1", (cid,)).fetchone()
-                            )
-                            if final_mode is not None and final_mode not in ("independent", "shared_pool", "untracked"):
-                                pending = (400, {"ok": False, "error": "stock_mode tidak dikenal"})
-                            elif is_active == 1 and final_mode not in ("independent", "shared_pool", "untracked"):
-                                pending = (400, {"ok": False, "error": "stock_mode valid wajib sebelum produk diaktifkan"})
-                            elif has_history and final_mode != existing[1]:
-                                pending = (400, {"ok": False, "error": "Perubahan stock_mode setelah histori penjualan atau mutasi tidak diperbolehkan melalui edit katalog biasa"})
-                            elif "category_id" in body and (
-                                final_category is None
-                                or type(final_category) is not int
-                                or isinstance(final_category, bool)
-                                or not d.execute(
-                                    "select 1 from product_category where id=? and is_active=1", (final_category,)
-                                ).fetchone()
+                            existing_type = existing[0]
+                            existing_mode = existing[1]
+                            existing_category = existing[2]
+                            existing_name = existing[3]
+                            existing_unit = existing[4]
+                            # Existing legacy duplicates must remain editable
+                            # without renaming; only a changed name is checked.
+                            if (
+                                normalized_name != _normalize_catalog_name(existing_name)
+                                and _catalog_name_exists(d, normalized_name, exclude_id=int(cid) if isinstance(cid, int) else None)
                             ):
-                                pending = (400, {"ok": False, "error": "Kategori tidak dikenal atau tidak aktif"})
-                            elif is_active == 1 and existing[0] == "paket" and not d.execute(
-                                "SELECT 1 FROM package_composition WHERE package_id=? AND component_id=? AND quantity=?",
-                                (cid, SHARED_STOCK_ID, SHARED_STOCK_QTY),
-                            ).fetchone():
-                                pending = (400, {"ok": False, "error": "Paket aktif membutuhkan komposisi kanonik stok gabungan 5 x 8"})
+                                pending = (409, {
+                                    "ok": False,
+                                    "error": "Nama produk sudah digunakan",
+                                    "code": "DUPLICATE_PRODUCT_NAME",
+                                })
                             else:
-                                cur = d.execute(
-                                    "UPDATE catalog SET name=?, price=?, is_active=?, stock_mode=?, category_id=? WHERE id=?",
-                                    (name.strip(), price, is_active, final_mode, final_category, cid),
+                                final_mode = body.get("stock_mode", existing_mode)
+                                final_category = body.get("category_id", existing_category)
+                                final_type = body.get("type", existing_type)
+                                final_unit = body.get("unit", existing_unit)
+                                clean_unit = final_unit.strip() if isinstance(final_unit, str) else ""
+                                has_history = bool(
+                                    d.execute("select 1 from sale_item where catalog_id=? limit 1", (cid,)).fetchone()
+                                    or d.execute("select 1 from stock_movement where catalog_id=? limit 1", (cid,)).fetchone()
                                 )
-                                if cur.rowcount != 1:
-                                    pending = (404, {"ok": False, "error": "Produk tidak ditemukan"})
+                                if final_type not in ("eceran", "paket"):
+                                    pending = (400, {"ok": False, "error": "Tipe produk tidak dikenal"})
+                                elif not clean_unit:
+                                    pending = (400, {"ok": False, "error": "Unit wajib diisi"})
+                                elif final_mode is not None and final_mode not in ("independent", "shared_pool", "untracked"):
+                                    pending = (400, {"ok": False, "error": "stock_mode tidak dikenal"})
+                                elif (
+                                    final_type == "eceran"
+                                    and final_mode == "shared_pool"
+                                    and (existing_type != "eceran" or existing_mode != "shared_pool" or is_active == 1)
+                                ):
+                                    pending = (400, {
+                                        "ok": False,
+                                        "error": "Kombinasi tipe eceran dan stock_mode shared_pool tidak valid",
+                                        "code": "INVALID_STOCK_MODE",
+                                    })
+                                elif is_active == 1 and final_mode not in ("independent", "shared_pool", "untracked"):
+                                    pending = (400, {"ok": False, "error": "stock_mode valid wajib sebelum produk diaktifkan"})
+                                elif has_history and (
+                                    final_type != existing_type
+                                    or clean_unit != existing_unit
+                                    or final_mode != existing_mode
+                                ):
+                                    pending = (400, {"ok": False, "error": "Tipe, unit, atau stock_mode tidak dapat diubah setelah histori penjualan atau mutasi"})
+                                elif "category_id" in body and (
+                                    final_category is None
+                                    or type(final_category) is not int
+                                    or isinstance(final_category, bool)
+                                    or not d.execute(
+                                        "select 1 from product_category where id=? and is_active=1", (final_category,)
+                                    ).fetchone()
+                                ):
+                                    pending = (400, {"ok": False, "error": "Kategori tidak dikenal atau tidak aktif"})
+                                elif is_active == 1 and final_type == "paket" and not d.execute(
+                                    "SELECT 1 FROM package_composition WHERE package_id=? AND component_id=? AND quantity=?",
+                                    (cid, SHARED_STOCK_ID, SHARED_STOCK_QTY),
+                                ).fetchone():
+                                    pending = (400, {"ok": False, "error": "Paket aktif membutuhkan komposisi kanonik stok gabungan 5 x 8"})
                                 else:
-                                    pending = (200, {"ok": True})
+                                    cur = d.execute(
+                                        "UPDATE catalog SET name=?, price=?, type=?, unit=?, is_active=?, stock_mode=?, category_id=? WHERE id=?",
+                                        (clean_name, price, final_type, clean_unit, is_active, final_mode, final_category, cid),
+                                    )
+                                    if cur.rowcount != 1:
+                                        pending = (404, {"ok": False, "error": "Produk tidak ditemukan"})
+                                    else:
+                                        pending = (200, {"ok": True})
             else:
                 pending = (400, {"ok": False, "error": "action tidak dikenal"})
     except sqlite3.Error:
@@ -3187,7 +3289,13 @@ def _handle_correction(handler: BaseHTTPRequestHandler, db_path: str, ctx: dict[
         return
     action = body.get("action", "list")
     if action == "list":
-        status, payload = f5.list_corrections(db_path)
+        status, payload = f5.list_corrections(
+            db_path,
+            body.get("limit", 500),
+            body.get("offset", 0),
+            body.get("q"),
+            body.get("act"),
+        )
     elif action == "add":
         status, payload = f5.create_correction(db_path, ctx, body)
     else:

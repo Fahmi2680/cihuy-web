@@ -22,6 +22,7 @@ APPROVED_BRANCH = "PLAJU"
 DISCREPANCY_ACTIVE = ("pending", "recount_required")
 DISCREPANCY_CLOSED = ("approved", "rejected", "reconciled_without_adjustment", "superseded")
 REFUND_METHODS = ("Tunai", "Penyesuaian stok")
+PAYMENT_REFUND_METHODS = ("Tunai", "QRIS")
 CORRECTION_ACTIONS = ("batal", "retur", "penyesuaian")
 
 
@@ -452,6 +453,30 @@ def recount_discrepancy(
 # Corrections, returns and refunds
 # ---------------------------------------------------------------------------
 
+def _refund_header_method(lines: list[dict[str, Any]]) -> str:
+    """Aggregate the correction header refund method from payment refunds only.
+
+    Penyesuaian stok is a stock movement, never a payment refund method, so it
+    must not turn an all-cash refund into Campuran.  QRIS is handled here for
+    payment-method aggregation even though the current F5 input domain accepts
+    Tunai/Penyesuaian stok.
+    """
+    payment_methods = {
+        str(line.get("refund_method"))
+        for line in lines
+        if line.get("refund_method") in PAYMENT_REFUND_METHODS
+    }
+    if payment_methods == {"Tunai"}:
+        return "Tunai"
+    if payment_methods == {"QRIS"}:
+        return "QRIS"
+    if len(payment_methods) > 1:
+        return "Campuran"
+    if any(line.get("refund_method") == "Penyesuaian stok" for line in lines):
+        return "Penyesuaian stok"
+    return "Penyesuaian stok"
+
+
 def _require_text(value: Any, field: str, max_len: int = 500, required: bool = True) -> str:
     if not isinstance(value, str):
         if required:
@@ -753,10 +778,118 @@ def _historical_shared_pool_components(
     return components
 
 
+def _aggregate_shared_pool_full_cancel_components(
+    d: sqlite3.Connection,
+    sale_id: str,
+) -> list[tuple[int, int]] | None:
+    """Resolve aggregate component restoration for a multi-shared_pool full cancel.
+
+    F4 aggregates component demand across all shared_pool lines in one sale and
+    records one ``stock_movement`` per physical holder.  A full cancellation can
+    therefore restore the historical aggregate outflow without splitting it
+    per package.  The historical movement rows are the evidence; current
+    package_composition is never used to reconstruct history.
+
+    Fail closed when the evidence is missing/ambiguous, when a standalone
+    component line is mixed into the sale, or when an earlier correction
+    restored shared_pool components without a corresponding package line
+    (which would make the remaining package/refund quantities ambiguous).
+    """
+    shared_rows = d.execute(
+        "select distinct si.catalog_id from sale_item si "
+        "join catalog c on c.id=si.catalog_id "
+        "where si.sale_id=? and c.stock_mode='shared_pool'",
+        (sale_id,),
+    ).fetchall()
+    package_ids = sorted({int(row["catalog_id"]) for row in shared_rows})
+    if len(package_ids) <= 1:
+        return None
+
+    historical = d.execute(
+        "select catalog_id, sum(quantity) as quantity "
+        "from stock_movement "
+        "where reference_id=? and type='keluar' "
+        "and reason in ('Penjualan paket','Penjualan') "
+        "group by catalog_id order by catalog_id",
+        (sale_id,),
+    ).fetchall()
+    if not historical:
+        return None
+    component_ids = [int(row["catalog_id"]) for row in historical]
+    if any(int(row["quantity"]) <= 0 for row in historical):
+        return None
+
+    component_ph = ",".join("?" for _ in component_ids)
+    package_ph = ",".join("?" for _ in package_ids)
+    standalone_component = d.execute(
+        f"select count(*) from sale_item "
+        f"where sale_id=? and catalog_id in ({component_ph}) "
+        f"and catalog_id not in ({package_ph})",
+        (sale_id, *component_ids, *package_ids),
+    ).fetchone()[0]
+    if int(standalone_component) != 0:
+        return None
+
+    prior_rows = d.execute(
+        "select c.id as correction_id, ci.catalog_id, ci.qty, "
+        "ci.stock_movement_id, sm.type as movement_type, sm.quantity as restored "
+        "from correction c "
+        "join correction_item ci on ci.correction_id=c.id "
+        "left join stock_movement sm on sm.id=ci.stock_movement_id "
+        "where c.reference_type='sale' and c.reference_id=? and ci.sale_id=? "
+        "order by c.id, ci.id",
+        (sale_id, sale_id),
+    ).fetchall()
+    by_correction: dict[int, list[sqlite3.Row]] = {}
+    for row in prior_rows:
+        by_correction.setdefault(int(row["correction_id"]), []).append(row)
+
+    prior_restored: dict[int, int] = {}
+    for items in by_correction.values():
+        has_component = any(
+            int(item["catalog_id"]) in component_ids and int(item["qty"]) > 0
+            for item in items
+        )
+        has_package = any(
+            int(item["catalog_id"]) in package_ids and int(item["qty"]) > 0
+            for item in items
+        )
+        if has_component and not has_package:
+            # A prior shared_pool stock-adjustment return did not record a
+            # package line; remaining package/refund quantity is ambiguous.
+            return None
+        for item in items:
+            catalog_id = int(item["catalog_id"])
+            if catalog_id not in component_ids or int(item["qty"]) <= 0:
+                continue
+            if item["stock_movement_id"] is None or item["movement_type"] != "masuk":
+                return None
+            prior_restored[catalog_id] = prior_restored.get(catalog_id, 0) + int(
+                item["restored"] or 0
+            )
+
+    if set(prior_restored) - set(component_ids):
+        return None
+    remaining: list[tuple[int, int]] = []
+    for row in historical:
+        catalog_id = int(row["catalog_id"])
+        restored = int(prior_restored.get(catalog_id, 0))
+        historical_qty = int(row["quantity"])
+        if restored < 0 or restored > historical_qty:
+            return None
+        left = historical_qty - restored
+        if left > 0:
+            remaining.append((catalog_id, left))
+    if not remaining:
+        return None
+    return remaining
+
+
 def _prepare_sale_lines(
     d: sqlite3.Connection,
     sale: sqlite3.Row,
     lines: list[dict[str, Any]],
+    act: str | None = None,
 ) -> list[dict[str, Any]]:
     sale_total = int(
         d.execute(
@@ -781,6 +914,43 @@ def _prepare_sale_lines(
     cash_remaining -= int(prior_cash)
     if cash_remaining < 0:
         cash_remaining = 0
+
+    shared_pool_ids = {
+        int(row["catalog_id"])
+        for row in d.execute(
+            "select si.catalog_id from sale_item si "
+            "join catalog c on c.id=si.catalog_id "
+            "where si.sale_id=? and c.stock_mode='shared_pool'",
+            (sale["id"],),
+        ).fetchall()
+    }
+    use_aggregate = (
+        act == "batal"
+        and len(shared_pool_ids) > 1
+        and any(int(line["catalog_id"]) in shared_pool_ids for line in lines)
+    )
+    aggregate_components: list[tuple[int, int]] | None = None
+    if use_aggregate:
+        aggregate_components = _aggregate_shared_pool_full_cancel_components(d, sale["id"])
+        if aggregate_components is None:
+            first_line = next(
+                line for line in lines if int(line["catalog_id"]) in shared_pool_ids
+            )
+            if first_line.get("refund_method") == "Tunai":
+                raise F5Error(
+                    422,
+                    "SHARED_POOL_STOCK_ADJUSTMENT_REQUIRED",
+                    "Retur paket shared_pool tunai memerlukan bukti komposisi historis; "
+                    "tidak ada mutasi stok yang dibuat",
+                    {"catalog_id": int(first_line["catalog_id"])},
+                )
+            raise F5Error(
+                422,
+                "PACKAGE_COMPOSITION_REVIEW",
+                "Retur paket shared_pool memerlukan bukti komposisi historis; "
+                "tidak ada mutasi stok yang dibuat",
+                {"catalog_id": int(first_line["catalog_id"])},
+            )
 
     prepared: list[dict[str, Any]] = []
     for line in lines:
@@ -808,7 +978,7 @@ def _prepare_sale_lines(
                     422, "UNTRACKED_NO_STOCK_MUTATION",
                     "Produk untracked tidak menghasilkan mutasi stok",
                 )
-            if mode == "shared_pool":
+            if mode == "shared_pool" and not use_aggregate:
                 # Historical movement, not the current catalog recipe.
                 shared_components = _historical_shared_pool_components(
                     d, sale["id"], catalog_id, qty, int(info["original_qty"]),
@@ -867,6 +1037,8 @@ def _prepare_sale_lines(
                     "stock_restore": False,
                     "stock_movement_type": None,
                 })
+            if use_aggregate:
+                continue
             for component_id, restored_qty in (shared_components or []):
                 prepared.append({
                     "catalog_id": component_id,
@@ -896,6 +1068,25 @@ def _prepare_sale_lines(
             "stock_restore": stock_restore,
             "stock_movement_type": "masuk" if stock_restore else None,
         })
+    if use_aggregate:
+        for component_id, restored_qty in (aggregate_components or []):
+            prepared.append({
+                "catalog_id": component_id,
+                "qty": restored_qty,
+                "refund_method": "Penyesuaian stok",
+                "refund_amount": 0,
+                "value": 0,
+                "info": {
+                    "original_qty": restored_qty,
+                    "returned_qty": restored_qty,
+                    "remaining_qty": restored_qty,
+                    "historical_price": 0,
+                    "subtotal": 0,
+                    "historical_name": None,
+                },
+                "stock_restore": True,
+                "stock_movement_type": "masuk",
+            })
     return prepared
 
 
@@ -916,38 +1107,73 @@ def _load_correction(d: sqlite3.Connection, correction_id: int) -> dict[str, Any
     return result
 
 
-def _list_corrections(d: sqlite3.Connection) -> dict[str, Any]:
+def _list_corrections(
+    d: sqlite3.Connection,
+    limit: int = 500,
+    offset: int = 0,
+    q: str | None = None,
+    act: str | None = None,
+) -> dict[str, Any]:
+    where: list[str] = []
+    params: list[Any] = []
+    if act is not None:
+        act = str(act).strip() or None
+        if act not in {"batal", "retur", "penyesuaian"}:
+            raise F5Error(422, "INVALID_ACTION", "act_koreksi harus batal, retur, atau penyesuaian")
+        where.append("c.act_koreksi = ?")
+        params.append(act)
+    if q is not None:
+        q = str(q).strip()[:128]
+        if q:
+            where.append(
+                "(c.reason LIKE ? OR c.actor LIKE ? OR c.operation_id LIKE ? "
+                "OR c.reference_id LIKE ? OR CAST(c.id AS TEXT) LIKE ?)"
+            )
+            params.extend([f"%{q}%"] * 5)
+    where_sql = " and ".join(where) if where else "1=1"
+    total = int(d.execute(f"select count(*) from correction c where {where_sql}", params).fetchone()[0])
     headers = d.execute(
-        "select * from correction order by id desc limit 500"
-    ).fetchall()
-    item_rows = d.execute(
-        "select ci.*, cat.name as catalog_name, s.status as sale_status "
-        "from correction_item ci "
-        "left join catalog cat on cat.id=ci.catalog_id "
-        "left join sale s on s.id=ci.sale_id "
-        "order by ci.id"
+        f"select c.* from correction c where {where_sql} order by c.id desc limit ? offset ?",
+        (*params, limit, offset),
     ).fetchall()
     items_by_correction: dict[int, list[dict[str, Any]]] = {}
-    for row in item_rows:
-        cid = int(row["correction_id"])
-        items_by_correction.setdefault(cid, []).append({
-            "id": int(row["id"]),
-            "sale_id": row["sale_id"],
-            "catalog_id": int(row["catalog_id"]),
-            "catalog_name": row["catalog_name"],
-            "qty": int(row["qty"]),
-            "refund_method": row["refund_method"],
-            "refund_amount": int(row["refund_amount"]),
-            "stock_movement_id": row["stock_movement_id"],
-            "direction": row["direction"],
-            "sale_status": row["sale_status"],
-        })
+    if headers:
+        ids = [int(row["id"]) for row in headers]
+        placeholders = ",".join("?" for _ in ids)
+        item_rows = d.execute(
+            f"select ci.*, cat.name as catalog_name, s.status as sale_status "
+            f"from correction_item ci "
+            f"left join catalog cat on cat.id=ci.catalog_id "
+            f"left join sale s on s.id=ci.sale_id "
+            f"where ci.correction_id in ({placeholders}) order by ci.id",
+            ids,
+        ).fetchall()
+        for row in item_rows:
+            cid = int(row["correction_id"])
+            items_by_correction.setdefault(cid, []).append({
+                "id": int(row["id"]),
+                "sale_id": row["sale_id"],
+                "catalog_id": int(row["catalog_id"]),
+                "catalog_name": row["catalog_name"],
+                "qty": int(row["qty"]),
+                "refund_method": row["refund_method"],
+                "refund_amount": int(row["refund_amount"]),
+                "stock_movement_id": row["stock_movement_id"],
+                "direction": row["direction"],
+                "sale_status": row["sale_status"],
+            })
     corrections = []
     for header in headers:
         item = dict(header)
         item["items"] = items_by_correction.get(int(header["id"]), [])
         corrections.append(item)
-    return {"ok": True, "corrections": corrections}
+    return {
+        "ok": True,
+        "corrections": corrections,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 def create_correction(
@@ -1007,11 +1233,8 @@ def create_correction(
                     if act not in ("batal", "retur"):
                         raise F5Error(422, "INVALID_ACTION", "Untuk reference sale, act_koreksi harus batal atau retur")
                     raw_lines = _parse_sale_lines(d, reference_id, act, body)
-                    lines = _prepare_sale_lines(d, sale, raw_lines)
-                    methods = {line["refund_method"] for line in lines}
-                    header_method = "Tunai" if methods == {"Tunai"} else (
-                        "Penyesuaian stok" if methods == {"Penyesuaian stok"} else "Campuran"
-                    )
+                    lines = _prepare_sale_lines(d, sale, raw_lines, act)
+                    header_method = _refund_header_method(lines)
                     header_refund_amount = sum(int(line["refund_amount"]) for line in lines)
                 else:
                     if act != "penyesuaian":
@@ -1134,10 +1357,29 @@ def create_correction(
         return 503, {"ok": False, "error": "Database tidak tersedia", "code": "DB_UNAVAILABLE", "retryable": True}
 
 
-def list_corrections(db_path: str) -> tuple[int, dict[str, Any]]:
+def list_corrections(
+    db_path: str,
+    limit: int | str = 500,
+    offset: int | str = 0,
+    q: str | None = None,
+    act: str | None = None,
+) -> tuple[int, dict[str, Any]]:
     try:
+        try:
+            limit_value = int(limit)
+            offset_value = int(offset)
+        except (TypeError, ValueError):
+            raise F5Error(400, "INVALID_PARAMETER", "limit dan offset harus bilangan bulat")
+        if limit_value < 1:
+            limit_value = 1
+        if limit_value > 1000:
+            limit_value = 1000
+        if offset_value < 0:
+            offset_value = 0
         with closing(connect_validated(db_path)) as d:
-            return 200, _list_corrections(d)
+            return 200, _list_corrections(d, limit_value, offset_value, q, act)
+    except F5Error as exc:
+        return _error(exc)
     except sqlite3.Error:
         return 503, {"ok": False, "error": "Data koreksi tidak tersedia", "code": "DB_UNAVAILABLE", "retryable": True}
 

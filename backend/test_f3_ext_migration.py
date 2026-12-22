@@ -38,6 +38,12 @@ def _site(db):
         import importlib
         importlib.reload(web)
         httpd = web.server(0, db)
+        # Handler threads may still hold SQLite/WAL handles after the request
+        # returns. Keep them non-daemon so server_close() joins them before
+        # TemporaryDirectory cleanup on Windows (otherwise unlink fails with
+        # PermissionError and the fixture leaks).
+        httpd.daemon_threads = False
+        httpd.block_on_close = True
         t = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.02})
         t.start()
         try:
@@ -45,6 +51,9 @@ def _site(db):
         finally:
             httpd.shutdown()
             t.join()
+            # shutdown() only stops serve_forever(); close the listening socket
+            # and any inherited handler sockets before the temp DB is removed.
+            httpd.server_close()
     # Reload after the test-mode context exits so F6 helpers do not leave a
     # stale allowed-origin/test-mode global for other modules in the same process.
     import importlib
@@ -97,13 +106,13 @@ class _ExtBase(unittest.TestCase):
                 schema.initialize_database(self.db)
 
     # HTTP helpers (pattern test_delivery_reference) -------------------------
-    def _login(self, httpd, user="kasir"):
+    def _login(self, httpd, user="kasir", password=None):
         status, pre_body, preauth = _http_req(httpd, "GET", "csrf-token")
         self.assertEqual(status, 200)
         preauth_cookie = _get_cookie(preauth, "csrf_preauth").split(";")[0]
         status, _, session_cookie = _http_req(
             httpd, "POST", "login",
-            {"user": user, "password": user + "_pass_test_fixture_2026"},
+            {"user": user, "password": password or schema._fixture_password(self.db, user)},
             cookie=preauth_cookie, token=pre_body["csrf_token"],
         )
         self.assertEqual(status, 200)

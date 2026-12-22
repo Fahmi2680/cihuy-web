@@ -11,6 +11,9 @@ ensure:
   Windows startup scripts (never operational or Android data).
 * Synthetic fixtures only — no operational data is copied.
 * Fail-closed: no implicit fallback to any database.
+* When `CIHUY_DATA_ROOT` is explicitly configured, the database must live under
+  that production mount root. Testing/development roots are not accepted as
+  production unless a dev/test mode is explicitly active.
 
 Database path resolution requires explicit configuration:
 
@@ -20,6 +23,10 @@ Database path resolution requires explicit configuration:
 No default fallback is applied. Approved roots are:
   * <repo>/.local/dev/    (development)
   * <repo>/.local/test/   (test, unique per execution)
+  * <repo>/.local/uat/    (UAT)
+  * <repo>/.local/demo/   (demo)
+  * <repo>/.local/testing/ (shared testing)
+  * $CIHUY_DATA_ROOT/     (explicit production mount, default Docker /data)
 """
 
 from __future__ import annotations
@@ -31,13 +38,16 @@ from contextlib import closing
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-ANDROID_REPO = Path("C:/capstone/cihuy-android").resolve()
+ANDROID_REPO = (REPO_ROOT.parent / "cihuy-android").resolve()
 ANDROID_OPERATIONAL_DB = (ANDROID_REPO / ".local/plaju-central.sqlite").resolve()
 
 DEFAULT_DEV_DB = REPO_ROOT / ".local/dev/cihuy-web.sqlite"
 DEFAULT_TEST_DIR = REPO_ROOT / ".local/test"
 DEFAULT_UAT_DIR = REPO_ROOT / ".local/uat"
 DEFAULT_DEMO_DIR = REPO_ROOT / ".local/demo"
+DEFAULT_TESTING_DIR = REPO_ROOT / ".local/testing"
+DEFAULT_PRODUCTION_DATA_ROOT = Path("/data")
+ENV_PRODUCTION_DATA_ROOT = "CIHUY_DATA_ROOT"
 
 # Sensitive path fragments that must never appear in a resolved database path.
 FORBIDDEN_PATH_FRAGMENTS = (
@@ -53,16 +63,20 @@ APPROVED_ROOTS = (
     str(DEFAULT_TEST_DIR).lower(),
     str(DEFAULT_UAT_DIR).lower(),
     str(DEFAULT_DEMO_DIR).lower(),
+    str(DEFAULT_TESTING_DIR).lower(),
 )
+
+
+def _is_under(child: Path | str, parent: Path | str) -> bool:
+    """Case-insensitive path containment check (Windows-safe)."""
+    child_s = str(child).lower()
+    parent_s = str(parent).lower()
+    return child_s == parent_s or child_s.startswith(parent_s + os.sep)
 
 
 def _is_under_approved_root(resolved: Path) -> bool:
     """Return True if resolved path is under an approved development/test root."""
-    resolved_lower = str(resolved).lower()
-    return any(
-        resolved_lower == root or resolved_lower.startswith(root + os.sep)
-        for root in APPROVED_ROOTS
-    )
+    return any(_is_under(resolved, root) for root in APPROVED_ROOTS)
 
 
 def _has_forbidden_fragment(resolved: Path) -> bool:
@@ -73,11 +87,7 @@ def _has_forbidden_fragment(resolved: Path) -> bool:
 
 def _is_android_repo_path(resolved: Path) -> bool:
     """Return True if resolved path is inside the Android repository."""
-    android_lower = str(ANDROID_REPO).lower()
-    resolved_lower = str(resolved).lower()
-    return resolved_lower == android_lower or resolved_lower.startswith(
-        android_lower + os.sep
-    )
+    return _is_under(resolved, ANDROID_REPO)
 
 
 def _is_operational_db(resolved: Path) -> bool:
@@ -85,12 +95,92 @@ def _is_operational_db(resolved: Path) -> bool:
     return str(resolved).lower() == str(ANDROID_OPERATIONAL_DB).lower()
 
 
-def resolve_database_path(db_path: str | Path | None = None) -> Path:
+def _has_traversal(raw_str: str) -> bool:
+    """Return True if the raw path contains a .. component."""
+    return ".." in raw_str.replace("\\", "/").split("/")
+
+
+def _reject_symlink_components(raw_str: str) -> None:
+    """Reject any existing symlink component before canonical resolution.
+
+    Checking each component (rather than only the final path) prevents a
+    symlinked parent directory from escaping the approved/production root.
+    """
+    absolute = os.path.abspath(raw_str)
+    current = ""
+    for part in absolute.split(os.sep):
+        if part in ("", os.sep):
+            continue
+        current = os.path.join(current, part) if current else part
+        if os.path.islink(current):
+            raise ValueError("Database path must not contain symbolic links.")
+
+
+def _is_dev_test_mode() -> bool:
+    """True only when an explicit development/test mode is active."""
+    return (
+        os.environ.get("CIHUY_DEV_MODE", "false").lower() == "true"
+        or os.environ.get("CIHUY_TEST_MODE", "false").lower() == "true"
+    )
+
+
+def resolve_production_root(raw: str | Path | None = None) -> Path | None:
+    """Validate and return the explicit production data root.
+
+    ``CIHUY_DATA_ROOT`` is used when ``raw`` is None. The root must be absolute,
+    must not be the filesystem root, and must not contain the Android
+    repository or its operational database. A missing volume is allowed here;
+    the production entrypoint/startup checks that it exists before creating data.
+    """
+    if raw is None:
+        raw = os.environ.get(ENV_PRODUCTION_DATA_ROOT)
+    if not raw:
+        return None
+
+    raw_str = str(raw)
+    _reject_symlink_components(raw_str)
+    root = Path(raw_str)
+    if not root.is_absolute():
+        # On Windows, "/data" is a drive-relative root path; treat it as the
+        # current drive root so the documented Railway path still validates.
+        if str(root).replace("\\", "/").startswith("/") and root.drive == "":
+            root = Path(os.path.abspath(str(root)))
+        else:
+            raise ValueError("Production data root must be an absolute path.")
+    resolved_root = root.resolve()
+    if resolved_root == Path("/") or resolved_root == Path(
+        os.path.abspath(os.sep)
+    ):
+        raise ValueError("Production data root must not be the filesystem root.")
+    if _is_android_repo_path(resolved_root) or resolved_root == ANDROID_OPERATIONAL_DB:
+        raise ValueError(
+            "Production data root must not be the Android repository or "
+            "operational database."
+        )
+    if _is_under(ANDROID_REPO, resolved_root) or _is_under(
+        ANDROID_OPERATIONAL_DB, resolved_root
+    ):
+        raise ValueError(
+            "Production data root must not contain the Android repository or "
+            "operational database."
+        )
+    return resolved_root
+
+
+def resolve_database_path(
+    db_path: str | Path | None = None,
+    *,
+    production_root: str | Path | None = None,
+) -> Path:
     """Resolve and validate the database path. Fail-closed.
 
     Args:
         db_path: Explicit database path. If None, uses CIHUY_DB_PATH env var.
             If neither is provided, raises ValueError (no implicit fallback).
+        production_root: Optional explicit production mount root. If omitted,
+            ``CIHUY_DATA_ROOT`` is used when set. When a production root is
+            active, the database must be under it; approved development/test
+            roots are only accepted when an explicit dev/test mode is active.
 
     Returns:
         A resolved, validated absolute Path to the database file.
@@ -98,7 +188,7 @@ def resolve_database_path(db_path: str | Path | None = None) -> Path:
     Raises:
         ValueError: If the path is missing, unsafe, targets the Android
             repository/operational data, contains forbidden fragments,
-            uses symlinks/traversal, or resolves outside approved roots.
+            uses symlinks/traversal, or resolves outside the allowed roots.
     """
     raw = db_path or os.environ.get("CIHUY_DB_PATH")
     if not raw:
@@ -111,18 +201,16 @@ def resolve_database_path(db_path: str | Path | None = None) -> Path:
     raw_str = str(raw)
 
     # Reject path traversal in the raw input before resolution.
-    normalized_raw = raw_str.replace("\\", "/")
-    if ".." in normalized_raw.split("/"):
+    if _has_traversal(raw_str):
         raise ValueError(
             "Database path must not contain path traversal components (..)."
         )
 
-    # Resolve canonical path (follows symlinks, normalizes separators).
-    resolved = Path(raw_str).resolve()
+    # Reject symlinks before resolve(); resolve() would otherwise follow them.
+    _reject_symlink_components(raw_str)
 
-    # Reject symlinks: if the original path was a symlink, refuse.
-    if Path(raw_str).is_symlink():
-        raise ValueError("Database path must not be a symbolic link.")
+    # Resolve canonical path (normalizes separators; symlinks already rejected).
+    resolved = Path(raw_str).resolve()
 
     # Windows case-insensitive: normalize for comparison.
     resolved_lower = str(resolved).lower()
@@ -140,19 +228,57 @@ def resolve_database_path(db_path: str | Path | None = None) -> Path:
             "Database path is inside the Android repository. This is forbidden."
         )
 
-    # Reject forbidden path fragments.
-    if _has_forbidden_fragment(resolved):
-        raise ValueError(
-            "Database path contains a forbidden fragment. Refusing to open."
-        )
+    root = resolve_production_root(production_root)
+    if root is not None:
+        if resolved == root:
+            raise ValueError(
+                "Database path must be a file below the production data root."
+            )
+        if _is_dev_test_mode():
+            allowed_roots = APPROVED_ROOTS + (str(root),)
+            if not any(_is_under(resolved, candidate) for candidate in allowed_roots):
+                raise ValueError(
+                    "Database path is outside approved roots "
+                    f"({', '.join(allowed_roots)}). Refusing to open."
+                )
+            if _is_under(resolved, root):
+                relative = resolved.relative_to(root)
+                if _has_forbidden_fragment(relative):
+                    raise ValueError(
+                        "Database path contains a forbidden fragment. Refusing to open."
+                    )
+            elif _has_forbidden_fragment(resolved):
+                raise ValueError(
+                    "Database path contains a forbidden fragment. Refusing to open."
+                )
+            return resolved
 
-    # Must be under an approved development or test root.
+        # Production mode: only the explicit mount root is allowed. This is
+        # what prevents a .local/test or .local/uat database from being used
+        # as the production database.
+        if not _is_under(resolved, root):
+            raise ValueError(
+                "Database path is outside the production data root "
+                f"({root}). Refusing to open; development/test/UAT databases "
+                "cannot be used as production."
+            )
+        relative = resolved.relative_to(root)
+        if _has_forbidden_fragment(relative):
+            raise ValueError(
+                "Database path contains a forbidden fragment. Refusing to open."
+            )
+        return resolved
+
+    # No explicit production root: retain the existing approved roots.
     if not _is_under_approved_root(resolved):
         raise ValueError(
             "Database path is outside approved roots "
             f"({', '.join(APPROVED_ROOTS)}). Refusing to open."
         )
-
+    if _has_forbidden_fragment(resolved):
+        raise ValueError(
+            "Database path contains a forbidden fragment. Refusing to open."
+        )
     return resolved
 
 
@@ -175,19 +301,31 @@ def resolve_test_database_path(test_id: str | None = None) -> Path:
     return DEFAULT_TEST_DIR / unique
 
 
+def _configure_connection(connection: sqlite3.Connection) -> sqlite3.Connection:
+    """Apply production-safe SQLite settings to a new connection."""
+    connection.execute("PRAGMA busy_timeout=5000")
+    connection.execute("PRAGMA foreign_keys=on")
+    mode = connection.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+    if str(mode).lower() != "wal":
+        raise sqlite3.OperationalError(
+            f"SQLite WAL mode is unavailable (got {mode!r}); refusing to open."
+        )
+    return connection
+
+
 def connect(path: str | Path) -> sqlite3.Connection:
     """Open a SQLite connection with isolation settings.
 
     * foreign_keys=ON
+    * busy_timeout=5000 ms
+    * journal_mode=WAL (with WAL/SHM support; fail closed if unavailable)
     * row_factory=sqlite3.Row
-    * timeout=5 seconds
 
     The caller is responsible for closing the connection.
     """
     resolved = resolve_database_path(path)
-    d = sqlite3.connect(str(resolved), timeout=5)
+    d = _configure_connection(sqlite3.connect(str(resolved), timeout=5))
     d.row_factory = sqlite3.Row
-    d.execute("pragma foreign_keys=on")
     return d
 
 
@@ -197,9 +335,8 @@ def connect_validated(path: str | Path) -> sqlite3.Connection:
     Validates the path before opening, then returns the connection.
     """
     resolved = resolve_database_path(path)
-    d = sqlite3.connect(str(resolved), timeout=5)
+    d = _configure_connection(sqlite3.connect(str(resolved), timeout=5))
     d.row_factory = sqlite3.Row
-    d.execute("pragma foreign_keys=on")
     return d
 
 

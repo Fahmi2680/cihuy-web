@@ -6,7 +6,8 @@ All databases are isolated fixtures under .local/test/.
 
 from __future__ import annotations
 
-import os
+import hashlib
+import secrets
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -77,13 +78,13 @@ class F6MigrationTests(unittest.TestCase):
         # never leak a cashier row into this isolated migration test.
         self.db.unlink(missing_ok=True)
         schema.initialize_database(self.db, schema_version=5)
-        salt = os.urandom(16)
+        salt = secrets.token_bytes(16)
+        kasir_password = secrets.token_urlsafe(32)
         with closing(connect_validated(self.db)) as d:
-            # `insert or ignore` keeps the test idempotent if a developer/test
-            # mode has already seeded the synthetic kasir fixture.
+            d.execute("delete from cashier where user='kasir'")
             d.execute(
-                "insert or ignore into cashier(user,salt,hash,is_active,role) values(?,?,?,1,'kasir')",
-                ("kasir", salt, password_hash("kasir_pass_test_fixture_2026", salt)),
+                "insert into cashier(user,salt,hash,is_active,role) values(?,?,?,1,'kasir')",
+                ("kasir", salt, password_hash(kasir_password, salt)),
             )
             d.execute(
                 "insert into duty(user,slot,opened,sys_open,phys_open,float_cash,branch_id) "
@@ -115,11 +116,13 @@ class F6MigrationTests(unittest.TestCase):
         schema.initialize_database(self.db, schema_version=6)
         with closing(connect_validated(self.db)) as d:
             d.execute("insert or ignore into branch(id,name,is_active) values('PLAJU','PLAJU',1)")
-            salt = os.urandom(16)
+            salt = secrets.token_bytes(16)
+            kasir_password = secrets.token_urlsafe(32)
+            d.execute("delete from cashier where user='kasir'")
             d.execute(
-                "insert or ignore into cashier(user,salt,hash,is_active,role) "
+                "insert into cashier(user,salt,hash,is_active,role) "
                 "values('kasir',?,?,1,'kasir')",
-                (salt, password_hash("kasir_pass_test_fixture_2026", salt)),
+                (salt, password_hash(kasir_password, salt)),
             )
             d.execute(
                 "insert into duty(user,slot,sys_open,phys_open,float_cash,branch_id) "
@@ -229,6 +232,149 @@ class F6MigrationTests(unittest.TestCase):
             d.commit()
         with self.assertRaises(schema.MigrationError):
             schema.initialize_database(self.db, schema_version=7)
+
+
+class F6EvidenceStartupTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="f6evidence-", dir=".local/test")
+        Path(".local/test").mkdir(parents=True, exist_ok=True)
+        self.addCleanup(self.tmp.cleanup)
+        self.db = Path(self.tmp.name) / "evidence.db"
+
+    def _fresh(self):
+        schema.initialize_database(self.db, schema_version=7)
+        with closing(connect_validated(self.db)) as d:
+            d.execute("insert or ignore into branch(id,name,is_active) values('PLAJU','PLAJU',1)")
+            salt = secrets.token_bytes(16)
+            kasir_password = secrets.token_urlsafe(32)
+            d.execute("delete from cashier where user='kasir'")
+            d.execute(
+                "insert into cashier(user,salt,hash,is_active,role) "
+                "values('kasir',?,?,1,'kasir')",
+                (salt, password_hash(kasir_password, salt)),
+            )
+            d.commit()
+            self._insert_sale("S-START", "photo/a.png")
+
+    def _insert_sale(self, sale_id, photo_ref):
+        with closing(connect_validated(self.db)) as d:
+            existing = d.execute(
+                "select id from duty where user='kasir' and closed is null order by id desc limit 1"
+            ).fetchone()
+            if existing is None:
+                d.execute(
+                    "insert into duty(user,slot,opened,sys_open,phys_open,float_cash,branch_id) "
+                    "values('kasir','Pagi','2026-12-18T10:00:00+07:00',100,100,0,'PLAJU')"
+                )
+            duty_id = d.execute("select max(id) from duty").fetchone()[0]
+            d.execute(
+                "insert into sale(id,duty_id,seller,menu,qty,method,received,branch_id,payment_method,"
+                "cash_amount,qr_amount,qr_photo_ref,status) "
+                "values(?,?, 'kasir',0,1,'Tunai',0,'PLAJU','QRIS',0,5000,?, 'aktif')",
+                (sale_id, duty_id, photo_ref),
+            )
+            d.commit()
+
+    def _insert_evidence(self, sale_id, photo_ref, content_type, data, sha256=None, size=None):
+        if sha256 is None:
+            sha256 = hashlib.sha256(data).hexdigest()
+        if size is None:
+            size = len(data)
+        with closing(connect_validated(self.db)) as d:
+            d.execute(
+                "insert into qr_payment_evidence(sale_id,photo_ref,original_name,content_type,"
+                "size_bytes,sha256,uploaded_by) "
+                "values(?, ?, 'bukti.pdf', ?, ?, ?, 'kasir')",
+                (sale_id, photo_ref, content_type, size, sha256),
+            )
+            d.commit()
+
+    def _drop_evidence_nullable_content_type(self):
+        with closing(connect_validated(self.db)) as d:
+            d.execute("drop table qr_payment_evidence")
+            d.execute(
+                "create table qr_payment_evidence("
+                "sale_id text primary key references sale(id) on delete cascade,"
+                "photo_ref text not null unique,"
+                "original_name text not null,"
+                "content_type text,"
+                "size_bytes integer not null check(size_bytes > 0),"
+                "sha256 text not null,"
+                "uploaded_by text not null,"
+                "uploaded_at text not null default current_timestamp,"
+                "review_status text not null default 'menunggu'"
+                " check(review_status in ('menunggu','disetujui','ditolak')),"
+                "reviewed_by text, reviewed_at text)"
+            )
+            d.commit()
+
+    def _drop_evidence_without_size_check(self):
+        with closing(connect_validated(self.db)) as d:
+            d.execute("drop table qr_payment_evidence")
+            d.execute(
+                "create table qr_payment_evidence("
+                "sale_id text primary key references sale(id) on delete cascade,"
+                "photo_ref text not null unique,"
+                "original_name text not null,"
+                "content_type text not null,"
+                "size_bytes integer not null,"
+                "sha256 text not null,"
+                "uploaded_by text not null,"
+                "uploaded_at text not null default current_timestamp,"
+                "review_status text not null default 'menunggu'"
+                " check(review_status in ('menunggu','disetujui','ditolak')),"
+                "reviewed_by text, reviewed_at text)"
+            )
+            d.commit()
+
+    def test_startup_accepts_jpeg_png_pdf_evidence(self):
+        self._fresh()
+        self._insert_sale("S-PNG", "photo/b.png")
+        self._insert_sale("S-PDF", "photo/c.pdf")
+        self._insert_evidence(
+            "S-START", "photo/a.jpg", "image/jpeg", b"\xff\xd8\xff\xe0jpeg\xff\xd9"
+        )
+        self._insert_evidence(
+            "S-PNG", "photo/b.png", "image/png", b"png"
+        )
+        self._insert_evidence(
+            "S-PDF", "photo/c.pdf", "application/pdf", b"%PDF-1.7\nproof\n%%EOF\n"
+        )
+        schema.initialize_database(self.db, schema_version=7)
+        with closing(connect_validated(self.db)) as d:
+            self.assertEqual(d.execute("select count(*) from qr_payment_evidence").fetchone()[0], 3)
+            self.assertEqual(d.execute("pragma integrity_check").fetchone()[0], "ok")
+            self.assertEqual(d.execute("pragma foreign_key_check").fetchall(), [])
+
+    def test_startup_rejects_invalid_qr_evidence_metadata(self):
+        cases = [
+            ("mime_unsupported", {"content_type": "text/plain"}),
+            ("mime_null", {"content_type": None, "nullable_mime": True}),
+            ("sha_not_hex", {"sha256": "g" * 64}),
+            ("sha_wrong_length", {"sha256": "a" * 63}),
+            ("size_zero", {"size": 0}),
+            ("size_negative", {"size": -1}),
+            ("photo_ref_empty", {"photo_ref": ""}),
+        ]
+        for case_name, case in cases:
+            with self.subTest(case=case_name):
+                self.db = Path(self.tmp.name) / f"evidence-{case_name}.db"
+                self._fresh()
+                kwargs = dict(case)
+                nullable = kwargs.pop("nullable_mime", False)
+                if nullable:
+                    self._drop_evidence_nullable_content_type()
+                if case_name in ("size_zero", "size_negative"):
+                    self._drop_evidence_without_size_check()
+                self._insert_evidence(
+                    "S-START",
+                    kwargs.pop("photo_ref", "photo/a.png"),
+                    kwargs.pop("content_type", "image/png"),
+                    b"png",
+                    **kwargs,
+                )
+                with self.assertRaises(schema.MigrationError):
+                    schema.initialize_database(self.db, schema_version=7)
 
 
 if __name__ == "__main__":

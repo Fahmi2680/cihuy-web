@@ -16,6 +16,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
+from . import schema as backend_schema
 from . import csrf as csrf_store
 from . import server as web
 from .database import DEFAULT_TEST_DIR, connect_validated
@@ -86,7 +87,7 @@ class CsrfClassificationTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(body.get("preauth"))
         preauth_cookie = _cookie_pair(cookies, "csrf_preauth")
-        password = "owner_pass_test_fixture_2026" if user == "owner" else "kasir_pass_test_fixture_2026"
+        password = backend_schema._fixture_password(self.db, user)
         status, body, cookies = _request(
             httpd, "POST", "login", {"user": user, "password": password},
             cookie=preauth_cookie, token=body["csrf_token"],
@@ -229,7 +230,7 @@ class CsrfClassificationTests(unittest.TestCase):
             preauth_cookie = _cookie_pair(cookies, "csrf_preauth")
             status, body, _ = _request(
                 httpd, "POST", "login",
-                {"user": "owner", "password": "owner_pass_test_fixture_2026"},
+                {"user": "owner", "password": "bukan-password"},
                 cookie=preauth_cookie, token=WRONG,
             )
             self.assertEqual(status, 403)

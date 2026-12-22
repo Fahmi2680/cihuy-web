@@ -8,6 +8,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -94,6 +95,79 @@ class HistoryInventoryTests(_ExtBase):
             },
         )
         self.assertEqual(status, 200, body)
+
+    def test_delivery_history_reads_are_read_only(self):
+        kasir = self._auth("kasir")
+        kasir_shift = self._open_shift(kasir, incoming=0)
+        ref = self._allocate(kasir, "op-readonly-01")
+        status, received, _ = self._call(
+            kasir,
+            "delivery",
+            {
+                "action": "receive",
+                "shift": kasir_shift,
+                "ref": ref,
+                "operation_id": "op-readonly-01",
+                "items": [{"catalog_id": 5, "quantity": 10}],
+            },
+        )
+        self.assertEqual(status, 200, received)
+
+        def snapshot() -> dict:
+            con = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True)
+            con.row_factory = sqlite3.Row
+            try:
+                stock = {
+                    str(r["catalog_id"]): int(r["balance"])
+                    for r in con.execute(
+                        "select catalog_id, coalesce(sum(case type when 'awal' then quantity "
+                        "when 'masuk' then quantity else -quantity end),0) balance "
+                        "from stock_movement group by catalog_id order by catalog_id"
+                    )
+                }
+                delivery = [tuple(r) for r in con.execute("select * from delivery order by duty_id,ref")]
+                items = [tuple(r) for r in con.execute("select * from delivery_item order by duty_id,ref,catalog_id")]
+                movements = [tuple(r) for r in con.execute("select * from stock_movement order by id")]
+                return {
+                    "counts": {
+                        "stock_movement": con.execute("select count(*) from stock_movement").fetchone()[0],
+                        "delivery": con.execute("select count(*) from delivery").fetchone()[0],
+                        "delivery_item": con.execute("select count(*) from delivery_item").fetchone()[0],
+                    },
+                    "stock": stock,
+                    "delivery": delivery,
+                    "items": items,
+                    "movements": movements,
+                }
+            finally:
+                con.close()
+
+        before = snapshot()
+        status, list_body, _ = self._call(kasir, "delivery", {"action": "list", "limit": 50, "offset": 0})
+        self.assertEqual(status, 200, list_body)
+        row = next(item for item in list_body["items"] if item["ref"] == ref)
+        self.assertEqual(row["shift_id"], kasir_shift)
+        self.assertEqual(row["operation_id"], "op-readonly-01")
+
+        status, detail, _ = self._call(
+            kasir, "delivery", {"action": "detail", "shift": kasir_shift, "ref": ref}
+        )
+        self.assertEqual(status, 200, detail)
+        self.assertEqual(detail["header"]["ref"], ref)
+        self.assertEqual(
+            [(item["catalog_id"], item["quantity"]) for item in detail["items"]],
+            [(5, 10)],
+        )
+        for _ in range(5):
+            status, repeated, _ = self._call(
+                kasir, "delivery", {"action": "detail", "shift": kasir_shift, "ref": ref}
+            )
+            self.assertEqual(status, 200, repeated)
+            self.assertEqual(repeated, detail)
+        status, list_after, _ = self._call(kasir, "delivery", {"action": "list", "limit": 50, "offset": 0})
+        self.assertEqual(status, 200, list_after)
+        self.assertEqual(list_after, list_body)
+        self.assertEqual(snapshot(), before)
 
     def test_history_scope_pagination_and_legacy(self):
         owner = self._auth("owner")

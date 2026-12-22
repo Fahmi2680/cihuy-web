@@ -11,6 +11,7 @@ import threading
 import unittest
 
 from .database import DEFAULT_TEST_DIR, connect_validated
+from backend import schema
 from .server import server
 
 WIB = timezone(timedelta(hours=7))
@@ -46,10 +47,10 @@ class DashboardTests(unittest.TestCase):
             res = conn.getresponse()
             return res.status, json.loads(res.read()), (res.getheader('Set-Cookie') or '').split(';')[0]
 
-    def login(self, user, port=None):
+    def login(self, user, port=None, db=None):
         status, pre, cookie = self.request('GET', 'csrf-token', port=port)
         self.assertEqual(status, 200)
-        status, _, cookie = self.request('POST', 'login', {'user': user, 'password': user + '_pass_test_fixture_2026'},
+        status, _, cookie = self.request('POST', 'login', {'user': user, 'password': schema._fixture_password(db or self.db, user)},
             {'Cookie': cookie, 'X-CSRF-Token': pre['csrf_token']}, port)
         self.assertEqual(status, 200)
         status, data, _ = self.request('GET', 'csrf-token', headers={'Cookie': cookie}, port=port)
@@ -89,7 +90,7 @@ class DashboardTests(unittest.TestCase):
 
     def test_current_stock_is_per_server_and_read_only(self):
         _, port_b = self.start('b')
-        a = self.login('owner'); b = self.login('owner', port_b)
+        a = self.login('owner'); b = self.login('owner', port_b, self.root / 'b.sqlite')
         with closing(connect_validated(self.db)) as d:
             d.execute("INSERT INTO stock_movement(branch_id,catalog_id,type,quantity,actor) VALUES('PLAJU',5,'masuk',17,'fixture')")
             d.commit()

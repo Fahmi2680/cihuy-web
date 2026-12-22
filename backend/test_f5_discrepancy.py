@@ -8,6 +8,7 @@ and the main UAT emulator are never touched.
 from __future__ import annotations
 
 import json
+import secrets
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -459,6 +460,51 @@ class F5CorrectionTests(_ExtBase):
             ],
         }
 
+    def _seed_packages_sale(
+        self,
+        sale_id: str,
+        packages: list[tuple[int, int, int]],
+        cash: int,
+        component_qty: int,
+        *,
+        include_movement: bool = True,
+        extra_items: list[tuple[int, int, int]] | None = None,
+        extra_movements: list[tuple[int, int]] | None = None,
+    ) -> None:
+        with closing(connect_validated(self.db)) as d, d:
+            total_qty = sum(qty for _, _, qty in packages) + sum(qty for _, _, qty in (extra_items or []))
+            d.execute(
+                "insert into sale(id,menu,qty,method,received,duty_id,seller,branch_id,"
+                "payment_method,cash_amount,qr_amount,status) values("
+                "?,1,?,'Tunai',?,(select max(id) from duty),'kasir','PLAJU',"
+                "'Tunai',?,0,'aktif')",
+                (sale_id, total_qty, cash, cash),
+            )
+            for catalog_id, price, qty in packages:
+                d.execute(
+                    "insert into sale_item(sale_id,catalog_id,quantity,historical_price,subtotal) "
+                    "values(?,?,?,?,?)",
+                    (sale_id, catalog_id, qty, price, price * qty),
+                )
+            for catalog_id, price, qty in (extra_items or []):
+                d.execute(
+                    "insert into sale_item(sale_id,catalog_id,quantity,historical_price,subtotal) "
+                    "values(?,?,?,?,?)",
+                    (sale_id, catalog_id, qty, price, price * qty),
+                )
+            if include_movement:
+                d.execute(
+                    "insert into stock_movement(branch_id,catalog_id,type,quantity,actor,reference_id,reason) "
+                    "values('PLAJU',5,'keluar',?,'kasir',?,'Penjualan paket')",
+                    (component_qty, sale_id),
+                )
+            for catalog_id, qty in (extra_movements or []):
+                d.execute(
+                    "insert into stock_movement(branch_id,catalog_id,type,quantity,actor,reference_id,reason) "
+                    "values('PLAJU',?,'keluar',?,'kasir',?,'Penjualan eceran')",
+                    (catalog_id, qty, sale_id),
+                )
+
     def test_kasir_cannot_create_correction(self):
         self._server()
         kasir = self._kasir()
@@ -527,6 +573,38 @@ class F5CorrectionTests(_ExtBase):
         first = next(row for row in body["corrections"] if row["operation_id"] == "op-retur-1")
         self.assertEqual(first["items"][0]["refund_method"], "Tunai")
         self.assertIsNotNone(first["items"][0]["stock_movement_id"])
+        self.assertEqual(first["items"][0]["catalog_name"], "Uji Jual")
+
+    def test_correction_list_pagination_total_and_search(self):
+        self._server()
+        owner = self._owner()
+        for sale_id in ("PS1", "PS2", "PS3"):
+            self._seed_sale(sale_id, 100, 1, 10000, 10000)
+        for index, sale_id in enumerate(("PS1", "PS2", "PS3"), start=1):
+            status, body = self._call(owner, "correction", self._return_body(f"op-page-{index}", sale_id, 1))
+            self.assertEqual(status, 200, body)
+
+        status, body = self._call(owner, "correction", {"action": "list", "limit": 2, "offset": 0})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["total"], 3)
+        self.assertEqual(body["limit"], 2)
+        self.assertEqual(body["offset"], 0)
+        self.assertEqual(len(body["corrections"]), 2)
+
+        status, body = self._call(owner, "correction", {"action": "list", "limit": 2, "offset": 2})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["total"], 3)
+        self.assertEqual(len(body["corrections"]), 1)
+
+        status, body = self._call(owner, "correction", {"action": "list", "limit": 20, "offset": 0, "q": "op-page-2"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["total"], 1)
+        self.assertEqual(body["corrections"][0]["operation_id"], "op-page-2")
+
+        status, body = self._call(owner, "correction", {"action": "list", "limit": 20, "offset": 0, "act": "retur"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["total"], 3)
+        self.assertEqual(len(body["corrections"]), 3)
 
     def test_concurrent_refunds_and_returns_are_capped(self):
         self._server()
@@ -609,6 +687,429 @@ class F5CorrectionTests(_ExtBase):
         self.assertEqual(status, 422)
         self.assertEqual(body["code"], "INCOMPLETE_CANCELLATION")
         self.assertEqual(self._stock(100), 102)
+
+    def test_batal_without_items_resolves_all_remaining_multi_product(self):
+        self._server()
+        owner = self._owner()
+        with closing(connect_validated(self.db)) as d, d:
+            d.execute(
+                "insert into sale(id,menu,qty,method,received,duty_id,seller,branch_id,"
+                "payment_method,cash_amount,qr_amount,status) values("
+                "'S-BATAL',1,3,'Tunai',25000,(select max(id) from duty),'kasir','PLAJU',"
+                "'Tunai',25000,0,'aktif')"
+            )
+            d.execute(
+                "insert into sale_item(sale_id,catalog_id,quantity,historical_price,subtotal) "
+                "values('S-BATAL',100,2,10000,20000)"
+            )
+            d.execute(
+                "insert into sale_item(sale_id,catalog_id,quantity,historical_price,subtotal) "
+                "values('S-BATAL',200,1,5000,5000)"
+            )
+        before_100 = self._stock(100)
+        before_200 = self._stock(200)
+        body = {
+            "action": "add",
+            "operation_id": "op-batal-auto-multi",
+            "reference_type": "sale",
+            "reference_id": "S-BATAL",
+            "reason": "Batal transaksi penuh",
+            "act_koreksi": "batal",
+            "refund_method": "Tunai",
+            "refund_confirmed": True,
+        }
+        status, res = self._call(owner, "correction", body)
+        self.assertEqual(status, 200, res)
+        self.assertEqual(res["correction"]["act_koreksi"], "batal")
+        self.assertEqual(res["correction"]["refund_amount"], 25000)
+        self.assertEqual(
+            sorted((int(i["catalog_id"]), int(i["qty"])) for i in res["correction"]["items"]),
+            [(100, 2), (200, 1)],
+        )
+        self.assertEqual(self._stock(100), before_100 + 2)
+        self.assertEqual(self._stock(200), before_200)
+        self.assertEqual(self._q("select status from sale where id='S-BATAL'")[0][0], "batal")
+
+        # Replay with the same operation_id does not duplicate the cancellation.
+        status, replay = self._call(owner, "correction", body)
+        self.assertEqual(status, 200, replay)
+        self.assertTrue(replay["duplicate"])
+        self.assertEqual(self._stock(100), before_100 + 2)
+        self.assertEqual(self._stock(200), before_200)
+        self.assertEqual(len(self._corrections()), 1)
+
+        # A second cancellation with a new key is refused.
+        status, second = self._call(
+            owner, "correction", {**body, "operation_id": "op-batal-auto-multi-2"}
+        )
+        self.assertEqual(status, 409, second)
+        self.assertEqual(second["code"], "ALREADY_CANCELLED")
+        self.assertEqual(self._stock(100), before_100 + 2)
+        self.assertEqual(len(self._corrections()), 1)
+
+    def test_batal_after_partial_return_and_all_returned(self):
+        self._server()
+        owner = self._owner()
+        with closing(connect_validated(self.db)) as d, d:
+            d.execute(
+                "insert into sale(id,menu,qty,method,received,duty_id,seller,branch_id,"
+                "payment_method,cash_amount,qr_amount,status) values("
+                "'S-PARTBAT',1,5,'Tunai',40000,(select max(id) from duty),'kasir','PLAJU',"
+                "'Tunai',40000,0,'aktif')"
+            )
+            d.execute(
+                "insert into sale_item(sale_id,catalog_id,quantity,historical_price,subtotal) "
+                "values('S-PARTBAT',100,3,10000,30000)"
+            )
+            d.execute(
+                "insert into sale_item(sale_id,catalog_id,quantity,historical_price,subtotal) "
+                "values('S-PARTBAT',200,2,5000,10000)"
+            )
+            d.execute(
+                "insert into sale(id,menu,qty,method,received,duty_id,seller,branch_id,"
+                "payment_method,cash_amount,qr_amount,status) values("
+                "'S-ALLRET',1,1,'Tunai',10000,(select max(id) from duty),'kasir','PLAJU',"
+                "'Tunai',10000,0,'aktif')"
+            )
+            d.execute(
+                "insert into sale_item(sale_id,catalog_id,quantity,historical_price,subtotal) "
+                "values('S-ALLRET',100,1,10000,10000)"
+            )
+        before_100 = self._stock(100)
+        before_200 = self._stock(200)
+        # Return one of three units from S-PARTBAT first.
+        status, retur = self._call(
+            owner, "correction",
+            self._return_body("op-part-retur", "S-PARTBAT", 1, catalog_id=100),
+        )
+        self.assertEqual(status, 200, retur)
+        self.assertEqual(self._stock(100), before_100 + 1)
+
+        # Full cancellation must use only the remaining quantities.
+        status, res = self._call(
+            owner, "correction",
+            {
+                "action": "add",
+                "operation_id": "op-part-batal",
+                "reference_type": "sale",
+                "reference_id": "S-PARTBAT",
+                "reason": "Batal setelah retur sebagian",
+                "act_koreksi": "batal",
+                "refund_method": "Tunai",
+                "refund_confirmed": True,
+            },
+        )
+        self.assertEqual(status, 200, res)
+        self.assertEqual(res["correction"]["refund_amount"], 30000)
+        self.assertEqual(
+            sorted((int(i["catalog_id"]), int(i["qty"])) for i in res["correction"]["items"]),
+            [(100, 2), (200, 2)],
+        )
+        self.assertEqual(self._stock(100), before_100 + 3)
+        self.assertEqual(self._stock(200), before_200)
+        self.assertEqual(self._q("select status from sale where id='S-PARTBAT'")[0][0], "batal")
+
+        # If all units were already returned, cancellation has nothing to do.
+        status, all_ret = self._call(
+            owner, "correction",
+            self._return_body("op-all-retur", "S-ALLRET", 1, catalog_id=100),
+        )
+        self.assertEqual(status, 200, all_ret)
+        stock_after_retur = self._stock(100)
+        status, nothing = self._call(
+            owner, "correction",
+            {
+                "action": "add",
+                "operation_id": "op-all-batal",
+                "reference_type": "sale",
+                "reference_id": "S-ALLRET",
+                "reason": "Batal setelah semua diretur",
+                "act_koreksi": "batal",
+                "refund_method": "Tunai",
+                "refund_confirmed": True,
+            },
+        )
+        self.assertEqual(status, 422, nothing)
+        self.assertEqual(nothing["code"], "NOTHING_TO_RETURN")
+        self.assertEqual(self._stock(100), stock_after_retur)
+        self.assertEqual(self._q("select status from sale where id='S-ALLRET'")[0][0], "aktif")
+
+    def test_multi_shared_pool_full_cancel_aggregates_historical_movement(self):
+        self._server()
+        owner = self._owner()
+        self._seed_packages_sale(
+            "S-RET04",
+            [(0, 22000, 1), (1, 27500, 1), (2, 31000, 1)],
+            80500,
+            24,
+        )
+        before = self._stock(5)
+        body = {
+            "action": "add",
+            "operation_id": "op-ret04-batal",
+            "reference_type": "sale",
+            "reference_id": "S-RET04",
+            "reason": "Batal transaksi tiga paket",
+            "act_koreksi": "batal",
+            "refund_method": "Tunai",
+            "refund_confirmed": True,
+        }
+        status, res = self._call(owner, "correction", body)
+        self.assertEqual(status, 200, res)
+        self.assertEqual(res["correction"]["act_koreksi"], "batal")
+        self.assertEqual(res["correction"]["refund_method"], "Tunai")
+        self.assertEqual(res["correction"]["refund_amount"], 80500)
+        items = sorted(
+            (int(i["catalog_id"]), int(i["qty"]), i["refund_method"], int(i["refund_amount"]))
+            for i in res["correction"]["items"]
+        )
+        self.assertEqual(items, [
+            (0, 1, "Tunai", 22000),
+            (1, 1, "Tunai", 27500),
+            (2, 1, "Tunai", 31000),
+            (5, 24, "Penyesuaian stok", 0),
+        ])
+        self.assertEqual(self._stock(5), before + 24)
+        self.assertEqual(self._q("select status from sale where id='S-RET04'")[0][0], "batal")
+        correction_id = int(res["correction"]["id"])
+        restored = [tuple(row) for row in self._q(
+            "select catalog_id,type,quantity from stock_movement "
+            "where reference_id=? order by id",
+            (str(correction_id),),
+        )]
+        self.assertEqual(restored, [(5, "masuk", 24)])
+
+        # Replay the same operation_id: no second stock movement or refund.
+        status, replay = self._call(owner, "correction", body)
+        self.assertEqual(status, 200, replay)
+        self.assertTrue(replay["duplicate"])
+        self.assertEqual(self._stock(5), before + 24)
+        self.assertEqual(len(self._corrections()), 1)
+
+        # A second cancellation with a new key is refused.
+        status, second = self._call(
+            owner, "correction", {**body, "operation_id": "op-ret04-batal-2"}
+        )
+        self.assertEqual(status, 409, second)
+        self.assertEqual(second["code"], "ALREADY_CANCELLED")
+        self.assertEqual(self._stock(5), before + 24)
+        self.assertEqual(len(self._corrections()), 1)
+
+    def test_multi_shared_pool_full_cancel_mixed_independent_untracked(self):
+        self._server()
+        owner = self._owner()
+        self._seed_packages_sale(
+            "S-MIXSP",
+            [(0, 22000, 1), (1, 27500, 1)],
+            74500,
+            16,
+            extra_items=[(100, 10000, 2), (200, 5000, 1)],
+            extra_movements=[(100, 2)],
+        )
+        before5 = self._stock(5)
+        before100 = self._stock(100)
+        before200 = self._stock(200)
+        status, res = self._call(owner, "correction", {
+            "action": "add",
+            "operation_id": "op-mixsp-batal",
+            "reference_type": "sale",
+            "reference_id": "S-MIXSP",
+            "reason": "Batal transaksi campuran",
+            "act_koreksi": "batal",
+            "refund_method": "Tunai",
+            "refund_confirmed": True,
+        })
+        self.assertEqual(status, 200, res)
+        self.assertEqual(res["correction"]["refund_amount"], 74500)
+        items = sorted(
+            (int(i["catalog_id"]), int(i["qty"]), i["refund_method"])
+            for i in res["correction"]["items"]
+        )
+        self.assertEqual(items, [
+            (0, 1, "Tunai"),
+            (1, 1, "Tunai"),
+            (5, 16, "Penyesuaian stok"),
+            (100, 2, "Tunai"),
+            (200, 1, "Tunai"),
+        ])
+        self.assertEqual(self._stock(5), before5 + 16)
+        self.assertEqual(self._stock(100), before100 + 2)
+        self.assertEqual(self._stock(200), before200)
+        self.assertEqual(self._q("select status from sale where id='S-MIXSP'")[0][0], "batal")
+
+    def test_multi_shared_pool_full_cancel_after_partial_independent_return_and_all_returned(self):
+        self._server()
+        owner = self._owner()
+        self._seed_packages_sale(
+            "S-MIXPART",
+            [(0, 22000, 1), (1, 27500, 1)],
+            74500,
+            16,
+            extra_items=[(100, 10000, 2), (200, 5000, 1)],
+            extra_movements=[(100, 2)],
+        )
+        before5 = self._stock(5)
+        before100 = self._stock(100)
+        before200 = self._stock(200)
+        status, retur = self._call(
+            owner, "correction",
+            self._return_body("op-mixpart-retur", "S-MIXPART", 1, catalog_id=100),
+        )
+        self.assertEqual(status, 200, retur)
+        self.assertEqual(self._stock(100), before100 + 1)
+        status, res = self._call(owner, "correction", {
+            "action": "add",
+            "operation_id": "op-mixpart-batal",
+            "reference_type": "sale",
+            "reference_id": "S-MIXPART",
+            "reason": "Batal setelah retur sebagian produk lain",
+            "act_koreksi": "batal",
+            "refund_method": "Tunai",
+            "refund_confirmed": True,
+        })
+        self.assertEqual(status, 200, res)
+        self.assertEqual(res["correction"]["refund_amount"], 64500)
+        items = sorted(
+            (int(i["catalog_id"]), int(i["qty"]))
+            for i in res["correction"]["items"]
+        )
+        self.assertEqual(items, [(0, 1), (1, 1), (5, 16), (100, 1), (200, 1)])
+        self.assertEqual(self._stock(5), before5 + 16)
+        self.assertEqual(self._stock(100), before100 + 2)
+        self.assertEqual(self._stock(200), before200)
+        self.assertEqual(self._q("select status from sale where id='S-MIXPART'")[0][0], "batal")
+
+        # A shared_pool package returned completely first has nothing left to cancel.
+        self._seed_packages_sale("S-ALLSP", [(0, 22000, 1)], 22000, 8)
+        stock_before_retur = self._stock(5)
+        status, retur_all = self._call(
+            owner, "correction",
+            self._return_body("op-allsp-retur", "S-ALLSP", 1, catalog_id=0),
+        )
+        self.assertEqual(status, 200, retur_all)
+        stock_after_retur = self._stock(5)
+        self.assertEqual(stock_after_retur, stock_before_retur + 8)
+        status, nothing = self._call(owner, "correction", {
+            "action": "add",
+            "operation_id": "op-allsp-batal",
+            "reference_type": "sale",
+            "reference_id": "S-ALLSP",
+            "reason": "Batal setelah semua diretur",
+            "act_koreksi": "batal",
+            "refund_method": "Tunai",
+            "refund_confirmed": True,
+        })
+        self.assertEqual(status, 422, nothing)
+        self.assertEqual(nothing["code"], "NOTHING_TO_RETURN")
+        self.assertEqual(self._stock(5), stock_after_retur)
+        self.assertEqual(self._q("select status from sale where id='S-ALLSP'")[0][0], "aktif")
+
+    def test_multi_shared_pool_full_cancel_fail_closed(self):
+        self._server()
+        owner = self._owner()
+        before = self._stock(5)
+
+        # No historical movement evidence: full cancellation must remain fail-closed.
+        self._seed_packages_sale(
+            "S-NOEV",
+            [(0, 22000, 1), (1, 27500, 1), (2, 31000, 1)],
+            80500,
+            24,
+            include_movement=False,
+        )
+        status, missing = self._call(owner, "correction", {
+            "action": "add",
+            "operation_id": "op-noev-batal",
+            "reference_type": "sale",
+            "reference_id": "S-NOEV",
+            "reason": "Batal tanpa bukti historis",
+            "act_koreksi": "batal",
+            "refund_method": "Tunai",
+            "refund_confirmed": True,
+        })
+        self.assertEqual(status, 422, missing)
+        self.assertEqual(missing["code"], "SHARED_POOL_STOCK_ADJUSTMENT_REQUIRED")
+        self.assertEqual(self._stock(5), before)
+        self.assertEqual(self._q("select status from sale where id='S-NOEV'")[0][0], "aktif")
+
+        # Ambiguous partial return of a multi-package sale remains refused.
+        self._seed_packages_sale(
+            "S-AMBRET",
+            [(0, 22000, 1), (1, 27500, 1), (2, 31000, 1)],
+            80500,
+            24,
+        )
+        before_ambret = self._stock(5)
+        status, ambiguous = self._call(
+            owner, "correction",
+            self._return_body("op-ambret", "S-AMBRET", 1, catalog_id=0),
+        )
+        self.assertEqual(status, 422, ambiguous)
+        self.assertEqual(ambiguous["code"], "SHARED_POOL_STOCK_ADJUSTMENT_REQUIRED")
+        self.assertEqual(self._stock(5), before_ambret)
+
+        # A prior shared_pool component restore without a package line makes
+        # remaining package/refund quantities ambiguous: fail closed.
+        self._seed_packages_sale(
+            "S-AMBCORR",
+            [(0, 22000, 1), (1, 27500, 1)],
+            49500,
+            16,
+        )
+        with closing(connect_validated(self.db)) as d, d:
+            cur = d.execute(
+                "insert into correction(operation_id,reference_type,reference_id,reason,"
+                "actor,time,act_koreksi,refund_method,refund_amount) "
+                "values('op-prior-adj','sale','S-AMBCORR','Penyesuaian lama',"
+                "'owner','2026-12-19T09:00:00+07:00','retur','Penyesuaian stok',0)"
+            )
+            corr_id = int(cur.lastrowid)
+            cur2 = d.execute(
+                "insert into stock_movement(branch_id,catalog_id,type,quantity,actor,"
+                "reference_id,reason) values('PLAJU',5,'masuk',8,'owner',?,"
+                "'Koreksi stok (correction #' || ? || ')')",
+                (str(corr_id), corr_id),
+            )
+            d.execute(
+                "insert into correction_item(correction_id,sale_id,catalog_id,qty,"
+                "refund_method,refund_amount,stock_movement_id) "
+                "values(?,?,5,8,'Penyesuaian stok',0,?)",
+                (corr_id, "S-AMBCORR", int(cur2.lastrowid)),
+            )
+        stock_after_prior = self._stock(5)
+        status, blocked = self._call(owner, "correction", {
+            "action": "add",
+            "operation_id": "op-ambcorr-batal",
+            "reference_type": "sale",
+            "reference_id": "S-AMBCORR",
+            "reason": "Batal dengan riwayat ambigu",
+            "act_koreksi": "batal",
+            "refund_method": "Tunai",
+            "refund_confirmed": True,
+        })
+        self.assertEqual(status, 422, blocked)
+        self.assertEqual(self._stock(5), stock_after_prior)
+        self.assertEqual(self._q("select status from sale where id='S-AMBCORR'")[0][0], "aktif")
+
+    def test_refund_header_method_aggregation(self):
+        cases = [
+            ([{"refund_method": "Tunai"}], "Tunai"),
+            ([{"refund_method": "Tunai"}, {"refund_method": "Penyesuaian stok"}], "Tunai"),
+            ([{"refund_method": "QRIS"}], "QRIS"),
+            ([{"refund_method": "QRIS"}, {"refund_method": "Penyesuaian stok"}], "QRIS"),
+            ([{"refund_method": "Tunai"}, {"refund_method": "QRIS"}], "Campuran"),
+            (
+                [
+                    {"refund_method": "Tunai"},
+                    {"refund_method": "QRIS"},
+                    {"refund_method": "Penyesuaian stok"},
+                ],
+                "Campuran",
+            ),
+            ([{"refund_method": "Penyesuaian stok"}], "Penyesuaian stok"),
+        ]
+        for lines, expected in cases:
+            self.assertEqual(f5._refund_header_method(lines), expected, lines)
 
     def test_untracked_and_shared_pool_rules(self):
         self._server()
@@ -762,7 +1263,7 @@ class F5CorrectionTests(_ExtBase):
         corr = res["correction"]
         self.assertEqual(corr["reference_id"], "S-CAT0")
         self.assertEqual(corr["refund_amount"], 5000)
-        self.assertEqual(corr["refund_method"], "Campuran")
+        self.assertEqual(corr["refund_method"], "Tunai")
         by_catalog = {int(item["catalog_id"]): item for item in corr["items"]}
         self.assertEqual(by_catalog[0]["refund_method"], "Tunai")
         self.assertEqual(by_catalog[0]["refund_amount"], 5000)
@@ -773,7 +1274,7 @@ class F5CorrectionTests(_ExtBase):
         self.assertIsNotNone(by_catalog[5]["stock_movement_id"])
         self.assertEqual(self._stock(5), before_component + 8)
         self.assertEqual(self._q("select status from sale where id='S-CAT0'")[0][0], "aktif")
-        self.assertEqual(self._corrections()[0][3:], ("Campuran", 5000))
+        self.assertEqual(self._corrections()[0][3:], ("Tunai", 5000))
 
         moves_before = len(self._movements(5))
         status, replay = self._call(owner, "correction", body)
@@ -1000,6 +1501,8 @@ class F5CashierTests(_ExtBase):
         self._server()
         owner = self._owner()
         kasir = self._kasir()
+        baru_password = secrets.token_urlsafe(32)
+        owner2_password = secrets.token_urlsafe(32)
 
         status, body = self._call(kasir, "cashier", {"action": "list"})
         self.assertEqual(status, 403)
@@ -1008,7 +1511,7 @@ class F5CashierTests(_ExtBase):
         self.assertEqual({x["user"] for x in body["cashiers"]}, {"owner", "kasir"})
 
         status, body = self._call(owner, "cashier", {
-            "action": "add", "user": "baru", "password": "rahasia123", "role": "kasir",
+            "action": "add", "user": "baru", "password": baru_password, "role": "kasir",
         })
         self.assertEqual(status, 200, body)
         status, body = self._call(owner, "cashier", {"action": "list"})
@@ -1017,7 +1520,7 @@ class F5CashierTests(_ExtBase):
 
         # kasir cannot add/update
         status, body = self._call(kasir, "cashier", {
-            "action": "add", "user": "ilegal", "password": "rahasia123", "role": "kasir",
+            "action": "add", "user": "ilegal", "password": baru_password, "role": "kasir",
         })
         self.assertEqual(status, 403)
         status, body = self._call(kasir, "cashier", {"action": "update", "user": "baru", "is_active": 0})
@@ -1040,12 +1543,12 @@ class F5CashierTests(_ExtBase):
 
         # a second owner can take over and the first can be deactivated
         status, body = self._call(owner, "cashier", {
-            "action": "add", "user": "owner2", "password": "rahasia123", "role": "owner",
+            "action": "add", "user": "owner2", "password": owner2_password, "role": "owner",
         })
         self.assertEqual(status, 200, body)
         status, body = self._call(owner, "cashier", {"action": "update", "user": "owner", "is_active": 0})
         self.assertEqual(status, 200, body)
-        owner2 = self._login_password(self._httpd, "owner2", "rahasia123")
+        owner2 = self._login_password(self._httpd, "owner2", owner2_password)
         status, body = self._call(owner2, "cashier", {"action": "list"})
         self.assertEqual(status, 200, body)
         self.assertIn("owner2", {x["user"] for x in body["cashiers"]})
@@ -1075,12 +1578,13 @@ class F5CashierTests(_ExtBase):
     def test_concurrent_last_owner_protection(self):
         self._server()
         owner = self._owner()
+        owner2_password = secrets.token_urlsafe(32)
         status, body = self._call(
             owner, "cashier",
-            {"action": "add", "user": "owner2", "password": "rahasia123", "role": "owner"},
+            {"action": "add", "user": "owner2", "password": owner2_password, "role": "owner"},
         )
         self.assertEqual(status, 200, body)
-        owner2 = self._login_password(self._httpd, "owner2", "rahasia123")
+        owner2 = self._login_password(self._httpd, "owner2", owner2_password)
         barrier = threading.Barrier(2)
 
         def deactivate(auth, user):

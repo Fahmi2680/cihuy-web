@@ -167,7 +167,7 @@ class ShiftCloseR02Tests(unittest.TestCase):
             "login",
             {
                 "user": user,
-                "password": user + "_pass_test_fixture_2026",
+                "password": backend_schema._fixture_password(self.db, user),
             },
             cookie=pre_cookie,
             token=pre_body["csrf_token"],

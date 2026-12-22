@@ -17,6 +17,7 @@ import unittest
 
 from . import server as web
 from .database import DEFAULT_TEST_DIR, connect_validated
+from . import schema as backend_schema
 
 ORIGIN = "http://localhost:54173"
 
@@ -86,7 +87,7 @@ class ShiftOpenTests(unittest.TestCase):
         preauth_cookie = preauth_cookie.split(";")[0]  # csrf_preauth=value
         status, _, session_set_cookie = http_req(
             httpd, "POST", "login",
-            {"user": user, "password": user + "_pass_test_fixture_2026"},
+            {"user": user, "password": backend_schema._fixture_password(self.db, user)},
             cookie=preauth_cookie, token=pre_body["csrf_token"],  # token VALUE from body
         )
         self.assertEqual(status, 200)
