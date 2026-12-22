@@ -3,17 +3,26 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { OwnerDashboard } from './OwnerDashboard'
 
-vi.mock('@/api/client', () => ({ getState: vi.fn(), getReport: vi.fn() }))
-import { getState, getReport } from '@/api/client'
+vi.mock('@/api/client', () => ({ getState: vi.fn(), getReport: vi.fn(), getReportF6: vi.fn(), getHistory: vi.fn() }))
+import { getState, getReport, getReportF6, getHistory } from '@/api/client'
+import type { F6Report } from '@/api/client'
 const mockedGetState = vi.mocked(getState)
 const mockedGetReport = vi.mocked(getReport)
+const mockedGetReportF6 = vi.mocked(getReportF6)
+const mockedGetHistory = vi.mocked(getHistory)
 
 function renderDashboard(operatorName = 'Budi Santoso', role = 'owner' as const) {
   return render(<MemoryRouter initialEntries={['/owner/dashboard']}><OwnerDashboard operatorName={operatorName} role={role} /></MemoryRouter>)
 }
 
 describe('OwnerDashboard server-derived states', () => {
-  beforeEach(() => { mockedGetState.mockReset(); mockedGetReport.mockReset() })
+  beforeEach(() => {
+    mockedGetState.mockReset()
+    mockedGetReport.mockReset()
+    mockedGetReportF6.mockReset()
+    mockedGetHistory.mockReset()
+    mockedGetHistory.mockResolvedValue({ ok: true, items: [], total: 0, limit: 10, offset: 0, scope: 'owner' })
+  })
 
   it('greets the authenticated owner using the exact case of the username', async () => {
     mockedGetState.mockResolvedValue(null)
@@ -41,8 +50,18 @@ describe('OwnerDashboard server-derived states', () => {
       role: 'owner',
       active: { id: 1, slot: 'Pagi', user: 'Budi Santoso' },
       history: [{ id: 1, slot: 'Pagi', cash_sales: 30000, qr_sales: 20000, phys_diff: 0, cash_diff: 0 }],
-    })
-    renderDashboard()
+          })
+          mockedGetHistory.mockResolvedValue({
+            ok: true,
+            items: [{
+              sale_id: '0001', duty_id: 1, operator: 'Budi Santoso', created_at: '2026-12-21T09:00:00+07:00',
+              payment_method: 'Tunai', cash_amount: 50000, qr_amount: 0, status: 'aktif', duty_user: 'Budi Santoso',
+              shift_slot: 'Pagi', item_count: 1, total_qty: 1, refund_total: 0, correction_count: 0,
+              evidence_count: 0, total: 50000, net_total: 50000,
+            }],
+            total: 1, limit: 10, offset: 0, scope: 'owner',
+          })
+          renderDashboard()
     await waitFor(() => expect(screen.getByText('Shift Aktif (Milik Owner)')).toBeInTheDocument())
     expect(screen.getAllByText('Rp50.000').length).toBeGreaterThan(0)
     expect(screen.getByText('TRX-0001')).toBeInTheDocument()
@@ -68,19 +87,31 @@ describe('OwnerDashboard server-derived states', () => {
 
   it('loads owner report through POST /api/report when period chosen', async () => {
     mockedGetState.mockResolvedValue({ ok: true, supports_delivery: true, busy: false, branch: 'Cabang Plaju', stock: 85, role: 'owner', active: null, history: [] })
-    mockedGetReport.mockResolvedValue({ ok: true, report: { branch: 'Cabang Plaju', period: '2026-12', tunai: 100000, qr: 50000, total: 150000, count: 3 } })
-    renderDashboard()
-    await waitFor(() => expect(screen.getByText('Hari Ini')).toBeInTheDocument())
-    fireEventClickHariIni()
-    await waitFor(() => expect(mockedGetReport).toHaveBeenCalledWith(expect.objectContaining({ date: expect.any(String) })))
-    await waitFor(() => expect(screen.getByText('Rp150.000')).toBeInTheDocument())
-    expect(screen.getByText('3 transaksi')).toBeInTheDocument()
+    const report = {
+          branch_id: 'PLAJU', date: null, period: '2026-12', shift_id: null,
+          gross_sales: 150000, tunai: 100000, qr: 50000, refund_total: 0, net_sales: 150000, total: 150000,
+          transaction_count: 3, item_count: 3, correction_count: 0, stock_adjustment_units: 0,
+          pending_discrepancy_count: 0, items: [], stock: [], refunds: [], stock_adjustments: [],
+          payment_methods: {
+            Tunai: { count: 2, tunai: 100000, qr: 0, total: 100000 },
+            QRIS: { count: 1, tunai: 0, qr: 50000, total: 50000 },
+            Kombinasi: { count: 0, tunai: 0, qr: 0, total: 0 },
+          },
+          attribution_policy: 'test', generated_at: '2026-12-21T00:00:00Z',
+        } as unknown as F6Report
+        mockedGetReportF6.mockResolvedValue({ ok: true, report })
+            renderDashboard()
+            await waitFor(() => expect(screen.getByText('Hari Ini')).toBeInTheDocument())
+            fireEventClickHariIni()
+            await waitFor(() => expect(mockedGetReportF6).toHaveBeenCalledWith(expect.objectContaining({ date: expect.any(String) })))
+        await waitFor(() => expect(screen.getByText('Rp150.000')).toBeInTheDocument())
+        expect(screen.getByText('3 transaksi')).toBeInTheDocument()
   })
 
   it('shows report unavailable explicitly instead of zero', async () => {
-    mockedGetState.mockResolvedValue({ ok: true, supports_delivery: true, busy: false, branch: 'Cabang Plaju', stock: 85, role: 'owner', active: null, history: [] })
-    mockedGetReport.mockRejectedValue({ type: 'NETWORK' })
-    renderDashboard()
+      mockedGetState.mockResolvedValue({ ok: true, supports_delivery: true, busy: false, branch: 'Cabang Plaju', stock: 85, role: 'owner', active: null, history: [] })
+      mockedGetReportF6.mockRejectedValue({ type: 'NETWORK' })
+      renderDashboard()
     await waitFor(() => expect(screen.getByText('Hari Ini')).toBeInTheDocument())
     fireEventClickHariIni()
     await waitFor(() => expect(screen.getByText(/Gagal memuat laporan/)).toBeInTheDocument())

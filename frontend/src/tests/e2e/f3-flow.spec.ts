@@ -139,8 +139,9 @@ test.describe('F3 owner catalog & inventory', () => {
   test('owner inventory page renders movements and discrepancy section', async ({ page }) => {
     await login(page, 'owner')
     await page.goto('/owner/inventory')
-    await expect(page.getByRole('heading', { name: 'Inventori & Mutasi Stok' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Perbarui' })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Inventori & Mutasi Stok' })).toBeVisible()
+        await page.getByRole('tab', { name: /Riwayat Mutasi/ }).click()
+        await expect(page.getByRole('button', { name: 'Perbarui' })).toBeVisible()
     await shot(page, '05-inventory')
   })
 })

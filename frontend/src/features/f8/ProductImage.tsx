@@ -5,12 +5,15 @@ export function ProductImage({
   product,
   className = 'h-16 w-16 shrink-0 rounded border border-border-outline-variant object-cover',
   alt,
+  fit = 'cover',
 }: {
   product: CatalogItem
   className?: string
   alt?: string
+  fit?: 'cover' | 'contain'
 }) {
   const [failed, setFailed] = useState(false)
+  const fitClass = fit === 'contain' ? 'object-contain' : 'object-cover'
   if (!product.photo_ref || failed) {
     return (
       <div
@@ -27,7 +30,7 @@ export function ProductImage({
     <img
       src={`/api/catalog-photo/${product.photo_ref}`}
       alt={alt ?? `Foto ${product.name}`}
-      className={`${className} object-cover`}
+      className={`${className} ${fitClass}`}
       loading="lazy"
       decoding="async"
       data-testid="product-photo"

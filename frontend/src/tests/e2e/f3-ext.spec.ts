@@ -34,9 +34,12 @@ test.describe('F3-EXT katalog stock_mode', () => {
     await page.getByTestId('catalog-price').fill('24000')
     await page.getByTestId('catalog-category').selectOption({ label: 'Dimsum' })
     await page.getByRole('button', { name: 'Tambah Produk', exact: true }).click()
-    await expect(page.getByText(/ditambahkan/)).toBeVisible()
-    const draftRow = page.getByRole('row', { name: /Paket Draft EXT/ })
-    await expect(draftRow).toBeVisible()
+        await expect(page.getByText(/ditambahkan/)).toBeVisible()
+        // Draft tanpa mode aktif secara default nonaktif; pindah ke tab Semua
+        // agar baris tetap dapat dikelola dan dicek melalui UI.
+        await page.getByTestId('catalog-tab-semua').click()
+        const draftRow = page.getByRole('row', { name: /Paket Draft EXT/ })
+        await expect(draftRow).toBeVisible()
     await draftRow.getByRole('button', { name: 'Edit', exact: true }).click()
     await expect(page.getByTestId('catalog-edit-stock-mode')).toBeVisible()
     // Aktivasi tanpa mode dicegah UI...
@@ -143,6 +146,7 @@ test.describe('F3-EXT buka shift per holder', () => {
     await page.getByTestId('catalog-category').selectOption({ label: 'Dimsum' })
     await page.getByRole('button', { name: 'Tambah Produk', exact: true }).click()
     await expect(page.getByText(/ditambahkan/)).toBeVisible()
+    await expect(page.locator('tr', { hasText: 'Bahan Buka EXT' })).toHaveCount(1)
     const holderId = await page.evaluate(() => {
       const row = Array.from(document.querySelectorAll('tr')).find((r) => r.textContent?.includes('Bahan Buka EXT'))
       const cell = row?.querySelector('td')

@@ -43,7 +43,6 @@ const NAV_ITEMS: Record<'kasir' | 'owner', NavItem[]> = {
     { href: '/inventory/history', label: 'Riwayat Kiriman', icon: 'history' },
     { href: '/pos', label: 'Kasir / POS', icon: 'point_of_sale' },
     { href: '/owner/accounts', label: 'Akun Kasir', icon: 'badge' },
-    { href: '', label: 'Riwayat', icon: 'receipt_long', unavailable: true },
     { href: '/owner/corrections', label: 'Koreksi', icon: 'tune' },
     { href: '/history', label: 'Riwayat Transaksi', icon: 'receipt_long' },
     { href: '/shift-history', label: 'Riwayat Shift', icon: 'schedule' },

@@ -10,11 +10,14 @@ import Button from '@/components/ui/Button'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { SummaryCard } from '@/components/ui/SummaryCard'
 import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton'
+import { EmptyState } from '@/components/ui/EmptyState'
 import { Header } from '@/components/layout/Header'
 import { formatCurrency } from '@/types/index'
-import { getState, getReport } from '@/api/client'
+import { getHistory, getReportF6, getState } from '@/api/client'
+import type { F6Report, HistorySale } from '@/api/client'
 import type { PeriodOption } from '@/types/index'
 import { periodRequest } from '@/lib/dateHelpers'
+import { ReportChartsSection } from '@/features/f6/ReportCharts'
 
 type ShiftStatus = 'none' | 'own' | 'other'
 type ReportStatus = 'idle' | 'loading' | 'ok' | 'error'
@@ -23,8 +26,40 @@ interface Tx {
   code: string
   time: string
   operator: string
+  shift: string
   method: string
   total: number
+}
+
+function formatWib(value: string | null | undefined): string {
+  if (!value) return '—'
+  const text = String(value).trim()
+  if (!text) return '—'
+  const parsed = new Date(text.includes('T') ? text : `${text.replace(' ', 'T')}Z`)
+  if (Number.isNaN(parsed.getTime())) return '—'
+  return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(parsed)
+}
+
+function mapRecentTransactions(items: HistorySale[]): Tx[] {
+  return items.map((item) => ({
+    code: `TRX-${item.sale_id}`,
+    time: formatWib(item.created_at),
+    operator: item.operator || item.duty_user || '—',
+    shift: item.shift_slot || '—',
+    method: item.payment_method,
+    total: item.total,
+  }))
+}
+
+function currentMonthWIB(): string {
+  return new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).slice(0, 7)
 }
 
 interface OwnerDashboardProps {
@@ -56,7 +91,10 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
   const [reportValue, setReportValue] = useState<PeriodOption>('today')
   const [reportStatus, setReportStatus] = useState<ReportStatus>('idle')
   const [reportError, setReportError] = useState<string | null>(null)
-  const [report, setReport] = useState<{ period: string; tunai: number; qr: number; total: number; count: number } | null>(null)
+  const [report, setReport] = useState<F6Report | null>(null)
+  const [chartStatus, setChartStatus] = useState<ReportStatus>('idle')
+  const [chartError, setChartError] = useState<string | null>(null)
+  const [chartReport, setChartReport] = useState<F6Report | null>(null)
 
   const loadState = async () => {
     try {
@@ -66,19 +104,17 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
       setSystemStock(data.stock ?? null)
       setActive(data.active ?? null)
       setDiscrepancyCount(typeof data.discrepancy_count === 'number' ? data.discrepancy_count : null)
+      const recent = await getHistory({ period: currentMonthWIB(), limit: 10, offset: 0 }).catch(() => null)
+      setRecentTransactions(mapRecentTransactions(recent?.items ?? []))
       if (data.shift_state) { setStatus(data.shift_state); if (data.shift_state === 'none') return }
       else if (!data.active) { setStatus('none'); return }
       else { setStatus(data.active.user === operatorName ? 'own' : 'other') }
-      const txs: Tx[] = []
       let total = 0, cash = 0, qr = 0, count = 0
       data.history.forEach((h) => {
-        const method = h.qr_sales > 0 && h.cash_sales > 0 ? 'Kombinasi' : h.qr_sales > 0 ? 'QRIS' : 'Tunai'
         const amount = h.cash_sales + h.qr_sales
         total += amount; cash += h.cash_sales; qr += h.qr_sales; count += 1
-        txs.push({ code: `TRX-${String(h.id).padStart(4,'0')}`, time: `Slot ${h.slot}`, operator: '-', method, total: amount })
       })
       setTotalSales(total); setCashRevenue(cash); setQrisRevenue(qr); setTransactionCount(count)
-      setRecentTransactions(txs)
     } catch (err: any) {
       setStatus('error')
       setError(err?.type === 'UNAUTHENTICATED' ? 'Sesi tidak valid. Silakan masuk kembali.' :
@@ -92,9 +128,9 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
     if (role !== 'owner') return
     setReportStatus('loading'); setReportError(null)
     try {
-      const res = await getReport(periodRequest(reportValue))
+      const res = await getReportF6(periodRequest(reportValue))
       if (!res?.report) { setReportStatus('error'); setReportError('Laporan tidak tersedia dari server.'); return }
-      setReport({ period: res.report.period ?? reportValue, tunai: res.report.tunai ?? 0, qr: res.report.qr ?? 0, total: res.report.total ?? 0, count: res.report.count ?? 0 })
+      setReport(res.report)
       setReportStatus('ok')
     } catch (err: any) {
       setReportStatus('error')
@@ -102,10 +138,31 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
     }
   }
 
+  const loadChart = async () => {
+    setChartStatus('loading'); setChartError(null)
+    try {
+      const res = await getReportF6(periodRequest('last7days'))
+      if (!res?.report) { setChartStatus('error'); setChartError('Grafik 7 hari tidak tersedia dari server.'); return }
+      setChartReport(res.report)
+      setChartStatus('ok')
+    } catch (err: any) {
+      setChartStatus('error')
+      setChartError(err?.type === 'UNAUTHENTICATED' ? 'Sesi tidak valid. Silakan masuk kembali.' : 'Gagal memuat grafik 7 hari. Coba lagi.')
+    }
+  }
+
   useEffect(() => { loadState(); return () => {} }, [operatorName])
-  useEffect(() => { if (role === 'owner') loadReport() }, [reportValue, role])
+  useEffect(() => {
+    if (role !== 'owner') return
+    void loadReport()
+    void loadChart()
+  }, [reportValue, role])
 
   const isOther = status === 'other'; const isOwn = status === 'own'; const hasShift = status === 'own' || status === 'other'
+  const methodRows = (['Tunai', 'QRIS', 'Kombinasi'] as const).map((key) => {
+    const data = report?.payment_methods?.[key] ?? { count: 0, tunai: 0, qr: 0, total: 0 }
+    return { key, label: key, ...data, percent: report && report.total > 0 ? Math.round((data.total / report.total) * 100) : 0 }
+  })
 
   if (status === 'loading') {
     return (
@@ -228,53 +285,77 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
                   <h2 className="font-title text-title-lg text-on-surface">Tren Penjualan 7 Hari Terakhir</h2>
                   <p className="font-body text-body-sm text-on-surface-variant">Total penjualan harian Cabang Plaju (Rupiah • data dari server)</p>
                 </div>
-                <span className="font-label text-label-md text-on-surface-variant">Periode Saat Ini</span>
+                <span className="font-label text-label-md text-on-surface-variant">
+                  {chartStatus === 'loading' ? 'Memuat...' : chartStatus === 'error' ? 'Grafik tidak tersedia' : '7 hari terakhir'}
+                </span>
               </header>
-              <div className="w-full pt-gutter-sm"><p className="font-body text-body-sm text-on-surface-variant">Grafik tren tersedia pada fitur Laporan (F6).</p></div>
+              {chartStatus === 'loading' ? (
+                <LoadingSkeleton rows={4} />
+              ) : chartStatus === 'error' ? (
+                <div className="rounded bg-error-container p-gutter-md text-on-error-container">{chartError}</div>
+              ) : chartReport ? (
+                <ReportChartsSection charts={chartReport.charts} />
+              ) : (
+                <EmptyState
+                  icon="show_chart"
+                  title="Belum ada data 7 hari"
+                  description="Belum ada transaksi pada tujuh hari terakhir. Grafik akan muncul otomatis saat ada data."
+                />
+              )}
             </article>
             <article className="bg-surface-lowest border border-border-outline-variant rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-md">
               <header className="flex flex-col gap-gutter-xs">
                 <h2 className="font-title text-title-lg text-on-surface">Metode Pembayaran</h2>
-                <p className="font-body text-body-sm text-on-surface-variant">{hasShift ? 'Distribusi transaksi shift aktif' : 'Belum ada transaksi'}</p>
+                <p className="font-body text-body-sm text-on-surface-variant">
+                  {report ? `Distribusi transaksi ${PERIOD_LABELS[reportValue]}` : 'Memuat laporan...'}
+                </p>
               </header>
               <div className="flex flex-col gap-gutter-md">
-                <div className="flex flex-col gap-gutter-xs">
-                  <div className="flex items-center justify-between"><span className="font-label text-label-lg text-on-surface">Tunai</span><span className="font-label text-label-lg text-on-surface tabular-nums">{cashRevenue === null ? 'Tidak tersedia' : formatCurrency(cashRevenue)}</span></div>
-                  <div className="w-full h-2.5 rounded-full bg-surface-container-low overflow-hidden"><div className="h-full bg-success rounded-full" style={{ width: totalSales && totalSales > 0 ? `${Math.round(cashRevenue! / totalSales * 100)}%` : '0%' }} /></div>
-                  <span className="font-body text-body-sm text-on-surface-variant tabular-nums">{transactionCount && transactionCount > 0 ? `${Math.round(cashRevenue! / Math.max(totalSales ?? 1, 1) * 100)}% transaksi` : '0 transaksi (0% transaksi)'}</span>
-                </div>
-                <div className="flex flex-col gap-gutter-xs">
-                  <div className="flex items-center justify-between"><span className="font-label text-label-lg text-on-surface">QRIS</span><span className="font-label text-label-lg text-on-surface tabular-nums">{qrisRevenue === null ? 'Tidak tersedia' : formatCurrency(qrisRevenue)}</span></div>
-                  <div className="w-full h-2.5 rounded-full bg-surface-container-low overflow-hidden"><div className="h-full bg-info rounded-full" style={{ width: totalSales && totalSales > 0 ? `${Math.round(qrisRevenue! / totalSales * 100)}%` : '0%' }} /></div>
-                  <span className="font-body text-body-sm text-on-surface-variant tabular-nums">{transactionCount && transactionCount > 0 ? `${Math.round(qrisRevenue! / Math.max(totalSales ?? 1, 1) * 100)}% transaksi` : '0 transaksi (0% transaksi)'}</span>
-                </div>
-                <div className="flex flex-col gap-gutter-xs">
-                  <div className="flex items-center justify-between gap-gutter-xs"><span className="font-label text-label-lg text-on-surface">Kombinasi</span><span className="font-label text-label-lg text-on-surface text-outline">Tidak tersedia</span></div>
-                  <div className="w-full h-2.5 rounded-full bg-surface-container-low overflow-hidden"><div className="h-full bg-warning rounded-full" style={{ width: '0%' }} /></div>
-                  <span className="font-body text-body-sm text-on-surface-variant tabular-nums">Gabungan tidak dihitung ganda</span>
-                </div>
+                {methodRows.map((row) => (
+                  <div key={row.key} className="flex flex-col gap-gutter-xs">
+                    <div className="flex items-center justify-between gap-gutter-xs">
+                      <span className="font-label text-label-lg text-on-surface">{row.label}</span>
+                      <span className="font-label text-label-lg text-on-surface tabular-nums">{formatCurrency(row.total)}</span>
+                    </div>
+                    <div className="w-full h-2.5 rounded-full bg-surface-container-low overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${row.key === 'Tunai' ? 'bg-success' : row.key === 'QRIS' ? 'bg-info' : 'bg-warning'}`}
+                        style={{ width: `${row.percent}%` }}
+                      />
+                    </div>
+                    <span className="font-body text-body-sm text-on-surface-variant tabular-nums">
+                      {row.count} transaksi · {row.percent}% · Tunai {formatCurrency(row.tunai)} · QRIS {formatCurrency(row.qr)}
+                    </span>
+                  </div>
+                ))}
               </div>
-              <footer className="pt-gutter-sm border-t border-border-outline-variant flex items-center justify-between">
+              <footer className="pt-gutter-sm border-t border-border-outline-variant flex items-center justify-between gap-gutter-sm">
                 <span className="font-body text-body-sm text-on-surface-variant">Rekonsiliasi QRIS</span>
-                <span className="min-h-[44px] inline-flex items-center font-label text-label-md text-outline pointer-events-none" aria-disabled="true"><span>Lihat Detail</span> <span className="text-[10px] ml-1">Belum Tersedia</span></span>
+                <Button type="button" variant="ghost" size="sm" onClick={() => navigate('/owner/qris-reconciliation')}>
+                  Lihat Detail
+                </Button>
               </footer>
             </article>
           </section>
           <section className="flex flex-col gap-gutter-md">
             <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
               <h2 className="font-title text-title-lg text-on-surface">Laporan {PERIOD_LABELS[reportValue]}</h2>
-              
+              <span className="font-label text-label-md text-on-surface-variant">
+                {reportStatus === 'loading' ? 'Memuat...' : reportStatus === 'error' ? 'Laporan tidak tersedia' : 'Data dari server'}
+              </span>
             </div>
             {reportStatus === 'error' && (
               <div className="rounded bg-error-container p-gutter-md text-on-error-container">{reportError}</div>
             )}
-            {report && (
+            {reportStatus === 'loading' && !report ? (
+              <LoadingSkeleton rows={2} />
+            ) : report && (
               <div className="bg-surface-lowest border border-border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-gutter-md">
-                  <SummaryCard label="Total" value={formatCurrency(report.total)} icon="payments" subtext={`${report.count} transaksi`} />
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+                  <SummaryCard label="Total" value={formatCurrency(report.total)} icon="payments" subtext={`${report.transaction_count} transaksi`} />
                   <SummaryCard label="Tunai" value={formatCurrency(report.tunai)} icon="universal_currency_alt" subtext="Laporan server" />
                   <SummaryCard label="QRIS" value={formatCurrency(report.qr)} icon="qr_code_2" subtext="Laporan server" />
-                  <SummaryCard label="Periode" value={report.period} icon="calendar_month" subtext="POST /api/report" />
+                  <SummaryCard label="Periode" value={report.date ? `Tanggal ${report.date}` : `Bulan ${report.period}`} icon="calendar_month" subtext="POST /api/report" />
                 </div>
               </div>
             )}
@@ -296,7 +377,8 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
                   <thead className="bg-surface-container-low border-b border-border-outline-variant">
                     <tr>
                       <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Kode</span></th>
-                      <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Kasir & Shift</span></th>
+                      <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Kasir</span></th>
+                      <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Shift</span></th>
                       <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Waktu</span></th>
                       <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Metode</span></th>
                       <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant text-right"><span className="font-label text-label-md">Total</span></th>
@@ -306,7 +388,10 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
                     {recentTransactions.map(tx => (
                       <tr key={tx.code} className="hover:bg-surface-container-low transition-colors duration-state-change">
                         <td className="px-gutter-lg py-gutter-md"><span className="font-mono text-mono-md text-on-surface">{tx.code}</span></td>
-                        <td className="px-gutter-lg py-gutter-md"><span className="font-body text-body-md text-on-surface">{tx.operator}</span> <span className="font-mono text-mono-sm text-on-surface-variant">({tx.time})</span></td>
+                        <td className="px-gutter-lg py-gutter-md"><span className="font-body text-body-md text-on-surface">{tx.operator}</span></td>
+                        <td className="px-gutter-lg py-gutter-md"><span className="font-mono text-mono-sm text-on-surface-variant">{tx.shift}</span></td>
+                        <td className="px-gutter-lg py-gutter-md"><span className="font-body text-body-sm text-on-surface-variant tabular-nums">{tx.time}</span></td>
+                        <td className="px-gutter-lg py-gutter-md"><span className="font-body text-body-sm text-on-surface">{tx.method}</span></td>
                         <td className="px-gutter-lg py-gutter-md text-right"><span className="font-body text-body-md text-on-surface-variant tabular-nums">{formatCurrency(tx.total)}</span></td>
                       </tr>
                     ))}

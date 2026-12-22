@@ -1,5 +1,5 @@
 // Protocol-level assertions only. These are not evidence of browser authentication.
-import { test, expect } from './support'
+import { test, expect, fixturePassword } from './support'
 
 test('API security: invalid origin rejected despite valid preauth token', async ({ playwright, baseURL }) => {
   // Direct the API client to the IPv4 listener this fixture actually owns.
@@ -12,7 +12,7 @@ test('API security: invalid origin rejected despite valid preauth token', async 
     expect(csrf_token).toBeTruthy()
     const res = await api.post('/api/login', {
       headers: { Origin: 'https://invalid.example', 'X-CSRF-Token': csrf_token },
-      data: { user: 'e2e.owner', password: 'owner_pass_test_fixture_2026' },
+      data: { user: 'e2e.owner', password: fixturePassword('owner') },
     })
     expect(res.status()).toBe(403)
     expect((await res.json()).error).toMatch(/origin/i)

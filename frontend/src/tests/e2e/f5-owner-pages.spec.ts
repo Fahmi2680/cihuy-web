@@ -9,6 +9,8 @@ test.describe('F5 owner pages', () => {
     await login(page, 'owner')
     await page.goto('/owner/inventory')
     await expect(page.getByRole('heading', { name: 'Inventori & Mutasi Stok' })).toBeVisible()
+    // Tab default adalah Saldo Stok; bagian F5 dibuka eksplisit.
+    await page.getByRole('tab', { name: /Selisih Stok/ }).click()
     await expect(page.getByText('Temuan Selisih Stok (F5)')).toBeVisible()
   })
 

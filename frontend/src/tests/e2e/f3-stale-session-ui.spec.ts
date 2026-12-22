@@ -1,4 +1,4 @@
-import { test, expect, login, digest } from './support'
+import { test, expect, login, digest, fixturePassword } from './support'
 
 test('UI login after server-side expiry succeeds without manual cookie deletion', async ({ page, control }) => {
   await login(page, 'kasir')
@@ -12,7 +12,7 @@ test('UI login after server-side expiry succeeds without manual cookie deletion'
 
   const loginResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/login' && r.request().method() === 'POST')
   await page.getByRole('textbox', { name: /username/i }).fill('e2e.kasir')
-  await page.getByLabel(/^kata sandi/i).fill('kasir_pass_test_fixture_2026')
+  await page.getByLabel(/^kata sandi/i).fill(fixturePassword('kasir'))
   await page.getByRole('button', { name: /^masuk$/i }).click()
   expect((await loginResponse).status()).toBe(200)
   await expect(page).toHaveURL(/\/dashboard$/)

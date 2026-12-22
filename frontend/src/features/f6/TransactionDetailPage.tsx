@@ -71,9 +71,20 @@ export function TransactionDetailPage() {
   const items = data?.items ?? []
   const corrections = data?.corrections ?? []
   const evidence = data?.evidence
+  const evidenceRecord = evidence as Record<string, unknown> | null | undefined
+  const evidencePhotoRef = typeof evidenceRecord?.photo_ref === 'string' ? evidenceRecord.photo_ref.trim() : ''
+  const salePhotoRef = typeof sale.qr_photo_ref === 'string' ? sale.qr_photo_ref.trim() : ''
+  const storedQrisPhotoRef = evidencePhotoRef || salePhotoRef
+  const hasStoredQrisEvidence = Boolean(evidence) || Boolean(salePhotoRef)
   const saleTotal = Number(data?.totals?.gross ?? sale.total ?? 0)
-  const qrCollected = Number(sale.qr_amount ?? 0)
+  // Use the actual QRIS nominal from the detail response, not the payment label.
+  // Legacy rows without qr_amount fall back to 0 (schema/API contract default),
+  // which safely hides the upload card and matches backend validation.
+  const rawQrAmount = sale.qr_amount
+  const parsedQrAmount = typeof rawQrAmount === 'number' ? rawQrAmount : Number(rawQrAmount ?? 0)
+  const qrCollected = Number.isFinite(parsedQrAmount) && parsedQrAmount > 0 ? parsedQrAmount : 0
   const cashCollected = saleTotal - qrCollected
+  const showQrisUpload = qrCollected > 0 && !hasStoredQrisEvidence
 
   return (
     <div>
@@ -122,25 +133,30 @@ export function TransactionDetailPage() {
               )}
             </section>
 
-            {evidence && (
-              <section className="rounded border border-border-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
+            {hasStoredQrisEvidence && (
+              <section className="rounded border border-border-outline-variant p-gutter-md flex flex-col gap-gutter-sm" data-testid="qris-evidence-card">
                 <h2 className="font-title text-title-lg">Bukti QRIS</h2>
                 <div className="flex flex-wrap gap-gutter-sm">
-                  <StatusBadge variant="success">{text((evidence as Record<string, unknown>).review_status)}</StatusBadge>
-                  <a href={`/api/photo/${text((evidence as Record<string, unknown>).photo_ref)}`} target="_blank" rel="noreferrer" className="font-body text-body-sm underline">Lihat bukti</a>
+                  <StatusBadge variant="success">{text(evidenceRecord?.review_status ?? 'Tersimpan')}</StatusBadge>
+                  {storedQrisPhotoRef && (
+                    <a href={`/api/photo/${storedQrisPhotoRef}`} target="_blank" rel="noreferrer" className="font-body text-body-sm underline">Lihat bukti</a>
+                  )}
                 </div>
+                <p className="font-body text-body-sm text-on-surface-variant">Bukti pembayaran sudah diunggah.</p>
                 <p className="font-body text-body-sm text-on-surface-variant">Bukti memerlukan autentikasi dan kewenangan; tautan hanya valid untuk pengguna yang login.</p>
               </section>
             )}
 
-            <section className="rounded border border-border-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
-              <h2 className="font-title text-title-lg">Upload bukti QRIS</h2>
-              <form onSubmit={submitUpload} className="flex flex-wrap items-end gap-gutter-sm">
-                <label className="flex flex-col gap-gutter-xs font-body text-body-sm">File JPG/PNG/PDF maks 5 MB<input type="file" accept="image/jpeg,image/png,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
-                <Button type="submit" variant="primary" size="sm" disabled={!file || uploading}>Upload</Button>
-                {uploadMessage && <span className="font-body text-body-sm">{uploadMessage}</span>}
-              </form>
-            </section>
+            {showQrisUpload && (
+              <section className="rounded border border-border-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
+                <h2 className="font-title text-title-lg">Upload bukti QRIS</h2>
+                <form onSubmit={submitUpload} className="flex flex-wrap items-end gap-gutter-sm">
+                  <label className="flex flex-col gap-gutter-xs font-body text-body-sm">File JPG/PNG/PDF maks 5 MB<input type="file" accept="image/jpeg,image/png,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
+                  <Button type="submit" variant="primary" size="sm" disabled={!file || uploading}>Upload</Button>
+                  {uploadMessage && <span className="font-body text-body-sm">{uploadMessage}</span>}
+                </form>
+              </section>
+            )}
           </>
         )}
       </main>

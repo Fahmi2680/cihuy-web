@@ -21,6 +21,12 @@ function pickPython(): string {
 }
 const fixturePython = pickPython()
 type Command = (op: string, arg?: unknown) => Promise<unknown>
+let fixturePasswords: Partial<Record<Role, string>> | undefined
+
+export function fixturePassword(role: Role): string {
+  if (!fixturePasswords?.[role]) throw new Error('Fixture password belum tersedia; jalankan fixture terlebih dahulu.')
+  return fixturePasswords[role]
+}
 export const test = base.extend<{ control: Command; shift: Role | 'none'; users: Record<Role, string> }>({
   shift: ['none', { option: true }],
   users: [defaultUsers, { option: true }],
@@ -42,6 +48,7 @@ export const test = base.extend<{ control: Command; shift: Role | 'none'; users:
       const port = await reply()
       process.env.CIHUY_BACKEND_TARGET = `http://127.0.0.1:${port}`
       await cmd('seed', { shift, users })
+      fixturePasswords = (await cmd('fixture-password', {})) as Record<Role, string>
       const { createServer } = await import('vite')
       const vite = await createServer({ root: frontend, logLevel: 'warn', server: {
         // listen() must succeed on our own IPv4 socket. Never poll/reuse another process.
@@ -67,7 +74,7 @@ export async function submit(page: Page, user: string, password: string) {
 }
 export async function login(page: Page, role: Role, username = defaultUsers[role]) {
   await page.goto('/login')
-  const response = await submit(page, username, `${role}_pass_test_fixture_2026`)
+  const response = await submit(page, username, fixturePassword(role))
   expect(response.status()).toBe(200)
   await expect(page).toHaveURL(new RegExp(`${routeFor(role)}$`))
   return response

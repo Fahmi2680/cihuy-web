@@ -16,6 +16,7 @@ import {
 } from '@/features/f4/pendingSale'
 import { getAuthState } from '@/auth/store'
 import { Button, Alert, LoadingSkeleton, StatusBadge, Modal } from '@/components/ui'
+import { NumericField } from '@/components/ui/NumericField'
 import { Header } from '@/components/layout/Header'
 import { ProductImage } from '@/features/f8/ProductImage'
 import { formatCurrency, parseCurrency } from '@/types/index'
@@ -39,6 +40,15 @@ function stockModeLabel(mode: string | null | undefined): string {
   if (mode === 'shared_pool') return 'Paket'
   if (mode === 'independent') return 'Stok sendiri'
   return mode ?? 'Stok'
+}
+
+function isSellableCatalogItem(item: CatalogItem): boolean {
+  if (item.is_active !== 1 || item.is_internal) return false
+  if (item.can_sell === false) return false
+  // Defense-in-depth for legacy rows: shared_pool is a package mode and
+  // requires a canonical composition; an eceran/shared_pool row is never sellable.
+  if (item.stock_mode === 'shared_pool' && item.type !== 'paket') return false
+  return true
 }
 
 function paymentLabel(method: SalePaymentMethod): string {
@@ -107,7 +117,7 @@ export function PosPage() {
   const refreshCatalogForCheckout = useCallback(async () => {
     const response = await listCatalog()
     if (!response || !Array.isArray(response.catalog)) throw new Error('Respons katalog tidak lengkap.')
-    const fresh = response.catalog.filter((item) => item.is_active === 1 && !item.is_internal)
+    const fresh = response.catalog.filter(isSellableCatalogItem)
     const freshById = new Map(fresh.map((item) => [item.id, item]))
     const changed = cartItems.filter((item) => {
       const current = catalogById.get(item.catalog_id)
@@ -292,7 +302,7 @@ export function PosPage() {
         try {
           const response = await listCatalog()
           if (!response || !Array.isArray(response.catalog)) throw new Error('Respons katalog tidak lengkap.')
-          setCatalog(response.catalog.filter((item) => item.is_active === 1 && !item.is_internal))
+          setCatalog(response.catalog.filter(isSellableCatalogItem))
         } catch {
           setCatalog([])
           setError('Katalog produk tidak dapat dimuat. POS diblokir sampai katalog tersedia.')
@@ -512,8 +522,10 @@ export function PosPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-gutter-md p-gutter-md">
               {catalog.map((product) => (
                 <button key={product.id} type="button" onClick={() => addItem(product)} className="text-left bg-surface border border-border-outline-variant rounded-md p-gutter-md hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary min-h-[44px]">
-                                  <ProductImage product={product} className="mb-2 h-24 w-full rounded border border-border-outline-variant object-cover" />
-                                  <span className="font-label text-label-md text-on-surface">{product.name}</span>
+                                  <div className="mb-2 aspect-[4/3] overflow-hidden rounded border border-border-outline-variant bg-surface-low">
+                                                                      <ProductImage product={product} className="h-full w-full" alt={`Foto ${product.name}`} fit="contain" />
+                                                                    </div>
+                                                                    <span className="font-label text-label-md text-on-surface">{product.name}</span>
                   <span className="block font-body text-body-sm text-on-surface-variant mt-1">{formatCurrency(product.price)} / {product.unit}</span>
                   <span className="block font-body text-body-sm text-on-surface-variant">{stockModeLabel(product.stock_mode)}</span>
                 </button>
@@ -562,12 +574,15 @@ export function PosPage() {
               {method === 'Tunai' && (
                 <label className="flex flex-col gap-gutter-xs">
                   <span className="font-label text-label-md text-on-surface">Uang diterima</span>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={cash === null ? '' : cash.toLocaleString('id-ID')}
-                    onChange={(event) => setCash(parseCurrency(event.target.value))}
-                    className="w-full min-w-0 rounded border border-border-outline-variant bg-surface-lowest px-gutter-md py-gutter-sm font-label text-label-lg text-on-surface tabular-nums"
+                  <NumericField
+                    label=""
+                    value={cash}
+                    onChange={setCash}
+                    currency
+                    min={0}
+                    parse={parseCurrency}
+                    format={formatCurrency}
+                    placeholder="0"
                     aria-label="Uang diterima"
                   />
                 </label>
@@ -583,11 +598,31 @@ export function PosPage() {
                 <div className="grid grid-cols-1 gap-gutter-sm">
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-on-surface">Nominal QRIS (0 &lt; total)</span>
-                    <input type="text" inputMode="numeric" value={qris === null ? '' : qris.toLocaleString('id-ID')} onChange={(event) => setQris(parseCurrency(event.target.value))} className="w-full min-w-0 rounded border border-border-outline-variant bg-surface-lowest px-gutter-md py-gutter-sm font-label text-label-lg text-on-surface tabular-nums" aria-label="Nominal QRIS kombinasi" />
+                    <NumericField
+                      label=""
+                      value={qris}
+                      onChange={setQris}
+                      currency
+                      min={0}
+                      parse={parseCurrency}
+                      format={formatCurrency}
+                      placeholder="0"
+                      aria-label="Nominal QRIS kombinasi"
+                    />
                   </label>
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-on-surface">Uang tunai (0 &lt; total)</span>
-                    <input type="text" inputMode="numeric" value={cash === null ? '' : cash.toLocaleString('id-ID')} onChange={(event) => setCash(parseCurrency(event.target.value))} className="w-full min-w-0 rounded border border-border-outline-variant bg-surface-lowest px-gutter-md py-gutter-sm font-label text-label-lg text-on-surface tabular-nums" aria-label="Uang tunai kombinasi" />
+                    <NumericField
+                      label=""
+                      value={cash}
+                      onChange={setCash}
+                      currency
+                      min={0}
+                      parse={parseCurrency}
+                      format={formatCurrency}
+                      placeholder="0"
+                      aria-label="Uang tunai kombinasi"
+                    />
                   </label>
                 </div>
               )}

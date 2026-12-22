@@ -122,6 +122,8 @@ export function InventoryPage() {
   const [rejectReason, setRejectReason] = useState('')
   const [recountQty, setRecountQty] = useState(0)
   const [recountNote, setRecountNote] = useState('')
+  type InventoryTab = 'saldo' | 'selisih' | 'mutasi'
+  const [tab, setTab] = useState<InventoryTab>('saldo')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -179,6 +181,20 @@ export function InventoryPage() {
     setRecountQty(0)
     setRecountNote('')
   }, [])
+
+  const changeTab = (next: InventoryTab) => {
+    setTab(next)
+    closeDetail()
+  }
+
+  const sectionClass = (active: boolean): string =>
+    `flex flex-col gap-gutter-sm ${active ? '' : 'hidden'}`
+
+  const inventoryTabs: Array<{ id: InventoryTab; label: string }> = [
+    { id: 'saldo', label: 'Saldo Stok' },
+    { id: 'selisih', label: 'Selisih Stok' },
+    { id: 'mutasi', label: 'Riwayat Mutasi' },
+  ]
 
   const afterAction = useCallback(
     async (message: string) => {
@@ -347,7 +363,40 @@ export function InventoryPage() {
           />
         </div>
 
-        <section className="flex flex-col gap-gutter-sm">
+        <div
+          role="tablist"
+          aria-label="Bagian inventori"
+          className="flex flex-wrap gap-gutter-xs border-b border-border-outline-variant"
+        >
+          {inventoryTabs.map((item) => {
+            const active = tab === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                id={`inventory-tab-${item.id}`}
+                aria-selected={active}
+                aria-controls={`inventory-panel-${item.id}`}
+                onClick={() => changeTab(item.id)}
+                className={`min-h-[44px] rounded-t-md border-b-2 px-gutter-md text-left font-label text-label-md transition-colors ${
+                  active
+                    ? 'border-primary text-primary'
+                    : 'border-transparent text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                {item.label}
+              </button>
+            )
+          })}
+        </div>
+
+        <section
+          id="inventory-panel-saldo"
+          role="tabpanel"
+          aria-labelledby="inventory-tab-saldo"
+          className={sectionClass(tab === 'saldo')}
+        >
           <div className="flex items-center gap-gutter-sm">
             <h2 className="font-title text-title-lg">
               Saldo & Ketersediaan Stok
@@ -420,7 +469,12 @@ export function InventoryPage() {
           </p>
         </section>
 
-        <section className="flex flex-col gap-gutter-sm">
+        <section
+          id="inventory-panel-selisih"
+          role="tabpanel"
+          aria-labelledby="inventory-tab-selisih"
+          className={sectionClass(tab === 'selisih')}
+        >
           <div className="flex flex-wrap items-center gap-gutter-sm">
             <h2 className="font-title text-title-lg">
               Temuan Selisih Stok (F5)
@@ -589,7 +643,12 @@ export function InventoryPage() {
           </p>
         </section>
 
-        <section className="flex flex-col gap-gutter-sm">
+        <section
+          id="inventory-panel-mutasi"
+          role="tabpanel"
+          aria-labelledby="inventory-tab-mutasi"
+          className={sectionClass(tab === 'mutasi')}
+        >
           <div className="flex items-center gap-gutter-sm">
             <h2 className="font-title text-title-lg">Riwayat Mutasi Stok</h2>
             <Button

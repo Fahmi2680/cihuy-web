@@ -142,8 +142,10 @@ describe('DeliveryPage F3-EXT multi-item', () => {
     fireEvent.change(screen.getByRole('radio', { name: 'Sudah tercatat di server' }), { target: { checked: true } })
     fireEvent.click(screen.getByRole('checkbox', { name: /Saya sudah memeriksa bukti/ }))
     fireEvent.change(screen.getByRole('checkbox', { name: /Saya sudah memeriksa bukti/ }), { target: { checked: true } })
-    expect(screen.getByRole('radio', { name: 'Sudah tercatat di server' })).toBeChecked()
-    expect(screen.getByRole('checkbox', { name: /Saya sudah memeriksa bukti/ })).toBeChecked()
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: 'Sudah tercatat di server' })).toBeChecked()
+      expect(screen.getByRole('checkbox', { name: /Saya sudah memeriksa bukti/ })).toBeChecked()
+    })
     await waitFor(() => expect(screen.getByRole('button', { name: /Selesai/ })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: /Selesai/ }))
     expect(mockedStatus).toHaveBeenCalledTimes(1)
@@ -195,6 +197,10 @@ describe('DeliveryPage F3-EXT multi-item', () => {
     fireEvent.change(screen.getByRole('radio', { name: 'Belum tercatat di server' }), { target: { checked: true } })
     fireEvent.click(screen.getByRole('checkbox', { name: /Saya sudah memeriksa bukti/ }))
     fireEvent.change(screen.getByRole('checkbox', { name: /Saya sudah memeriksa bukti/ }), { target: { checked: true } })
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: 'Belum tercatat di server' })).toBeChecked()
+      expect(screen.getByRole('checkbox', { name: /Saya sudah memeriksa bukti/ })).toBeChecked()
+    })
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /Selesai — kirim ulang tuple asli/ })).toBeEnabled(),
     )

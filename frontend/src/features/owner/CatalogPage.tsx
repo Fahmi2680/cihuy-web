@@ -12,7 +12,7 @@ import {
   type PackageCompositionItem,
   type ProductCategoryItem,
 } from '@/features/f3/api'
-import { Button, FormField, IntegerInput, CurrencyInput, TextInput, Alert, LoadingSkeleton, StatusBadge, EmptyState } from '@/components/ui'
+import { Button, FormField, IntegerInput, CurrencyInput, TextInput, Alert, LoadingSkeleton, StatusBadge, EmptyState, Modal, ConfirmationDialog } from '@/components/ui'
 import { Header } from '@/components/layout/Header'
 import { formatCurrency } from '@/types/index'
 import {
@@ -32,8 +32,16 @@ import { CatalogPhotoManager } from '@/features/f8/CatalogPhotoManager'
 
 type CatalogPendingPayload =
   | { operation: 'add'; name: string; price: number; type: string; unit: string; branch_id?: string; stock_mode?: string | null; category_id?: number | null }
-  | { operation: 'update'; id: number; name: string; price: number; is_active: number; stock_mode?: string | null; category_id?: number | null }
+  | { operation: 'update'; id: number; name: string; price: number; is_active: number; stock_mode?: string | null; category_id?: number | null; type: string; unit: string }
   | { operation: 'composition'; package_id: number; component_id: number; quantity: number }
+
+type CatalogStatusAction = { product: CatalogItem; action: 'activate' | 'deactivate' }
+
+function normalizeProductName(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+const CATALOG_PAGE_SIZE = 20
 
 export function CatalogPage() {
   const context = useOutletContext<{ toggleDrawer: () => void }>()
@@ -46,6 +54,11 @@ export function CatalogPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [tab, setTab] = useState<'aktif' | 'nonaktif' | 'semua'>('aktif')
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [statusAction, setStatusAction] = useState<CatalogStatusAction | null>(null)
+  const [statusSubmitting, setStatusSubmitting] = useState(false)
 
   // add form
   const [name, setName] = useState('')
@@ -62,7 +75,9 @@ export function CatalogPage() {
   const [editPrice, setEditPrice] = useState<number | null>(0)
   const [editActive, setEditActive] = useState(1)
   const [editStockMode, setEditStockMode] = useState('')
-  const [editCategoryId, setEditCategoryId] = useState('')
+    const [editCategoryId, setEditCategoryId] = useState('')
+    const [editType, setEditType] = useState('eceran')
+    const [editUnit, setEditUnit] = useState('pcs')
 
   // composition add form
   const [pkgId, setPkgId] = useState<number | null>(null)
@@ -81,7 +96,7 @@ export function CatalogPage() {
     if (payload.operation === 'add') {
       setName(payload.name); setPrice(payload.price); setType(payload.type); setUnit(payload.unit); setStockMode(payload.stock_mode ?? ''); setCategoryId(payload.category_id != null ? String(payload.category_id) : '')
     } else if (payload.operation === 'update') {
-      setEditingId(payload.id); setEditName(payload.name); setEditPrice(payload.price); setEditActive(payload.is_active); setEditStockMode(payload.stock_mode ?? ''); setEditCategoryId(payload.category_id != null ? String(payload.category_id) : '')
+      setEditingId(payload.id); setEditName(payload.name); setEditPrice(payload.price); setEditActive(payload.is_active); setEditStockMode(payload.stock_mode ?? ''); setEditCategoryId(payload.category_id != null ? String(payload.category_id) : ''); setEditType(payload.type); setEditUnit(payload.unit)
     } else {
       setPkgId(payload.package_id); setCompId(payload.component_id); setCompQty(payload.quantity)
     }
@@ -89,7 +104,7 @@ export function CatalogPage() {
 
   const resetAllForms = useCallback(() => {
     setName(''); setPrice(0); setType('eceran'); setUnit('pcs'); setStockMode(''); setCategoryId('')
-    setEditingId(null); setEditName(''); setEditPrice(0); setEditActive(1); setEditStockMode(''); setEditCategoryId('')
+    setEditingId(null); setEditName(''); setEditPrice(0); setEditActive(1); setEditStockMode(''); setEditCategoryId(''); setEditType('eceran'); setEditUnit('pcs')
     setPkgId(null); setCompId(null); setCompQty(8)
   }, [])
 
@@ -205,6 +220,25 @@ export function CatalogPage() {
     void load()
   }
 
+  const pendingPanel = pending ? (
+    <PendingMutationPanel
+      title="Hasil katalog belum pasti"
+      summary={pendingSummary}
+      checkLabel="Periksa bukti katalog"
+      onCheck={() => void checkEvidence()}
+      checking={checkingEvidence}
+      evidenceText={evidenceText}
+      evidenceFailed={evidenceFailed}
+      outcome={manualOutcome}
+      onOutcomeChange={setManualOutcome}
+      attested={attested}
+      onAttestedChange={setAttested}
+      onComplete={completeManualReconciliation}
+      completeDisabled={checkingEvidence}
+      expectedOutcome={evidenceOutcome}
+    />
+  ) : null
+
   const handleAdd = async (event: React.FormEvent) => {
     event.preventDefault()
     if (locked || submitting) return
@@ -220,7 +254,16 @@ export function CatalogPage() {
       setError('Pilih stock_mode untuk produk aktif (eceran). Produk draft (paket) boleh tanpa stock_mode.')
       return
     }
-    const payload: CatalogPendingPayload = { operation: 'add', name: name.trim(), price, type, unit: unit.trim(), stock_mode: stockMode || null, category_id: Number(categoryId) }
+    if (type === 'eceran' && stockMode === 'shared_pool') {
+      setError('Kombinasi tipe Eceran dan mode Shared Pool tidak valid. Pilih tipe Paket untuk Shared Pool.')
+      return
+    }
+    const trimmedName = name.trim()
+    if (products.some((p) => normalizeProductName(p.name) === normalizeProductName(trimmedName))) {
+      setError('Nama produk sudah digunakan. Gunakan nama lain.')
+      return
+    }
+    const payload: CatalogPendingPayload = { operation: 'add', name: trimmedName, price, type, unit: unit.trim(), stock_mode: stockMode || null, category_id: Number(categoryId) }
     const record = beginMutation(payload)
     if (!record) return
     setSubmitting(true)
@@ -255,12 +298,19 @@ export function CatalogPage() {
     setEditActive(p.is_active)
     setEditStockMode(p.stock_mode ?? '')
     setEditCategoryId(p.category_id != null ? String(p.category_id) : '')
+    setEditType(p.type)
+    setEditUnit(p.unit)
+  }
+
+  const closeEditModal = () => {
+    if (locked || submitting) return
+    setEditingId(null)
   }
 
   const handleUpdate = async (event: React.FormEvent) => {
     event.preventDefault()
     if (locked || submitting) return
-    if (editingId === null || editPrice === null || !editName.trim()) {
+    if (editingId === null || editPrice === null || !editName.trim() || !editUnit.trim()) {
       setError('Lengkapi data edit.')
       return
     }
@@ -272,12 +322,34 @@ export function CatalogPage() {
       setError('Pilih kategori aktif untuk produk.')
       return
     }
-    const payload: CatalogPendingPayload = { operation: 'update', id: editingId, name: editName.trim(), price: editPrice, is_active: editActive, stock_mode: editStockMode || null, category_id: Number(editCategoryId) }
+    const trimmedEditName = editName.trim()
+    const current = products.find((p) => p.id === editingId)
+    if (!current) {
+      setError('Produk tidak ditemukan. Muat ulang daftar.')
+      return
+    }
+    if (
+      editType === 'eceran'
+      && editStockMode === 'shared_pool'
+      && (current.type !== 'eceran' || current.stock_mode !== 'shared_pool' || editActive === 1)
+    ) {
+      setError('Kombinasi tipe Eceran dan mode Shared Pool tidak valid. Pilih tipe Paket untuk Shared Pool.')
+      return
+    }
+    const nameChanged = normalizeProductName(trimmedEditName) !== normalizeProductName(current.name)
+    if (
+      nameChanged
+      && products.some((p) => p.id !== editingId && normalizeProductName(p.name) === normalizeProductName(trimmedEditName))
+    ) {
+      setError('Nama produk sudah digunakan. Gunakan nama lain.')
+      return
+    }
+    const payload: CatalogPendingPayload = { operation: 'update', id: editingId, name: trimmedEditName, price: editPrice, is_active: editActive, stock_mode: editStockMode || null, category_id: Number(editCategoryId), type: editType, unit: editUnit.trim() }
     const record = beginMutation(payload)
     if (!record) return
     setSubmitting(true)
     try {
-      const res = await updateCatalog({ id: payload.id, name: payload.name, price: payload.price, is_active: payload.is_active, stock_mode: payload.stock_mode, category_id: payload.category_id })
+      const res = await updateCatalog({ id: payload.id, name: payload.name, price: payload.price, is_active: payload.is_active, stock_mode: payload.stock_mode, category_id: payload.category_id, type: payload.type, unit: payload.unit })
       if (!res) { finishDefinitive(record); setError('Sesi tidak berlaku.'); return }
       if (res.ok !== true) throw new Error('Respons server tidak lengkap untuk ubah produk.')
       finishDefinitive(record)
@@ -293,6 +365,60 @@ export function CatalogPage() {
       }
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  const handleToggleStatus = async () => {
+    if (!statusAction || statusSubmitting) return
+    const product = statusAction.product
+    const nextActive = statusAction.action === 'activate' ? 1 : 0
+    const payload: CatalogPendingPayload = {
+      operation: 'update',
+      id: product.id,
+      name: product.name,
+      price: product.price,
+      is_active: nextActive,
+      stock_mode: product.stock_mode ?? null,
+      category_id: product.category_id ?? null,
+      type: product.type,
+      unit: product.unit,
+    }
+    const record = beginMutation(payload)
+    if (!record) return
+    setStatusSubmitting(true)
+    try {
+      const res = await updateCatalog({
+        id: payload.id,
+        name: payload.name,
+        price: payload.price,
+        is_active: payload.is_active,
+        stock_mode: payload.stock_mode,
+        category_id: payload.category_id,
+        type: payload.type,
+        unit: payload.unit,
+      })
+      if (!res) {
+        finishDefinitive(record)
+        setStatusAction(null)
+        setError('Sesi tidak berlaku.')
+        return
+      }
+      if (res.ok !== true) throw new Error('Respons server tidak lengkap untuk ubah status produk.')
+      finishDefinitive(record)
+      setStatusAction(null)
+      setNotice(nextActive === 1 ? `Produk "${product.name}" diaktifkan kembali.` : `Produk "${product.name}" dinonaktifkan.`)
+      await load()
+    } catch (e) {
+      if (classifyMutationOutcome(e) === 'definitive') {
+        finishDefinitive(record)
+        setStatusAction(null)
+        setError(mutationErrorMessage(e, 'Gagal mengubah status produk.'))
+      } else {
+        setStatusAction(null)
+        setError('Hasil perubahan status belum pasti. Operasi asli tetap terkunci sampai direkonsiliasi.')
+      }
+    } finally {
+      setStatusSubmitting(false)
     }
   }
 
@@ -330,6 +456,36 @@ export function CatalogPage() {
     }
   }
 
+  const tabCounts = {
+    aktif: products.filter((p) => p.is_active === 1).length,
+    nonaktif: products.filter((p) => p.is_active === 0).length,
+    semua: products.length,
+  }
+  const normalizedSearch = normalizeProductName(search)
+  const filteredProducts = products.filter((p) => {
+    const matchesTab = tab === 'semua' || (tab === 'aktif' ? p.is_active === 1 : p.is_active === 0)
+    return matchesTab && (!normalizedSearch || normalizeProductName(p.name).includes(normalizedSearch))
+  })
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / CATALOG_PAGE_SIZE))
+  const currentPage = Math.min(page, totalPages)
+  const pageProducts = filteredProducts.slice((currentPage - 1) * CATALOG_PAGE_SIZE, currentPage * CATALOG_PAGE_SIZE)
+  useEffect(() => {
+    setPage((previous) => Math.min(previous, Math.max(1, Math.ceil(filteredProducts.length / CATALOG_PAGE_SIZE))))
+  }, [filteredProducts.length])
+  const changeTab = (next: 'aktif' | 'nonaktif' | 'semua') => {
+    setTab(next)
+    setPage(1)
+  }
+  const changeSearch = (value: string) => {
+    setSearch(value)
+    setPage(1)
+  }
+  const tabOptions = [
+    { key: 'aktif' as const, label: 'Aktif', count: tabCounts.aktif },
+    { key: 'nonaktif' as const, label: 'Nonaktif', count: tabCounts.nonaktif },
+    { key: 'semua' as const, label: 'Semua', count: tabCounts.semua },
+  ]
+
   if (loading && products.length === 0) return <LoadingSkeleton rows={8} />
 
   const packages = products.filter((p) => p.type === 'paket')
@@ -343,24 +499,7 @@ export function CatalogPage() {
 
       {error && <Alert title="Tidak dapat memproses" variant="error" message={error} dismissible onDismiss={() => setError(null)} />}
       {notice && <Alert title="Selesai" variant="success" message={notice} dismissible onDismiss={() => setNotice(null)} />}
-      {pending && (
-        <PendingMutationPanel
-          title="Hasil katalog belum pasti"
-          summary={pendingSummary}
-          checkLabel="Periksa bukti katalog"
-          onCheck={() => void checkEvidence()}
-          checking={checkingEvidence}
-          evidenceText={evidenceText}
-          evidenceFailed={evidenceFailed}
-          outcome={manualOutcome}
-          onOutcomeChange={setManualOutcome}
-          attested={attested}
-          onAttestedChange={setAttested}
-          onComplete={completeManualReconciliation}
-          completeDisabled={checkingEvidence}
-          expectedOutcome={evidenceOutcome}
-        />
-      )}
+      {pending && editingId === null && pendingPanel}
 
       <section className="flex flex-col gap-gutter-md rounded border border-border-outline-variant p-gutter-md">
         <h2 className="font-title text-title-lg">Tambah Produk</h2>
@@ -403,90 +542,163 @@ export function CatalogPage() {
       </section>
 
       <section className="flex flex-col gap-gutter-md rounded border border-border-outline-variant p-gutter-md">
-        <h2 className="font-title text-title-lg">Daftar Produk</h2>
-        {products.length === 0 ? (
-          <EmptyState icon="restaurant_menu" title="Belum ada produk" description="Tambah produk di atas." />
+        <div className="flex flex-col gap-gutter-sm sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-title text-title-lg">Daftar Produk</h2>
+            <p className="font-body text-body-sm text-on-surface-variant">{filteredProducts.length} produk ditampilkan · {products.length} total</p>
+          </div>
+          <TextInput label="Cari produk" value={search} onChange={(e) => changeSearch(e.target.value)} placeholder="Cari nama produk" data-testid="catalog-search" />
+        </div>
+        <div role="tablist" aria-label="Status produk" className="flex flex-wrap gap-gutter-sm border-b border-border-outline-variant">
+          {tabOptions.map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === option.key}
+              data-testid={`catalog-tab-${option.key}`}
+              onClick={() => changeTab(option.key)}
+              className={`min-h-[44px] border-b-2 px-gutter-md font-label text-label-md ${tab === option.key ? 'border-primary text-primary' : 'border-transparent text-on-surface-variant hover:text-on-surface'}`}
+            >
+              {option.label} <span className="tabular-nums">({option.count})</span>
+            </button>
+          ))}
+        </div>
+        {filteredProducts.length === 0 ? (
+          <EmptyState
+            icon={products.length === 0 ? 'restaurant_menu' : 'search_off'}
+            title={products.length === 0 ? 'Belum ada produk' : 'Tidak ada produk yang cocok'}
+            description={products.length === 0 ? 'Tambah produk di atas.' : 'Coba kata kunci lain atau ubah tab.'}
+          />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-body-sm">
-              <thead>
-                <tr className="text-left font-label text-label-md text-on-surface-variant">
-                  <th className="py-gutter-xs">ID</th><th className="py-gutter-xs">Nama</th><th className="py-gutter-xs">Harga</th>
-                  <th className="py-gutter-xs">Tipe</th><th className="py-gutter-xs">Mode stok</th><th className="py-gutter-xs">Aktif</th><th className="py-gutter-xs">Foto</th><th className="py-gutter-xs">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {products.map((p) => (
-                  <tr key={p.id} className="border-t border-border-outline-variant">
-                    <td className="py-gutter-sm tabular-nums">{p.id}</td>
-                    <td className="py-gutter-sm">{p.name}</td>
-                    <td className="py-gutter-sm tabular-nums">{formatCurrency(p.price)}</td>
-                    <td className="py-gutter-sm">{p.type === 'paket' ? 'Paket' : 'Eceran'}</td>
-                    <td className="py-gutter-sm">{p.stock_mode ?? '—'}</td>
-                    <td className="py-gutter-sm"><StatusBadge variant={p.is_active ? 'success' : 'neutral'}>{p.is_active ? 'Aktif' : 'Nonaktif'}</StatusBadge></td>
-                    <td className="py-gutter-sm">
-                      {p.is_internal === 1 ? (
-                        <StatusBadge variant="neutral">Internal</StatusBadge>
-                      ) : (
-                        <div className="flex items-center gap-gutter-sm">
-                          <ProductImage product={p} className="h-10 w-10 rounded border border-border-outline-variant object-cover" />
-                          <Button variant="outline" size="sm" onClick={() => { setPhotoProduct(p); setPhotoNotice(null) }} disabled={locked || submitting}>Foto</Button>
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-gutter-sm">
-                      {p.is_internal === 1 ? (
-                        <StatusBadge variant="neutral">Internal</StatusBadge>
-                      ) : (
-                        <Button variant="outline" size="sm" onClick={() => startEdit(p)} disabled={locked || submitting}>Edit</Button>
-                      )}
-                    </td>
+          <div className="flex flex-col gap-gutter-md" role="tabpanel" aria-label="Daftar produk">
+            <div className="overflow-x-auto">
+              <table className="w-full text-body-sm">
+                <thead>
+                  <tr className="text-left font-label text-label-md text-on-surface-variant">
+                    <th className="py-gutter-xs">ID</th><th className="py-gutter-xs">Nama</th><th className="py-gutter-xs">Harga</th>
+                    <th className="py-gutter-xs">Tipe</th><th className="py-gutter-xs">Mode stok</th><th className="py-gutter-xs">Aktif</th><th className="py-gutter-xs">Foto</th><th className="py-gutter-xs">Aksi</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {pageProducts.map((p) => (
+                    <tr key={p.id} className="border-t border-border-outline-variant">
+                      <td className="py-gutter-sm tabular-nums">{p.id}</td>
+                      <td className="py-gutter-sm">{p.name}</td>
+                      <td className="py-gutter-sm tabular-nums">{formatCurrency(p.price)}</td>
+                      <td className="py-gutter-sm">{p.type === 'paket' ? 'Paket' : 'Eceran'}</td>
+                      <td className="py-gutter-sm">{p.stock_mode ?? '—'}</td>
+                      <td className="py-gutter-sm"><StatusBadge variant={p.is_active ? 'success' : 'neutral'}>{p.is_active ? 'Aktif' : 'Nonaktif'}</StatusBadge></td>
+                      <td className="py-gutter-sm">
+                        {p.is_internal === 1 ? (
+                          <StatusBadge variant="neutral">Internal</StatusBadge>
+                        ) : (
+                          <div className="flex items-center gap-gutter-sm">
+                            <ProductImage product={p} className="h-10 w-10 rounded border border-border-outline-variant object-cover" />
+                            <Button variant="outline" size="sm" onClick={() => { setPhotoProduct(p); setPhotoNotice(null) }} disabled={locked || submitting}>Foto</Button>
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-gutter-sm">
+                        {p.is_internal === 1 ? (
+                          <StatusBadge variant="neutral">Internal</StatusBadge>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-gutter-sm">
+                            <Button variant="outline" size="sm" onClick={() => startEdit(p)} disabled={locked || submitting}>Edit</Button>
+                            {p.is_active === 1 ? (
+                              <Button variant="danger" size="sm" onClick={() => setStatusAction({ product: p, action: 'deactivate' })} disabled={locked || submitting || statusSubmitting}>Nonaktifkan</Button>
+                            ) : (
+                              <Button variant="primary" size="sm" onClick={() => setStatusAction({ product: p, action: 'activate' })} disabled={locked || submitting || statusSubmitting}>Aktifkan Kembali</Button>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-col gap-gutter-sm sm:flex-row sm:items-center sm:justify-between">
+              <p className="font-body text-body-sm text-on-surface-variant">Halaman {currentPage} dari {totalPages} · {filteredProducts.length} produk</p>
+              <div className="flex gap-gutter-sm">
+                <Button variant="outline" size="sm" onClick={() => setPage(Math.max(1, currentPage - 1))} disabled={currentPage === 1 || locked || submitting || statusSubmitting}>Sebelumnya</Button>
+                <Button variant="outline" size="sm" onClick={() => setPage(Math.min(totalPages, currentPage + 1))} disabled={currentPage >= totalPages || locked || submitting || statusSubmitting}>Berikutnya</Button>
+              </div>
+            </div>
           </div>
         )}
       </section>
-
       {editingId !== null && (
-        <section className="flex flex-col gap-gutter-md rounded border border-primary p-gutter-md">
-          <h2 className="font-title text-title-lg">Edit Produk (#{editingId})</h2>
-          <form onSubmit={handleUpdate} className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+        <Modal
+          isOpen
+          onClose={closeEditModal}
+          title={`Edit Produk #${editingId ?? ''}`}
+          describedBy="catalog-edit-form"
+          showCloseButton
+          data-testid="catalog-edit-modal"
+        >
+          {pending && pendingPanel}
+          <form id="catalog-edit-form" onSubmit={handleUpdate} className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
             <fieldset disabled={locked || submitting} className="contents">
-            <FormField label="Nama" required>
-              <TextInput label="" value={editName} onChange={(e) => setEditName(e.target.value)} required aria-label="Nama produk" disabled={locked || submitting} />
-            </FormField>
-            <FormField label="Harga (Rp)" required>
-              <CurrencyInput label="" value={editPrice} onChange={setEditPrice} min={1} required aria-label="Harga" />
-            </FormField>
-            <FormField label="Aktif">
-              <select value={editActive} onChange={(e) => setEditActive(Number(e.target.value))} className="input-field min-h-[44px]" aria-label="Aktif" disabled={locked || submitting}>
-                <option value={1}>Aktif</option>
-                <option value={0}>Nonaktif</option>
-              </select>
-            </FormField>
-            <FormField label="Mode stok">
-              <select value={editStockMode} onChange={(e) => setEditStockMode(e.target.value)} className="input-field min-h-[44px]" aria-label="Mode stok edit" data-testid="catalog-edit-stock-mode" disabled={locked || submitting}>
-                <option value="">Belum dipilih</option>
-                <option value="independent">Independent — saldo stok sendiri</option>
-                <option value="shared_pool">Shared Pool — stok komponen bersama</option>
-                <option value="untracked">Untracked — tidak menghasilkan stock_movement</option>
-              </select>
-            </FormField>
-            <FormField label="Kategori" required>
-              <select value={editCategoryId} onChange={(e) => setEditCategoryId(e.target.value)} className="input-field min-h-[44px] w-full min-w-0" aria-label="Kategori produk edit" data-testid="catalog-edit-category" disabled={locked || submitting}>
-                <option value="">Pilih kategori</option>
-                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </FormField>
-            <div className="sm:col-span-3 flex gap-gutter-sm">
-              <Button type="submit" variant="primary" loading={submitting} disabled={submitting || locked}>Simpan Perubahan</Button>
-              <Button type="button" variant="ghost" onClick={() => setEditingId(null)} disabled={locked || submitting}>Batal</Button>
-            </div>
+              <FormField label="Nama" required>
+                <TextInput label="" value={editName} onChange={(e) => setEditName(e.target.value)} required aria-label="Nama produk" disabled={locked || submitting} />
+              </FormField>
+              <FormField label="Harga (Rp)" required>
+                <CurrencyInput label="" value={editPrice} onChange={setEditPrice} min={1} required aria-label="Harga" />
+              </FormField>
+              <FormField label="Tipe">
+                <select value={editType} onChange={(e) => setEditType(e.target.value)} className="input-field min-h-[44px]" aria-label="Tipe produk edit" data-testid="catalog-edit-type" disabled={locked || submitting}>
+                  <option value="eceran">Eceran</option>
+                  <option value="paket">Paket</option>
+                </select>
+              </FormField>
+              <FormField label="Unit produk" required>
+                <TextInput label="" value={editUnit} onChange={(e) => setEditUnit(e.target.value)} required aria-label="Unit produk" data-testid="catalog-edit-unit" disabled={locked || submitting} />
+              </FormField>
+              <FormField label="Aktif">
+                <select value={editActive} onChange={(e) => setEditActive(Number(e.target.value))} className="input-field min-h-[44px]" aria-label="Aktif" disabled={locked || submitting}>
+                  <option value={1}>Aktif</option>
+                  <option value={0}>Nonaktif</option>
+                </select>
+              </FormField>
+              <FormField label="Mode stok">
+                <select value={editStockMode} onChange={(e) => setEditStockMode(e.target.value)} className="input-field min-h-[44px]" aria-label="Mode stok edit" data-testid="catalog-edit-stock-mode" disabled={locked || submitting}>
+                  <option value="">Belum dipilih</option>
+                  <option value="independent">Independent — saldo stok sendiri</option>
+                  <option value="shared_pool">Shared Pool — stok komponen bersama</option>
+                  <option value="untracked">Untracked — tidak menghasilkan stock_movement</option>
+                </select>
+              </FormField>
+              <FormField label="Kategori" required>
+                <select value={editCategoryId} onChange={(e) => setEditCategoryId(e.target.value)} className="input-field min-h-[44px] w-full min-w-0" aria-label="Kategori produk edit" data-testid="catalog-edit-category" disabled={locked || submitting}>
+                  <option value="">Pilih kategori</option>
+                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </FormField>
+              <div className="sm:col-span-3 flex gap-gutter-sm">
+                <Button type="submit" variant="primary" loading={submitting} disabled={submitting || locked} data-testid="catalog-edit-save">Simpan Perubahan</Button>
+                <Button type="button" variant="ghost" onClick={closeEditModal} disabled={locked || submitting}>Batal</Button>
+              </div>
             </fieldset>
           </form>
-        </section>
+        </Modal>
+      )}
+
+      {statusAction && (
+        <ConfirmationDialog
+          data-testid="catalog-status-dialog"
+          isOpen
+          onConfirm={() => void handleToggleStatus()}
+          onCancel={() => { if (!statusSubmitting) setStatusAction(null) }}
+          title={statusAction.action === 'activate' ? 'Aktifkan Kembali Produk' : 'Nonaktifkan Produk'}
+          message={statusAction.action === 'activate'
+            ? `Produk "${statusAction.product.name}" akan menjadi aktif dan dapat ditampilkan di POS. Pastikan komposisi paket sudah lengkap jika ini paket.`
+            : `Produk "${statusAction.product.name}" akan dinonaktifkan. Riwayat transaksi, stok, koreksi, dan foto tetap dipertahankan; produk tidak akan muncul di katalog aktif.`}
+          confirmLabel={statusAction.action === 'activate' ? 'Aktifkan Kembali' : 'Nonaktifkan'}
+          cancelLabel="Batal"
+          confirmVariant={statusAction.action === 'deactivate' ? 'danger' : 'primary'}
+          pending={statusSubmitting}
+        />
       )}
 
       <section className="flex flex-col gap-gutter-md rounded border border-border-outline-variant p-gutter-md">

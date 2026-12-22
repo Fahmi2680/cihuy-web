@@ -9,24 +9,25 @@ test.describe('FIX-01 koreksi/refund catalog ID 0', () => {
     await page.goto('/owner/corrections')
     await expect(page.getByRole('heading', { name: 'Koreksi, Retur & Refund' })).toBeVisible()
     await page.getByLabel(/ID transaksi penjualan/i).fill('VIS-042')
+    await expect(page.getByLabel('Produk item 1')).toBeEnabled()
+    await page.getByLabel('Produk item 1').selectOption('0')
     const reason = 'Retur pelanggan: ' + 'x'.repeat(180) + ' selesai'
     await page.getByLabel(/Alasan \(wajib\)/i).fill(reason)
     const row = page.locator('form tbody tr').first()
-    await row.locator('input').nth(0).fill('0')
-    await row.locator('input').nth(1).fill('1')
-    await row.locator('select').nth(0).selectOption('Tunai')
-    await row.locator('input').nth(2).fill('5000')
+    await row.locator('input').nth(0).fill('1')
+    await row.locator('select').nth(1).selectOption('Tunai')
+    await row.locator('input').nth(1).fill('5000')
     await page.getByLabel(/operation_id/i).fill(`op-cat0-ui-${Date.now()}`)
     await page.getByRole('button', { name: 'Simpan koreksi', exact: true }).click()
     await expect(page.getByText(/Koreksi berhasil disimpan/)).toBeVisible({ timeout: 15_000 })
-    const correctionRow = page.getByRole('row', { name: /Sale #VIS-042/ })
+    const correctionRow = page.getByRole('row', { name: /Sale #\s*VIS-042/ })
     await expect(correctionRow).toHaveCount(1)
-    await expect(correctionRow).toContainText('Campuran · 5000')
+    await expect(correctionRow).toContainText('Tunai · Rp5.000')
 
     const rows = (await control('db-query', {
       sql: "select refund_method,refund_amount from correction where reference_id='VIS-042' order by id desc limit 1",
     })) as unknown[][]
-    expect(rows[0]?.[0]).toBe('Campuran')
+    expect(rows[0]?.[0]).toBe('Tunai')
     expect(Number(rows[0]?.[1])).toBe(5000)
     const refundRows = (await control('db-query', {
       sql: "select count(*) from correction_item ci join correction c on c.id=ci.correction_id where c.reference_id='VIS-042' and ci.refund_method='Tunai' and ci.refund_amount=5000",
@@ -34,41 +35,15 @@ test.describe('FIX-01 koreksi/refund catalog ID 0', () => {
     expect(Number(refundRows[0]?.[0])).toBe(1)
   })
 
-  test('owner correction UI rejects empty/whitespace, negative, decimal and nonnumeric catalog id', async ({ page }) => {
+  test('form retur memakai dropdown produk dari transaksi, bukan input ID manual', async ({ page }) => {
     await login(page, 'owner')
     await page.goto('/owner/corrections')
     await expect(page.getByRole('heading', { name: 'Koreksi, Retur & Refund' })).toBeVisible()
     await page.getByLabel(/ID transaksi penjualan/i).fill('VIS-042')
-    await page.getByLabel(/Alasan \(wajib\)/i).fill('Uji validasi ID produk')
-    const row = page.locator('form tbody tr').first()
-    await row.locator('input').nth(1).fill('1')
-    await row.locator('select').nth(0).selectOption('Tunai')
-    await page.getByLabel(/operation_id/i).fill(`op-invalid-ui-${Date.now()}`)
-
-    let correctionPosts = 0
-    page.on('request', (request) => {
-      if (request.method() !== 'POST') return
-      if (new URL(request.url()).pathname !== '/api/correction') return
-      try {
-        const body = JSON.parse(request.postData() ?? '{}') as { action?: string }
-        if (body.action === 'add') correctionPosts += 1
-      } catch {
-        // Abaikan body non-JSON.
-      }
-    })
-
-    for (const bad of ['', '   ', '-1', '1.5', 'abc']) {
-      await row.locator('input').nth(0).fill(bad)
-      await page.getByRole('button', { name: 'Simpan koreksi', exact: true }).click()
-      if (bad.trim() === '') {
-        // Input required boleh diblokir native; yang penting tidak dikonversi menjadi ID 0.
-        await expect(page.getByText('Koreksi berhasil disimpan')).toHaveCount(0)
-      } else {
-        await expect(page.getByText('ID produk harus bilangan bulat tidak negatif.')).toBeVisible()
-      }
-    }
-    expect(correctionPosts).toBe(0)
-    expect(await page.locator('tbody tr', { hasText: 'Sale #VIS-042' }).count()).toBe(0)
+    await expect(page.getByLabel('Produk item 1')).toBeEnabled()
+    await expect(page.locator('form tbody tr td:first-child input')).toHaveCount(0)
+    await expect(page.getByLabel('Produk item 1')).toContainText('Dimsum Mentai (sisa 2)')
+    await expect(page.getByLabel('Produk item 1')).toHaveValue('0')
   })
 })
 

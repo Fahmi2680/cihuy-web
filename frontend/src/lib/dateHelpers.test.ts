@@ -31,6 +31,10 @@ describe('dateHelpers — periode berlabel WIB', () => {
     ])
   })
 
+  it('periodRequest last7days mengirim rentang tanggal 7 hari, bukan satu tanggal', () => {
+    expect(periodRequest('last7days')).toEqual({ date_from: '2026-01-09', date_to: '2026-01-15' })
+  })
+
   it('periodRequest thismonth mengembalikan periode bulan ini', () => {
     expect(periodRequest('thismonth')).toEqual({ period: '2026-01' })
   })

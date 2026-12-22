@@ -3,6 +3,7 @@ import { useOutletContext } from 'react-router-dom'
 import {
   createBackup,
   getBackupList,
+  isApiError,
   restoreBackup,
   verifyBackup,
   type BackupManifest,
@@ -48,8 +49,14 @@ export function BackupRecoveryPage() {
       await action()
       setNotice(success)
       await load()
-    } catch {
-      setError('Operasi backup gagal. Periksa konfigurasi server dan coba lagi.')
+    } catch (error) {
+      if (isApiError(error) && error.code === 'RESTORE_FORBIDDEN') {
+        setError('Lokasi backup atau target tidak diizinkan. Gunakan direktori backup yang ditetapkan server.')
+      } else if (isApiError(error) && error.status === 409) {
+        setError('Lokasi pemulihan bentrok dengan data yang ada. Pilih target baru.')
+      } else {
+        setError('Operasi backup gagal. Periksa konfigurasi server dan coba lagi.')
+      }
     } finally {
       setBusy(false)
     }
@@ -97,7 +104,7 @@ export function BackupRecoveryPage() {
           <div className="rounded border border-border-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
             <h2 className="font-title text-title-lg">Restore ke database sementara</h2>
             <label className="flex flex-col gap-gutter-xs font-body text-body-sm">Path backup<input className="min-h-[40px] rounded border border-border-outline-variant bg-surface-lowest px-gutter-sm" value={backupPath} onChange={(e) => setBackupPath(e.target.value)} placeholder="/path/cihuy-...sqlite" /></label>
-            <label className="flex flex-col gap-gutter-xs font-body text-body-sm">Path target (.sqlite, bukan database operasional)<input className="min-h-[40px] rounded border border-border-outline-variant bg-surface-lowest px-gutter-sm" value={targetPath} onChange={(e) => setTargetPath(e.target.value)} placeholder="C:/capstone/cihuy-web/.local/test/restore.sqlite" /></label>
+            <label className="flex flex-col gap-gutter-xs font-body text-body-sm">Path target (.sqlite, bukan database operasional)<input className="min-h-[40px] rounded border border-border-outline-variant bg-surface-lowest px-gutter-sm" value={targetPath} onChange={(e) => setTargetPath(e.target.value)} placeholder=".local/test/restore.sqlite" /></label>
             <Button variant="danger" size="sm" onClick={() => void run(() => restoreBackup(backupPath, targetPath).then((r) => { if (!r) throw new Error('restore gagal') }), 'Restore selesai dan smoke test lulus.')} disabled={busy || !backupPath || !targetPath}>Restore & smoke test</Button>
             <p className="font-body text-body-sm text-on-surface-variant">Restore menuliskan target terpisah; jika target sama dengan database operasional, server menolak dengan 403.</p>
           </div>

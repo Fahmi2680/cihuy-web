@@ -65,6 +65,9 @@ def run(db):
             elif op == 'business':
                 with closing(connect_validated(db)) as d:
                     result = [list(d.execute('select id,user,closed from duty').fetchone()), d.execute('select remaining from stock').fetchone()[0]]
+            elif op == 'fixture-password':
+                from backend.schema import _fixture_password
+                result = {'owner': _fixture_password(db, 'owner'), 'kasir': _fixture_password(db, 'kasir')}
             elif op == 'db-query':
                 with closing(connect_validated(db)) as d, d:
                     result = [list(row) for row in d.execute(arg['sql'], arg.get('args') or [])]

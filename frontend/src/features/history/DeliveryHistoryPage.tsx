@@ -1,7 +1,7 @@
 // F-01: daftar & detail riwayat kiriman (KRM) read-only. Owner melihat
 // seluruh cabang PLAJU; kasir hanya riwayat shift miliknya (server).
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
+import { useOutletContext, useSearchParams } from 'react-router-dom'
 import {
   listDeliveryHistory,
   getDeliveryDetail,
@@ -31,12 +31,22 @@ function formatQty(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : String(value)
 }
 
+export function parsePageParam(raw: string | null): number {
+  const text = (raw ?? '').trim()
+  if (!/^\d+$/.test(text)) return 1
+  const parsed = Number(text)
+  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : 1
+}
+
 export function DeliveryHistoryPage() {
   const context = useOutletContext<{ toggleDrawer: () => void }>()
   const toggleDrawer = context?.toggleDrawer ?? (() => {})
+  const [searchParams, setSearchParams] = useSearchParams()
+  const setSearchParamsRef = useRef(setSearchParams)
+  setSearchParamsRef.current = setSearchParams
+  const page = parsePageParam(searchParams.get('page'))
   const [items, setItems] = useState<DeliveryHistoryItem[]>([])
   const [total, setTotal] = useState(0)
-  const [offset, setOffset] = useState(0)
   const [detail, setDetail] = useState<DeliveryHistoryDetail | null>(null)
   const [detailTarget, setDetailTarget] = useState<DeliveryHistoryItem | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -45,22 +55,39 @@ export function DeliveryHistoryPage() {
   const [error, setError] = useState<string | null>(null)
   const detailRequest = useRef(0)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (targetPage: number) => {
     setLoading(true)
     try {
-      const res = await listDeliveryHistory(LIMIT, offset)
+      const res = await listDeliveryHistory(LIMIT, (targetPage - 1) * LIMIT)
       if (!res || res.ok !== true || !Array.isArray(res.items)) throw new Error('Respons riwayat tidak lengkap.')
-      setItems(res.items)
+      const lastPage = Math.max(1, Math.ceil(res.total / LIMIT))
       setTotal(res.total)
+      if (targetPage > lastPage) {
+        // Data menyusut atau URL meminta halaman di luar jangkauan: arahkan
+        // URL ke halaman valid terakhir tanpa menyimpan state offset lokal.
+        setLoading(false)
+        setSearchParamsRef.current({ page: String(lastPage) }, { replace: true })
+        return
+      }
+      setItems(res.items)
       setError(null)
     } catch {
       setError('Gagal memuat riwayat kiriman.')
     } finally {
       setLoading(false)
     }
-  }, [offset])
+  }, [])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load(page) }, [load, page])
+
+  useEffect(() => {
+    const raw = searchParams.get('page')
+    if (raw !== String(page)) {
+      const next = new URLSearchParams(searchParams)
+      next.set('page', String(page))
+      setSearchParams(next, { replace: true })
+    }
+  }, [page, searchParams, setSearchParams])
 
   const openDetail = async (item: DeliveryHistoryItem) => {
     const requestId = ++detailRequest.current
@@ -90,7 +117,11 @@ export function DeliveryHistoryPage() {
   }
 
   const pages = Math.max(1, Math.ceil(total / LIMIT))
-  const page = Math.floor(offset / LIMIT) + 1
+  const goToPage = (targetPage: number) => {
+    const nextPage = Math.min(Math.max(1, targetPage), pages)
+    if (nextPage === page) return
+    setSearchParams({ page: String(nextPage) })
+  }
 
   return (
     <div>
@@ -103,7 +134,7 @@ export function DeliveryHistoryPage() {
             <h2 className="font-title text-title-lg">Daftar Kiriman</h2>
             <span className="font-body text-body-sm text-on-surface-variant">{total} kiriman</span>
             <div className="flex gap-gutter-sm ml-auto">
-              <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>Perbarui</Button>
+              <Button variant="outline" size="sm" onClick={() => void load(page)} disabled={loading}>Perbarui</Button>
             </div>
           </div>
 
@@ -145,9 +176,9 @@ export function DeliveryHistoryPage() {
           )}
 
           <div className="flex items-center gap-gutter-sm">
-            <Button variant="outline" size="sm" disabled={offset <= 0 || loading} onClick={() => setOffset(Math.max(0, offset - LIMIT))}>Sebelumnya</Button>
+            <Button variant="outline" size="sm" disabled={page <= 1 || loading} onClick={() => goToPage(page - 1)}>Sebelumnya</Button>
             <span className="font-body text-body-sm">Halaman {page} dari {pages}</span>
-            <Button variant="outline" size="sm" disabled={offset + LIMIT >= total || loading} onClick={() => setOffset(offset + LIMIT)}>Berikutnya</Button>
+            <Button variant="outline" size="sm" disabled={page >= pages || loading} onClick={() => goToPage(page + 1)}>Berikutnya</Button>
           </div>
         </section>
       </main>

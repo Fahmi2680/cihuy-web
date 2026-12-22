@@ -590,6 +590,7 @@ export interface F6Report {
   refunds: ReportRefund[]
   stock_adjustments: ReportRefund[]
   charts?: ReportChartsData
+  payment_methods: Record<string, { count: number; tunai: number; qr: number; total: number }>
   attribution_policy: string
   generated_at: string
 }
@@ -728,7 +729,7 @@ export function getShiftHistory(
 }
 
 export function getReportF6(
-  body: { date?: string; period?: string; shift_id?: number; branch_id?: string },
+  body: { date?: string; period?: string; shift_id?: number; branch_id?: string; date_from?: string; date_to?: string },
 ): Promise<ReportF6Response | null> {
   return apiPost<ReportF6Response>('/report', { ...body, format: 'f6' })
 }
@@ -983,6 +984,7 @@ export interface CatalogItem {
   category_name?: string | null
   stock_mode?: string | null
   is_internal?: number
+  can_sell?: boolean
 }
 export interface CatalogResponse { ok: true; catalog: CatalogItem[] }
 
@@ -1123,6 +1125,9 @@ export interface Correction {
 export interface CorrectionListResponse {
   ok: true
   corrections: Correction[]
+  total?: number
+  limit?: number
+  offset?: number
 }
 export interface CorrectionRequest {
   action: 'add'
@@ -1135,6 +1140,7 @@ export interface CorrectionRequest {
   items?: Array<{ catalog_id: number; qty: number; refund_method?: string; refund_amount?: number }>
   direction?: string
   qty_kembali?: number
+  refund_confirmed?: boolean
 }
 export interface CorrectionResponse {
   ok: true
@@ -1219,6 +1225,7 @@ export function addCatalog(payload: {
 export function updateCatalog(payload: {
   id: number; name: string; price: number; is_active: number
   stock_mode?: string | null; category_id?: number | null
+  type?: string; unit?: string
 }): Promise<{ ok: true } | null> {
   return apiPost<{ ok: true }>('/catalog', { action: 'update', ...payload })
 }
@@ -1286,8 +1293,8 @@ export function recountStockDiscrepancy(
     note,
   })
 }
-export function listCorrections(): Promise<CorrectionListResponse | null> {
-  return apiPost<CorrectionListResponse>('/correction', { action: 'list' })
+export function listCorrections(request: { limit?: number; offset?: number; q?: string; act?: string } = {}): Promise<CorrectionListResponse | null> {
+  return apiPost<CorrectionListResponse>('/correction', { action: 'list', ...request })
 }
 export function createCorrection(request: CorrectionRequest): Promise<CorrectionResponse | null> {
   return apiPost<CorrectionResponse>('/correction', request)

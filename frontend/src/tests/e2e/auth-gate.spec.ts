@@ -1,4 +1,4 @@
-import { test, expect, digest, login, openLogout, routeFor, submit } from './support'
+import { test, expect, digest, login, openLogout, routeFor, submit, fixturePassword } from './support'
 
 for (const role of ['owner', 'kasir'] as const) {
   test.describe(role, () => {
@@ -33,7 +33,7 @@ test('invalid credentials leave a usable form; retry succeeds', async ({ page })
   await page.goto('/login')
   expect((await submit(page, 'e2e.kasir', 'incorrect')).status()).toBe(401)
   await expect(page.getByText(/kata sandi.*(salah|tidak sesuai)/i)).toBeVisible()
-  expect((await submit(page, 'e2e.kasir', 'kasir_pass_test_fixture_2026')).status()).toBe(200)
+  expect((await submit(page, 'e2e.kasir', fixturePassword('kasir'))).status()).toBe(200)
   await expect(page).toHaveURL(/(?<!owner)\/dashboard$/)
 })
 test('actual rate limiting rejects repeated invalid logins', async ({ page }) => {

@@ -47,4 +47,10 @@ describe('AppShell — F2-UI-07 viewport-aware desktop shell', () => {
     render(<MemoryRouter initialEntries={['/dashboard']}><AppShell role="kasir" userName="Kasir Pagi" branch="Cabang Plaju" onLogout={vi.fn()} /></MemoryRouter>)
     expect(screen.queryByText(/SCR-/)).not.toBeInTheDocument()
   })
+
+  it('hides the unavailable Riwayat (Segera) menu for owners', () => {
+    render(<MemoryRouter initialEntries={['/owner/dashboard']}><AppShell role="owner" userName="Oni" branch="Cabang Plaju" onLogout={vi.fn()} /></MemoryRouter>)
+    expect(screen.queryByText('Riwayat (Segera)')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^Riwayat$/ })).not.toBeInTheDocument()
+  })
 })

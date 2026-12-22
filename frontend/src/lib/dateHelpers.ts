@@ -28,7 +28,7 @@ export function periodRequest(value: PeriodOption) {
       const d = new Date(); d.setDate(d.getDate() - 1);
       return { date: d.toLocaleString('sv-SE', { timeZone: WIB_ZONE }).slice(0, 10) };
     }
-    case 'last7days': return { date: last7DaysWIB()[0] };
+    case 'last7days': return { date_from: last7DaysWIB()[0], date_to: today };
     default: return { period: today.slice(0, 7) };
   }
 }
