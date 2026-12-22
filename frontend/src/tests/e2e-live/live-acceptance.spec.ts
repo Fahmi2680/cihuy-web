@@ -10,7 +10,7 @@ type Control = (op: string, arg?: unknown) => Promise<unknown>
 
 const EVIDENCE = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../../../docs/evidence/live-acceptance-retest-2026-12-19',
+  '../../../../.local/playwright/screenshots/live-acceptance-retest-2026-12-19',
 )
 fs.mkdirSync(EVIDENCE, { recursive: true })
 

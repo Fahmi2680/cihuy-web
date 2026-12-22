@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 // Spins its own Vite+backend via support.ts; never touches the user's live 5173/8780.
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..')
 const PHASE = process.env.F2_UI07_PHASE || 'after' // 'before' | 'after'
-const SCREEN_DIR = path.join(process.env.CIHUY_E2E_SCREEN_DIR || path.join(REPO_ROOT, 'docs', 'evidence', 'f2-manual-uat', 'screenshots'), 'f2-ui07', PHASE)
+const SCREEN_DIR = path.join(process.env.CIHUY_E2E_SCREEN_DIR || path.join(REPO_ROOT, '.local', 'playwright', 'screenshots', 'f2-manual-uat', 'screenshots'), 'f2-ui07', PHASE)
 fs.mkdirSync(SCREEN_DIR, { recursive: true })
 
 const DESKTOP: [number, number][] = [

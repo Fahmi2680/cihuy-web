@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..')
-const SCREEN_DIR = path.join(process.env.CIHUY_E2E_SCREEN_DIR || path.join(REPO_ROOT, 'docs', 'evidence', 'f2-manual-uat', 'screenshots'), 'login')
+const SCREEN_DIR = path.join(process.env.CIHUY_E2E_SCREEN_DIR || path.join(REPO_ROOT, '.local', 'playwright', 'screenshots', 'f2-manual-uat', 'screenshots'), 'login')
 fs.mkdirSync(SCREEN_DIR, { recursive: true })
 
 const WIDTHS = [1440, 768, 390, 320]

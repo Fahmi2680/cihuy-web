@@ -4,7 +4,7 @@ import { test, expect, login } from './support'
 import path from 'node:path'
 
 import { fileURLToPath } from 'node:url'
-const SCREENS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../docs/evidence/f3/screens')
+const SCREENS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../.local/playwright/screenshots/f3/screens')
 import { mkdirSync } from 'node:fs'
 mkdirSync(SCREENS, { recursive: true })
 

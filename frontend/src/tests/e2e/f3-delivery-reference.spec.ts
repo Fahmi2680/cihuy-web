@@ -7,7 +7,7 @@ const KRM = /^KRM-\d{8}-\d{2,}$/
 
 /** Bukti ENH-01 masuk direktori khusus baru; tidak pernah menimpa bukti historis. */
 async function captureEnh01(page: import('@playwright/test').Page, name: string) {
-  const target = path.join(frontend, '../docs/evidence/f3-enh01', `${name}.png`)
+  const target = path.join(frontend, '../.local/playwright/screenshots/f3-enh01', `${name}.png`)
   await mkdir(path.dirname(target), { recursive: true })
   await page.evaluate(() => document.fonts.ready.then(() => true))
   await page.screenshot({ path: target, animations: 'disabled' })

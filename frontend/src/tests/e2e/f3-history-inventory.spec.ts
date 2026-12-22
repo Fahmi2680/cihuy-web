@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 const EVIDENCE = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../../../docs/evidence/f9-remediation/modal',
+  '../../../../.local/playwright/screenshots/f9-remediation/modal',
 )
 mkdirSync(EVIDENCE, { recursive: true })
 

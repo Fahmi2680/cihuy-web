@@ -671,13 +671,13 @@ def _testing_fingerprint(duty_id, items, method, cash, qr, received, seller):
         return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
-def _make_corrections(d, rng: random.Random, candidates: list[dict], stock: dict[int, int]) -> int:
-    if len(candidates) < 48:
-        raise SystemExit("Kandidat koreksi tidak cukup untuk target 48 retur/refund.")
+def _make_corrections(d, rng: random.Random, candidates: list[dict], stock: dict[int, int], count: int) -> int:
+    if len(candidates) < count:
+        raise SystemExit(f"Kandidat koreksi tidak cukup untuk target {count} retur/refund.")
     # Spread choices across the year.
     ordered = sorted(candidates, key=lambda s: s["created"])
-    step = max(1, len(ordered) // 48)
-    chosen = [ordered[i * step] for i in range(48)]
+    step = max(1, len(ordered) // count)
+    chosen = [ordered[i * step] for i in range(count)]
     # Interleave full cancellation (batal) and partial return (retur).
     created_count = 0
     for idx, sale in enumerate(chosen):
@@ -950,7 +950,9 @@ def _create_backup_link(db: Path) -> str:
         return "failed"
 
 
-def seed(db: Path, rng: random.Random, force: bool, password: str) -> dict:
+def seed(db: Path, rng: random.Random, force: bool, password: str, *, correction_count: int = 48) -> dict:
+    if correction_count < 1:
+        raise ValueError("Jumlah koreksi harus positif.")
     os.environ["CIHUY_DEV_MODE"] = "false"
     os.environ["CIHUY_TEST_MODE"] = "false"
 
@@ -1227,7 +1229,7 @@ def seed(db: Path, rng: random.Random, force: bool, password: str) -> dict:
                     ),
                 )
 
-        corrections_count = _make_corrections(d, rng, correction_candidates, stock)
+        corrections_count = _make_corrections(d, rng, correction_candidates, stock, correction_count)
         qris_evidence_count = _create_qris_evidence(d, rng, qris_sales, qris_dir)
         recon_headers, recon_events = _create_qris_reconciliations(d, rng)
         rejected_count = _create_rejected_attempts(d, rng)

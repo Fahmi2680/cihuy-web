@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, login, test } from './support'
 
-const OUT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../docs/evidence/f3-manual-uat/corrections')
+const OUT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../.local/playwright/screenshots/f3-manual-uat/corrections')
 mkdirSync(OUT_DIR, { recursive: true })
 
 async function snap(page: Page, name: string) {

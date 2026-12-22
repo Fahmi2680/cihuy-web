@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test'
 
-const runRoot = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.BB_RUN_ROOT
+const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env
+const runRoot = env?.BB_RUN_ROOT
 
 if (!runRoot) {
   throw new Error('BB_RUN_ROOT environment variable is required')
@@ -8,6 +9,7 @@ if (!runRoot) {
 
 export default defineConfig({
   testDir: './src/tests/e2e-blackbox',
+  testMatch: /[\\/]e2e-blackbox[\\/]bb-[^\\/]+\.spec\.ts$/,
   workers: 1,
   fullyParallel: false,
   retries: 0,
@@ -15,11 +17,11 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: [
     ['list'],
-    ['json', { output: `${runRoot}/playwright-results.json` }],
+    ['json', { outputFile: `${runRoot}/playwright-results.json` }],
   ],
   use: {
     browserName: 'chromium',
-    baseURL: 'http://127.0.0.1:54173',
+    baseURL: `http://127.0.0.1:${env?.BB_PORT ?? '54173'}`,
     viewport: { width: 1440, height: 900 },
     deviceScaleFactor: 1,
     launchOptions: { args: ['--host-resolver-rules=MAP localhost 127.0.0.1'] },

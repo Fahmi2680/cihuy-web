@@ -45,7 +45,7 @@ test.describe('BB-04 katalog dan foto produk', () => {
       mimeType: 'image/png',
       buffer: Buffer.from(pngBase64, 'base64'),
     })
-    await expect(photoDialog.getByText(/Foto produk berhasil disimpan|foto produk tersimpan/i)).toBeVisible({ timeout: 10_000 })
+    await expect(photoDialog.getByText('Foto produk tersimpan.', { exact: true })).toBeVisible({ timeout: 10_000 })
     await photoDialog.getByRole('button', { name: 'Tutup', exact: true }).click()
     await expect(photoDialog).toBeHidden()
     await shot(page, 'BB-04-001', 'PROCESS')
