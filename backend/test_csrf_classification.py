@@ -20,6 +20,7 @@ from . import schema as backend_schema
 from . import csrf as csrf_store
 from . import server as web
 from .database import DEFAULT_TEST_DIR, connect_validated
+from .auth import reset_rate_limiter
 
 ORIGIN = "http://localhost:54173"
 WRONG = "synthetic-wrong-value"
@@ -81,6 +82,7 @@ class CsrfClassificationTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory(prefix="r05-csrf-", dir=DEFAULT_TEST_DIR)
         self.addCleanup(directory.cleanup)
         self.db = Path(directory.name) / "csrf.sqlite"
+        reset_rate_limiter()
 
     def _login_cookie(self, httpd, user):
         status, body, cookies = _request(httpd, "GET", "csrf-token")

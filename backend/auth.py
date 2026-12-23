@@ -24,8 +24,10 @@ import threading
 import time
 from contextlib import closing
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
+from .rbac import AuthContext, require_role
 from .database import connect_validated, resolve_database_path
 
 PBKDF2_ITERATIONS = 600_000
@@ -68,6 +70,14 @@ def _clear_failures(username: str) -> None:
     """Clear failure records after a successful login."""
     with _login_failures_lock:
         _login_failures.pop(username, None)
+
+
+def reset_rate_limiter() -> None:
+    """Reset all rate limiter state. For test isolation only."""
+    with _login_failures_lock:
+        _login_failures.clear()
+    with _password_failures_lock:
+        _password_failures.clear()
 
 
 @dataclass
@@ -123,14 +133,19 @@ def authenticate(
         _record_failure(username)
         return AuthResult(ok=False, error="Akun tidak aktif", status=403)
 
-    # Successful login — clear failure records and create session.
-    _clear_failures(username)
-
     session_token = secrets.token_urlsafe(32)
     digest = hashlib.sha256(session_token.encode()).hexdigest()
     expires_at = int(time.time()) + 12 * 3600  # 12 hours
 
     with closing(connect_validated(db_path)) as d:
+        # PBKDF2 berjalan di luar transaksi. Jangan terbitkan sesi bila
+        # kata sandi berubah selama verifikasi (termasuk reset oleh owner).
+        d.execute("BEGIN IMMEDIATE")
+        fresh = d.execute("SELECT * FROM cashier WHERE user=?", (username,)).fetchone()
+        if not fresh or not fresh["is_active"] or fresh["salt"] != row["salt"] or not hmac.compare_digest(
+            fresh["hash"], row["hash"]
+        ):
+            return AuthResult(False, error="Nama akun atau kata sandi salah", status=401)
         # Rotate session identity: delete any existing sessions for this user
         # to prevent session fixation, then insert the new one.
         d.execute("delete from session where user=?", (username,))
@@ -139,13 +154,85 @@ def authenticate(
         )
         d.commit()
 
+    _clear_failures(username)
     return AuthResult(
         ok=True,
         user=username,
-        role=row["role"],
+        role=fresh["role"],
         session_token=session_token,
         session_expires_at=expires_at,
     )
+
+
+# Terpisah dari login: masuk ulang tidak menghapus batas verifikasi.
+# BEGIN IMMEDIATE menserialisasi pemeriksaan dan pencatatan untuk DB yang sama.
+_password_failures: dict[tuple[Path, str], list[float]] = {}
+_password_failures_lock = threading.Lock()
+
+
+def update_password(db_path: str | Path, token: str, user: str, op: str, body: dict) -> AuthResult:
+    """Periksa kembali sesi dan hak akses dalam transaksi pencabutan sesi."""
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    with closing(connect_validated(db_path)) as d, d:
+        d.execute("BEGIN IMMEDIATE")
+        actor = d.execute(
+            "SELECT c.* FROM session s JOIN cashier c ON s.user=c.user "
+            "WHERE s.digest=? AND s.expires>? AND c.user=? AND c.is_active=1",
+            (digest, int(time.time()), user),
+        ).fetchone()
+        if not actor:
+            return AuthResult(False, error="Sesi tidak berlaku", status=401)
+        try:
+            require_role(AuthContext(user, actor["role"]), op)
+        except PermissionError:
+            return AuthResult(False, error="Akses ditolak", status=403)
+
+        fields = {"current_password", "new_password", "confirm_password"}
+        if op == "password-reset":
+            fields.add("target_user")
+        invalid = AuthResult(False, error="Data kata sandi tidak valid", status=400)
+        if set(body) != fields or not all(isinstance(v, str) and v.strip() for v in body.values()):
+            return invalid
+        current, new = body["current_password"], body["new_password"]
+        if len(current) > 128 or not 12 <= len(new) <= 128 or new != body["confirm_password"]:
+            return invalid
+        try:
+            for value in body.values():
+                value.encode()
+        except UnicodeError:
+            return invalid
+        key = (Path(db_path).resolve(), user)
+        now = time.monotonic()
+        # Lock covers check + PBKDF2 verification + failure record so concurrent
+        # attempts cannot all pass the threshold before failures are recorded.
+        with _password_failures_lock:
+            failures = [t for t in _password_failures.get(key, ())
+                        if now - t < LOGIN_RATE_LIMIT_WINDOW_SECONDS]
+            if len(failures) >= LOGIN_RATE_LIMIT_ATTEMPTS:
+                return AuthResult(False, error="Terlalu banyak percobaan. Coba lagi nanti.", status=429)
+            if not hmac.compare_digest(password_hash(current, actor["salt"]), actor["hash"]):
+                _password_failures[key] = failures + [now]
+                return AuthResult(False, error="Kata sandi saat ini salah", status=400)
+            _password_failures.pop(key, None)
+        if new == current:
+            return invalid
+
+        target = user
+        if op == "password-reset":
+            target = body["target_user"]
+            account = d.execute("SELECT role,salt,hash FROM cashier WHERE user=?", (target,)).fetchone()
+            if not account:
+                return invalid
+            if account["role"] != "kasir":
+                return AuthResult(False, error="Hanya kata sandi kasir yang dapat diatur ulang", status=403)
+            if hmac.compare_digest(password_hash(new, account["salt"]), account["hash"]):
+                return invalid
+
+        salt = secrets.token_bytes(16)
+        d.execute("UPDATE cashier SET salt=?, hash=? WHERE user=?",
+                  (salt, password_hash(new, salt), target))
+        d.execute("DELETE FROM session WHERE user=?", (target,))
+    return AuthResult(True)
 
 
 def revoke_session(db_path: str | Path, session_token: str) -> None:

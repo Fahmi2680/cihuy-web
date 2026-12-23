@@ -18,6 +18,7 @@ from . import csrf, server as web
 from .database import DEFAULT_TEST_DIR, connect_validated
 from . import schema as backend_schema
 from .schema import initialize_database
+from .auth import reset_rate_limiter
 
 ORIGIN = 'http://localhost:54173'  # Nilai header saja; koneksi hanya ke port milik tes.
 
@@ -77,6 +78,7 @@ class F1Preflight(unittest.TestCase):
         directory = tempfile.TemporaryDirectory(prefix='f3-guard-', dir=DEFAULT_TEST_DIR)
         self.addCleanup(directory.cleanup)
         self.db = Path(directory.name) / 'web.sqlite'
+        reset_rate_limiter()
 
     def bootstrap(self, httpd):
         status, body, cookies = request(httpd, 'GET', 'csrf-token')

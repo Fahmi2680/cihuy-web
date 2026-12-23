@@ -18,10 +18,7 @@ from backend import schema
 from backend.database import DEFAULT_TEST_DIR, connect_validated
 from backend.test_f3_ext_migration import (
     ORIGIN,
-    ExtMigrationTests,
     _ExtBase,
-    _get_cookie,
-    _http_req,
     _mode,
     _site,
 )

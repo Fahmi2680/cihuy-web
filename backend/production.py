@@ -8,6 +8,9 @@ are all in-process.
 The database path and media directories must be below an explicit
 production root (``CIHUY_DATA_ROOT`` / ``--data-root``, default ``/data`` in
 the Docker entrypoint). This is the P0-2 production path policy.
+
+Schema version 7 (v7) is used for production initialization via
+``initialize_database(..., schema_version=7, production=True)``.
 """
 
 from __future__ import annotations
@@ -364,7 +367,7 @@ def main(argv: list[str] | None = None) -> int:
         # Validate/create storage before opening or creating the database, so a
         # media permission failure cannot leave a new database behind.
         _ensure_runtime_dirs(db_path, root)
-        initialize_database(db_path, schema_version=SCHEMA_VERSION)
+        initialize_database(db_path, schema_version=SCHEMA_VERSION, production=True)
         port = _resolve_port(args.port)
     except (ValueError, OSError, PermissionError) as exc:
         print(f"startup configuration failed: {exc}", file=sys.stderr, flush=True)

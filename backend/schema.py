@@ -271,7 +271,7 @@ def _finish_v5(d, target_version):
         d.execute("pragma user_version=5")
 
 
-def upgrade(d, assets, target_version=5):
+def upgrade(d, assets, target_version=5, *, production=False):
     """Run the schema upgrade through the requested technical version.
 
     target_version 5 preserves the F3 baseline; 6 applies F4/F5; 7 adds F6
@@ -283,6 +283,17 @@ def upgrade(d, assets, target_version=5):
     with d:
         d.execute("BEGIN IMMEDIATE")
         version = scalar(d, "pragma user_version")
+        if production:
+            if target_version != 7:
+                raise MigrationError("Production requires v7")
+            if version == 7:
+                _apply_initial_inventory_extension(d)
+                _validate_f6(d)
+                return
+            if version != 0:
+                raise MigrationError(f"Production database already initialized (version {version})")
+            if scalar(d, "select count(*) from sqlite_master"):
+                raise MigrationError("Production initialization refused: non-pristine schema")
         # Preflight F3-EXT: satu titik bersama ketiga jalur, sebelum dispatch
         # dan sebelum _apply_* mana pun mengubah schema/data (plan §5 langkah 0).
         _preflight_f3_ext(d)
@@ -384,6 +395,9 @@ def upgrade(d, assets, target_version=5):
         _apply_f3_enh01(d)
         _apply_f3_ext(d)
         _finish_v5(d, target_version)
+        if production:
+            # Satu transaksi dengan pemeriksaan basis kosong dan migrasi v7.
+            _production_defaults(d)
 
 
 def _apply_f3_r02(d):
@@ -1101,15 +1115,64 @@ def _apply_f6_extension(d):
     # Keep the summary view aligned with authoritative sale_item totals.
     d.execute("drop view if exists summary")
     d.execute(_SUMMARY_VIEW_SQL)
+    _apply_initial_inventory_extension(d)
     d.execute(
         "create table if not exists f6_schema_marker(revision integer primary key check(revision=1))"
     )
     d.execute("insert or ignore into f6_schema_marker values(?)", (F6_SCHEMA_REVISION,))
 
 
+def _apply_initial_inventory_extension(d):
+    """Tabel aditif v7 untuk saldo awal production dan penanda asal.
+
+    Technical version tetap 7. Tabel production_origin_marker hanya diisi oleh
+    jalur initialisasi production baru; database legacy tidak pernah mendapat
+    baris origin sehingga tidak dapat memakai saldo awal.
+    """
+    d.execute(
+        """create table if not exists production_origin_marker(
+            branch_id text primary key,
+            initialized_at text not null default current_timestamp
+        )"""
+    )
+    d.execute(
+        """create table if not exists initial_inventory_balance(
+            branch_id text primary key,
+            operation_id text not null unique,
+            payload_fingerprint text not null,
+            initialized_at text not null default current_timestamp,
+            initialized_by text not null references cashier(user),
+            reason text not null check(length(trim(reason)) > 0),
+            item_count integer not null check(item_count > 0),
+            total_quantity integer not null check(total_quantity >= 0)
+        )"""
+    )
+
+
+def _validate_initial_inventory(d):
+    tables = {r[0] for r in d.execute("select name from sqlite_master where type='table'")}
+    required = {"production_origin_marker", "initial_inventory_balance"}
+    if not required <= tables:
+        raise MigrationError("Initial inventory tables missing")
+    if scalar(d, "select count(*) from production_origin_marker where branch_id<>'PLAJU'") or scalar(
+        d, "select count(*) from production_origin_marker"
+    ) > 1:
+        raise MigrationError("production_origin_marker branch invariant violated")
+    if scalar(d, "select count(*) from initial_inventory_balance where branch_id<>'PLAJU'"):
+        raise MigrationError("initial_inventory_balance branch invariant violated")
+    if scalar(
+        d,
+        "select count(*) from initial_inventory_balance where trim(operation_id)='' "
+        "or trim(payload_fingerprint)='' or trim(initialized_by)='' "
+        "or trim(reason)='' or item_count<=0 or total_quantity<0",
+    ):
+        raise MigrationError("initial_inventory_balance metadata invariant violated")
+
+
 def _validate_f6(d):
     """Validate F5 invariants plus F6 reconciliation/evidence objects."""
     _validate_v6(d)
+    _validate_initial_inventory(d)
     marker = scalar(d, "select revision from f6_schema_marker")
     if marker != F6_SCHEMA_REVISION:
         raise MigrationError("f6_schema_marker revision missing or unknown")
@@ -1546,7 +1609,9 @@ OBJECTS = (
 )
 
 
-def initialize_database(db_path: str | Path, schema_version: int = 5) -> None:
+def initialize_database(
+    db_path: str | Path, schema_version: int = 5, production: bool = False
+) -> None:
     """Initialize the schema for a database file.
 
     Creates the schema assets directory from the Android SQL assets (read-only
@@ -1554,10 +1619,22 @@ def initialize_database(db_path: str | Path, schema_version: int = 5) -> None:
     accounts) are inserted only in development/test mode — never in production.
 
     schema_version=5 preserves the F3 baseline; 6 applies the F4 v4.2
-    rejected_uuid/idempotency migration. The production server uses 6.
+    rejected_uuid/idempotency migration. The production server uses v7.
+
+    Production mode (production=True):
+    - Requires explicit call from production entrypoint
+    - Rejects CIHUY_DEV_MODE/CIHUY_TEST_MODE
+    - Only initializes a truly fresh database: version 0 AND pristine empty
+      schema (no user tables) under BEGIN IMMEDIATE
+    - Applies v7 schema directly with PLAJU branch, Dimsum/Lainnya categories,
+      five draft packages (0-4) linked to internal component 5 (qty 8),
+      ID5 active internal zero stock, no synthetic activity or accounts
+    - Idempotent on restart: no re-initialization on existing v7 database
+    - Fails closed on malformed or non-pristine schemas
 
     Raises:
-        MigrationError: If the schema cannot be verified.
+        MigrationError: If the schema cannot be verified or production
+            preconditions are not met.
         ValueError: If the database path is unsafe.
     """
     resolved = resolve_database_path(db_path)
@@ -1566,15 +1643,55 @@ def initialize_database(db_path: str | Path, schema_version: int = 5) -> None:
     # Copy SQL assets read-only into the backend for local use.
     _copy_schema_assets()
 
-    with closing(connect_validated(resolved)) as d:
-        upgrade(d, ASSETS_DIR, schema_version)
+    if production:
+        _initialize_production(resolved, schema_version)
+    else:
+        with closing(connect_validated(resolved)) as d:
+            upgrade(d, ASSETS_DIR, schema_version)
 
-    # Insert synthetic test fixtures only in development/test mode.
-    # Production mode must not silently create default accounts.
+        # Insert synthetic test fixtures only in development/test mode.
+        # Production mode must not silently create default accounts.
+        dev_mode = os.environ.get("CIHUY_DEV_MODE", "false").lower() == "true"
+        test_mode = os.environ.get("CIHUY_TEST_MODE", "false").lower() == "true"
+        if dev_mode or test_mode:
+            _insert_fixtures(resolved)
+
+
+def _initialize_production(db_path: Path, schema_version: int) -> None:
+    """Initialize a fresh production database at schema_version (must be 7).
+
+    Preconditions:
+    - CIHUY_DEV_MODE and CIHUY_TEST_MODE must be false
+    - Database must be version 0 with no user tables (pristine) for fresh init
+    - Existing v7 databases are a no-op (no reinit on restart)
+    - Applied under BEGIN IMMEDIATE; fails closed on any anomaly
+    """
+    if schema_version != 7:
+        raise MigrationError("Production initialization requires schema_version=7")
+
     dev_mode = os.environ.get("CIHUY_DEV_MODE", "false").lower() == "true"
     test_mode = os.environ.get("CIHUY_TEST_MODE", "false").lower() == "true"
     if dev_mode or test_mode:
-        _insert_fixtures(resolved)
+        raise MigrationError("Production initialization rejected: CIHUY_DEV_MODE/CIHUY_TEST_MODE must be false")
+
+    with closing(connect_validated(db_path)) as d:
+        upgrade(d, ASSETS_DIR, 7, production=True)
+
+
+def _production_defaults(d):
+    """Hanya untuk volume kosong; tolak data tak terduga, jangan hapus riwayat."""
+    if scalar(d, "select count(*) from cashier") or scalar(d, "select count(*) from stock_movement") != 1:
+        raise MigrationError("Unexpected production seed")
+    for name in ("Dimsum", "Lainnya"):
+        d.execute("insert or ignore into product_category(name, is_active) values(?, 1)", (name,))
+    drafts = d.execute("""update catalog set is_active=0, stock_mode='shared_pool',
+        category_id=(select id from product_category where name='Dimsum' and is_active=1)
+        where id between 0 and 4 and is_internal=0""")
+    opening = d.execute("""update stock_movement set quantity=0
+        where branch_id='PLAJU' and catalog_id=5 and type='awal' and quantity=75""")
+    if drafts.rowcount != 5 or opening.rowcount != 1:
+        raise MigrationError("Unexpected production catalog or stock")
+    d.execute("insert into production_origin_marker(branch_id) values('PLAJU')")
 
 
 def _copy_schema_assets() -> None:

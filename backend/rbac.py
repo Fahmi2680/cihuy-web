@@ -44,6 +44,10 @@ VALID_ROLES = {ROLE_OWNER, ROLE_KASIR}
 # F3–F6 business operations (sale, delivery, catalog, open, close, etc.)
 # are intentionally NOT in this map — they remain unavailable in F1.
 OPERATION_PERMISSIONS: dict[str, frozenset[str]] = {
+    "initial-inventory": frozenset({ROLE_OWNER}),
+    "initial-inventory-balance": frozenset({ROLE_OWNER}),
+    "password-reset": frozenset({ROLE_OWNER}),
+    "password-change": frozenset({ROLE_OWNER, ROLE_KASIR}),
     "logout": frozenset({ROLE_OWNER, ROLE_KASIR}),
     "session": frozenset({ROLE_OWNER, ROLE_KASIR}),
     "csrf-token": frozenset({ROLE_OWNER, ROLE_KASIR}),
@@ -83,6 +87,7 @@ OPERATION_PERMISSIONS: dict[str, frozenset[str]] = {
 # Backward-compatible alias: owner-only operations.
 OWNER_ONLY_OPERATIONS = frozenset(
     {
+        "password-reset",
         "correction",
         "qr-reconciliation",
         "report",

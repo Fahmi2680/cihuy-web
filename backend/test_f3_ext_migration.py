@@ -19,6 +19,7 @@ from unittest.mock import patch
 from backend import schema
 from backend import server as web
 from backend.database import DEFAULT_TEST_DIR, connect_validated
+from backend.auth import reset_rate_limiter
 
 ORIGIN = "http://localhost:54173"
 
@@ -87,6 +88,7 @@ class _ExtBase(unittest.TestCase):
         self.enterContext(patch.object(schema, "_copy_schema_assets"))
         self.db = Path(self.tmp.name) / "ext.sqlite"
         self._httpd = None
+        reset_rate_limiter()
 
     def _dump(self):
         with closing(connect_validated(self.db)) as d:

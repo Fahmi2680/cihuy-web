@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any, Optional
 from contextlib import closing
 
-from .auth import authenticate, revoke_session, validate_session
+from .auth import authenticate, revoke_session, update_password, validate_session
 from .csrf import (
     PREAUTH_COOKIE_NAME,
     SESSION_GUARD_HEADER,
@@ -52,7 +52,7 @@ from .csrf import (
 )
 from .dashboard import sales_report, dashboard_state
 from .database import connect_validated, resolve_database_path
-from . import f5, f6, f8, inventory
+from . import f5, f6, f8, inventory, initial_inventory
 from .schema import MigrationError, initialize_database, stock
 from .rbac import (
     OWNER_ONLY_OPERATIONS,
@@ -409,6 +409,30 @@ def _handle_login(handler: BaseHTTPRequestHandler) -> None:
         set_cookie=result.session_token,
         clear_preauth_cookie=True,
     )
+
+
+def _handle_password(handler: BaseHTTPRequestHandler, op: str) -> None:
+    context, failed = _auth_ctx(handler)
+    if failed or context is None:
+        return
+    db_path, actor = context
+    token = _get_session_token(handler)
+    if not token or not db_path:
+        _error_response(handler, 401, "Sesi tidak berlaku")
+        return
+    try:
+        body = _parse_json(handler)
+    except (ValueError, RecursionError):
+        _error_response(handler, 400, "Permintaan tidak valid")
+        return
+    result = update_password(db_path, token, actor["user"], op, body)
+    if not result.ok:
+        _error_response(handler, result.status, result.error or "Permintaan tidak valid")
+        return
+    changed_self = op == "password-change"
+    if changed_self:
+        clear_csrf_for_session(token)
+    _json_response(handler, 200, {"ok": True}, clear_cookie=changed_self)
 
 
 def _handle_logout(handler: BaseHTTPRequestHandler) -> None:
@@ -2545,9 +2569,44 @@ def _handle_inventory(handler: BaseHTTPRequestHandler) -> None:
     try:
         with closing(connect_validated(db_path)) as d:
             rows = inventory.inventory_rows(d)
-            _json_response(handler, 200, {"ok": True, "inventory": rows})
+            payload: dict[str, Any] = {"ok": True, "inventory": rows}
+            if ctx["role"] == ROLE_OWNER:
+                payload["initial_balance"] = initial_inventory.status(d)
+            _json_response(handler, 200, payload)
     except sqlite3.Error:
         _json_response(handler, 503, {"ok": False, "error": "Inventori tidak tersedia"})
+
+
+def _handle_initial_inventory(handler: BaseHTTPRequestHandler) -> None:
+    """POST /api/initial-inventory — one-time production opening balance (owner)."""
+    parsed, err = _auth_ctx(handler)
+    if err:
+        return
+    db_path, ctx = parsed
+    if ctx["role"] != ROLE_OWNER:
+        _json_response(handler, 403, {"ok": False, "error": "Akses ditolak; hanya owner"})
+        return
+    try:
+        body = _parse_json(handler)
+    except ValueError as exc:
+        _json_response(handler, 400, {"ok": False, "error": str(exc)})
+        return
+    if not isinstance(body, dict):
+        _json_response(handler, 400, {"ok": False, "error": "Data saldo awal tidak valid"})
+        return
+    action = body.get("action", "record" if "items" in body else "status")
+    try:
+        if action == "status":
+            with closing(connect_validated(db_path)) as d:
+                _json_response(handler, 200, {"ok": True, "initial_balance": initial_inventory.status(d)})
+            return
+        if action != "record":
+            _json_response(handler, 400, {"ok": False, "error": "action status atau record diperlukan"})
+            return
+        status, payload = initial_inventory.record(db_path, ctx, body)
+        _json_response(handler, status, payload)
+    except sqlite3.Error:
+        _json_response(handler, 503, {"ok": False, "error": "Saldo awal tidak tersedia"})
 
 
 def _handle_stock_discrepancy(handler: BaseHTTPRequestHandler) -> None:
@@ -3445,6 +3504,13 @@ class API(BaseHTTPRequestHandler):
             _handle_login(self)
             return
 
+        if op in ("password-change", "password-reset"):
+            if not _validate_origin(_get_origin(self)):
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
+                return
+            _handle_password(self, op)
+            return
+
         if op == "logout":
             # Logout: Origin validation, cookie + CSRF.
             origin = _get_origin(self)
@@ -3542,6 +3608,14 @@ class API(BaseHTTPRequestHandler):
                 self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
                 return
             _handle_inventory(self)
+            return
+
+        if op in ("initial-inventory", "initial-inventory-balance"):
+            origin = _get_origin(self)
+            if not _validate_origin(origin):
+                self._send_error(403, "Origin tidak diizinkan", code="invalid_origin", retryable=False)
+                return
+            _handle_initial_inventory(self)
             return
 
         if op == "stock-movement":

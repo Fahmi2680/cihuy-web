@@ -1,6 +1,5 @@
 """F2 dashboard HTTP regressions. Independently seeded, disposable web DBs only."""
 from contextlib import closing
-from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import http.client
 import json
@@ -9,10 +8,12 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 from .database import DEFAULT_TEST_DIR, connect_validated
 from backend import schema
 from .server import server
+from .auth import reset_rate_limiter
 
 WIB = timezone(timedelta(hours=7))
 
@@ -21,8 +22,8 @@ class DashboardTests(unittest.TestCase):
     def setUp(self):
         # Dashboard tests require synthetic fixture accounts; opt into dev/test
         # mode explicitly now that the secure default is non-development.
-        os.environ["CIHUY_DEV_MODE"] = "true"
-        os.environ["CIHUY_TEST_MODE"] = "true"
+        self.enterContext(patch.dict(os.environ, CIHUY_DEV_MODE="true", CIHUY_TEST_MODE="true"))
+        reset_rate_limiter()
         DEFAULT_TEST_DIR.mkdir(parents=True, exist_ok=True)
         tmp = tempfile.TemporaryDirectory(dir=DEFAULT_TEST_DIR, prefix='dashboard_')
         self.addCleanup(tmp.cleanup)
