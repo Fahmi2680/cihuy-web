@@ -14,7 +14,10 @@ import {
   type StockDiscrepancyItem,
   type InventoryRow,
   type DiscrepancyDetailResponse,
+  type InitialInventoryResponse,
+  type InitialInventoryStatus,
 } from '@/features/f3/api'
+import { InitialInventoryModal } from '@/features/owner/InitialInventoryModal'
 import { getState, isApiError, type StateResponse } from '@/api/client'
 import {
   Button,
@@ -124,6 +127,8 @@ export function InventoryPage() {
   const [recountNote, setRecountNote] = useState('')
   type InventoryTab = 'saldo' | 'selisih' | 'mutasi'
   const [tab, setTab] = useState<InventoryTab>('saldo')
+  const [initialBalance, setInitialBalance] = useState<InitialInventoryStatus | null>(null)
+  const [showInitialModal, setShowInitialModal] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -138,6 +143,7 @@ export function InventoryPage() {
       setMovements(mov?.stock_movement ?? [])
       setDiscrepancies(disc?.discrepancies ?? [])
       setInventory(inv?.inventory ?? [])
+      setInitialBalance(inv?.initial_balance ?? null)
       setPendingTotal(
         typeof disc?.pending_count === 'number' ? disc.pending_count : null,
       )
@@ -203,6 +209,16 @@ export function InventoryPage() {
       await load()
     },
     [closeDetail, load],
+  )
+
+  const afterInitialSuccess = useCallback(
+    async (result: InitialInventoryResponse) => {
+      setInitialBalance(result.initial_balance)
+      setShowInitialModal(false)
+      setNotice('Saldo awal berhasil dicatat.')
+      await load()
+    },
+    [load],
   )
 
   const submitApprove = async () => {
@@ -397,14 +413,36 @@ export function InventoryPage() {
           aria-labelledby="inventory-tab-saldo"
           className={sectionClass(tab === 'saldo')}
         >
-          <div className="flex items-center gap-gutter-sm">
+          <div className="flex flex-wrap items-center gap-gutter-sm">
             <h2 className="font-title text-title-lg">
               Saldo & Ketersediaan Stok
             </h2>
-            <span className="font-body text-body-sm text-on-surface-variant">
-              Hanya baca — tidak ada mutasi stok
+            <span className="min-w-0 flex-1 font-body text-body-sm text-on-surface-variant">
+              Saldo sistem; saldo awal hanya dapat dicatat satu kali
             </span>
+            {initialBalance?.eligible && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setShowInitialModal(true)}
+                data-testid="open-initial-inventory"
+              >
+                Catat Saldo Awal
+              </Button>
+            )}
           </div>
+          {initialBalance?.recorded && (
+            <Alert
+              title="Saldo awal telah dicatat"
+              variant="info"
+              message={`Dicatat oleh ${initialBalance.recorded_by ?? '—'} pada ${formatWib(initialBalance.recorded_at ?? undefined)} · ${initialBalance.item_count} produk · total ${initialBalance.total_quantity} unit.`}
+            />
+          )}
+          {initialBalance && !initialBalance.recorded && !initialBalance.eligible && (
+            <p className="font-body text-body-sm text-on-surface-variant">
+              {initialBalance.unavailable_reason ?? 'Saldo awal tidak tersedia karena aktivitas operasional sudah dimulai.'}
+            </p>
+          )}
           {inventory.length === 0 ? (
             <EmptyState
               icon="inventory_2"
@@ -1044,6 +1082,13 @@ export function InventoryPage() {
             )}
           </div>
         </div>
+      )}
+      {showInitialModal && initialBalance?.eligible && (
+        <InitialInventoryModal
+          initial={initialBalance}
+          onClose={() => setShowInitialModal(false)}
+          onSuccess={(result) => void afterInitialSuccess(result)}
+        />
       )}
     </div>
   )

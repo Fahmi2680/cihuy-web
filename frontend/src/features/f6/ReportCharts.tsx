@@ -170,8 +170,8 @@ function PaymentDonut({ tunai, qr }: { tunai: number; qr: number }) {
   const cashLength = total > 0 ? (cash / total) * circumference : 0
   const qrLength = total > 0 ? (qris / total) * circumference : 0
   return (
-    <div className="flex min-w-0 flex-col items-center gap-gutter-sm sm:flex-row sm:items-center sm:justify-center">
-      <svg viewBox="0 0 180 180" className="h-40 w-40 shrink-0" role="img" aria-label="Komposisi pembayaran tunai dan QRIS">
+    <div className="flex min-h-[220px] min-w-0 flex-1 flex-col items-center justify-center gap-gutter-sm sm:flex-row sm:items-center sm:justify-center">
+      <svg viewBox="0 0 180 180" className="h-52 w-52 shrink-0" role="img" aria-label="Komposisi pembayaran tunai dan QRIS">
         <circle cx="90" cy="90" r={radius} fill="none" stroke="#E4E4E7" strokeWidth={stroke} />
         {total > 0 && (
           <>
@@ -310,9 +310,6 @@ export function ReportChartsSection({ charts }: { charts?: ReportChartsData }) {
       <div className="flex flex-wrap items-end justify-between gap-gutter-sm">
         <div>
           <h2 className="font-title text-title-lg">Visualisasi laporan</h2>
-          <p className="font-body text-body-sm text-on-surface-variant">
-            Waktu Asia/Jakarta (WIB) • agregasi {granularityLabel} • sumber perhitungan backend F6
-          </p>
         </div>
       </div>
       <div className="grid min-w-0 grid-cols-1 gap-gutter-md lg:grid-cols-2">

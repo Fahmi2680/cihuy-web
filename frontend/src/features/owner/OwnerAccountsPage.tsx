@@ -15,6 +15,7 @@ import {
   StatusBadge,
   SummaryCard,
 } from '@/components/ui'
+import { PasswordModal } from '@/features/auth/PasswordModal'
 import { Header } from '@/components/layout/Header'
 
 const errorMessage = (error: unknown): string => {
@@ -37,6 +38,7 @@ export function OwnerAccountsPage() {
   const [role, setRole] = useState<'owner' | 'kasir'>('kasir')
   const [submitting, setSubmitting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [resetUser, setResetUser] = useState<string | null>(null)
   const [toggling, setToggling] = useState<string | null>(null)
 
   const load = useCallback(async () => {
@@ -210,11 +212,6 @@ export function OwnerAccountsPage() {
               Tambah akun
             </Button>
           </form>
-          <p className="font-body text-body-sm text-on-surface-variant">
-            Nonaktifkan akun hanya setelah shift aktifnya ditutup. Owner
-            terakhir yang aktif tidak dapat dinonaktifkan. Kata sandi tidak
-            ditampilkan setelah dibuat.
-          </p>
         </section>
 
         <section className="flex flex-col gap-gutter-sm">
@@ -282,6 +279,21 @@ export function OwnerAccountsPage() {
                         >
                           {row.is_active === 1 ? 'Nonaktifkan' : 'Aktifkan'}
                         </Button>
+                        {row.role === 'kasir' && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={toggling !== null || submitting}
+                            onClick={() => {
+                              setNotice(null)
+                              setActionError(null)
+                              setResetUser(row.user)
+                            }}
+                          >
+                            Reset Kata Sandi
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -295,6 +307,18 @@ export function OwnerAccountsPage() {
           </p>
         </section>
       </main>
+      {resetUser !== null && (
+        <PasswordModal
+          onClose={() => setResetUser(null)}
+          reset={{
+            user: resetUser,
+            onSuccess: () => {
+              setNotice(`Kata sandi ${resetUser} berhasil direset.`)
+              setResetUser(null)
+            },
+          }}
+        />
+      )}
     </div>
   )
 }

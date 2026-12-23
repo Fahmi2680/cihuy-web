@@ -6,6 +6,7 @@
 
 import { useState } from 'react'
 import { Outlet, NavLink } from 'react-router-dom'
+import { PasswordModal } from '@/features/auth/PasswordModal'
 import logo from '@/assets/logo.jpg'
 import { ResponsiveDrawer } from '@/components/ui/ResponsiveDrawer'
 import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog'
@@ -61,6 +62,29 @@ export function AppShell({
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [confirmLogout, setConfirmLogout] = useState(false)
   const items = NAV_ITEMS[role]
+  const [changingPassword, setChangingPassword] = useState(false)
+  const identity = (
+    <button
+      type="button"
+      aria-label="Ganti Kata Sandi"
+      title="Ganti Kata Sandi"
+      aria-haspopup="dialog"
+      onClick={() => { setDrawerOpen(false); setChangingPassword(true) }}
+      className="flex min-h-[44px] items-center gap-gutter-sm px-gutter-xs text-left rounded hover:bg-surface-container-low"
+    >
+      <span className="material-symbols-outlined w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0" aria-hidden="true">
+        {role === 'owner' ? 'verified_user' : 'person'}
+      </span>
+      <span className="flex flex-col flex-1 min-w-0">
+        <span className="font-label text-label-lg text-on-surface truncate">{userName}</span>
+        <span className="font-body text-body-sm text-on-surface-variant truncate">
+          {role === 'owner' ? 'Owner' : 'Kasir'} • {branch}
+        </span>
+      </span>
+      <span className="material-symbols-outlined text-[20px] text-outline" aria-hidden="true">key</span>
+    </button>
+  )
+
 
   return (
     <div className="h-[100dvh] w-full max-w-full flex flex-col lg:flex-row overflow-x-hidden">
@@ -134,19 +158,7 @@ export function AppShell({
           ))}
         </nav>
         <div className="p-gutter-md border-t border-border-outline-variant flex flex-col gap-gutter-sm shrink-0">
-          <div className="flex items-center gap-gutter-sm px-gutter-xs">
-            <div className="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                {role === 'owner' ? 'verified_user' : 'person'}
-              </span>
-            </div>
-            <div className="flex flex-col min-w-0">
-              <span className="font-label text-label-lg text-on-surface">{userName}</span>
-              <span className="font-body text-body-sm text-on-surface-variant">
-                {role === 'owner' ? 'Owner' : 'Kasir'} • {branch}
-              </span>
-            </div>
-          </div>
+          <div className="hidden lg:contents">{identity}</div>
           <button
             type="button"
             onClick={() => setConfirmLogout(true)}
@@ -207,6 +219,7 @@ export function AppShell({
             ))}
           </nav>
           <div className="p-gutter-md border-t border-border-outline-variant flex flex-col gap-gutter-sm mt-gutter-md">
+            {identity}
             <button
               type="button"
               onClick={() => { setConfirmLogout(true) }}
@@ -222,6 +235,8 @@ export function AppShell({
           </div>
         </div>
       </ResponsiveDrawer>
+
+      {changingPassword && <PasswordModal onClose={() => setChangingPassword(false)} />}
 
       <ConfirmationDialog
         data-testid="confirm-logout-dialog"

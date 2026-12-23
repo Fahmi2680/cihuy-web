@@ -33,6 +33,7 @@ let authStatus: AuthStatus = 'initializing'
 let listeners: Array<(s: AuthSession, status: AuthStatus) => void> = []
 let refreshTimer: ReturnType<typeof setTimeout> | null = null
 let initPromise: Promise<void> | null = null
+let sessionGeneration = 0
 let validating: Promise<AuthSession> | null = null
 
 /** Read current session token for CSRF-bound requests (kept in sync with client.ts). */
@@ -46,7 +47,7 @@ function startSessionRefresh() {
   if (refreshTimer) clearTimeout(refreshTimer)
   refreshTimer = setTimeout(async () => {
     await validateSession()
-    startSessionRefresh()
+    if (refreshTimer) startSessionRefresh()
   }, AUTO_REFRESH_INTERVAL_MS)
 }
 
@@ -68,9 +69,11 @@ export async function validateSession(): Promise<AuthSession> {
     // newer authentication state set by login or a newer refresh.
     return validating
   }
+  const generation = sessionGeneration
   validating = (async () => {
     try {
       const data = await apiGetSession(csrfToken)
+      if (generation !== sessionGeneration) return session
       if (data && data.ok) {
         csrfToken = data.csrf_token ?? csrfToken ?? null
         session = {
@@ -93,6 +96,7 @@ export async function validateSession(): Promise<AuthSession> {
         clearAuthState()
       }
     } catch (err: any) {
+      if (generation !== sessionGeneration) return session
       // Only confirmed invalid/expired/revoked responses invalidate authentication.
       if (isApiError(err) && (err.type === 'UNAUTHENTICATED' || err.type === 'EXPIRED_OR_REVOKED')) {
         session = {
@@ -111,7 +115,7 @@ export async function validateSession(): Promise<AuthSession> {
         session.loading = false
       }
     } finally {
-      validating = null
+      if (generation === sessionGeneration) validating = null
     }
     notify()
     return session
@@ -215,7 +219,15 @@ export async function signOut(): Promise<void> {
       throw err
     }
   }
-  // Only server-confirmed outcomes clear local state.
+  clearRevokedSession()
+}
+
+/** Logout and self password changes already revoke the session on the server. */
+export function clearRevokedSession(): void {
+  stopSessionRefresh()
+  sessionGeneration += 1
+  validating = null
+  csrfToken = null
   session = {
     user: '',
     role: null,

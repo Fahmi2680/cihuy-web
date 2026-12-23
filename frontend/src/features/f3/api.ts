@@ -30,6 +30,8 @@ import {
   listDeliveryHistory,
   getDeliveryDetail,
   listInventory,
+  getInitialInventoryStatus,
+  recordInitialInventory,
   canonicalDeliveryPayload,
   deliveryFingerprint,
 } from '@/api/client'
@@ -88,6 +90,11 @@ export type {
   DeliveryHistoryDetail,
   InventoryRow,
   InventoryResponse,
+  InitialInventoryProduct,
+  InitialInventoryItem,
+  InitialInventoryStatus,
+  InitialInventoryRequest,
+  InitialInventoryResponse,
 } from '@/api/client'
 
 export {
@@ -120,6 +127,8 @@ export {
   listDeliveryHistory,
   getDeliveryDetail,
   listInventory,
+  getInitialInventoryStatus,
+  recordInitialInventory,
   canonicalDeliveryPayload,
   deliveryFingerprint,
 }

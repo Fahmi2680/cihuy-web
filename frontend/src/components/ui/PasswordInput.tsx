@@ -6,6 +6,8 @@
 import { useState } from 'react'
 
 interface PasswordInputProps {
+  id?: string;
+  autoComplete?: 'current-password' | 'new-password';
   label?: string;
   placeholder?: string;
   value: string;
@@ -14,6 +16,8 @@ interface PasswordInputProps {
 }
 
 export function PasswordInput({
+  id,
+  autoComplete = 'current-password',
   label = 'Kata Sandi',
   placeholder = 'Masukkan kata sandi',
   value,
@@ -21,7 +25,8 @@ export function PasswordInput({
   required = false,
 }: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
-  const inputId = 'kata-sandi-input';
+  const inputId = id ?? 'kata-sandi-input';
+  const toggleLabel = id && label ? label[0].toLowerCase() + label.slice(1) : 'kata sandi';
 
   return (
     <div className="w-full flex flex-col gap-gutter-xs">
@@ -39,7 +44,7 @@ export function PasswordInput({
           type={visible ? 'text' : 'password'}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          autoComplete="current-password"
+          autoComplete={autoComplete}
           placeholder={placeholder}
           required={required}
           className="w-full min-h-[44px] pl-[44px] pr-[44px] py-gutter-sm rounded bg-surface-lowest border border-border-outline-variant text-body-md text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary"
@@ -47,8 +52,8 @@ export function PasswordInput({
         <button
           type="button"
           onClick={() => setVisible(!visible)}
-          aria-label={visible ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-          className="absolute right-gutter-sm p-gutter-xs text-outline hover:text-on-surface rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+          aria-label={`${visible ? 'Sembunyikan' : 'Tampilkan'} ${toggleLabel}`}
+          className="absolute right-0 min-h-[44px] min-w-[44px] p-gutter-xs text-outline hover:text-on-surface rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
         >
           <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
             {visible ? 'visibility_off' : 'visibility'}

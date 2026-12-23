@@ -1365,9 +1365,61 @@ export interface InventoryRow {
   case_status: string | null
   case_version: number | null
 }
-export interface InventoryResponse { ok: true; inventory: InventoryRow[] }
+export interface InitialInventoryProduct {
+  catalog_id: number
+  name: string
+  unit: string
+  is_internal: boolean
+}
+export interface InitialInventoryItem {
+  stock_movement_id: number
+  catalog_id: number
+  name: string
+  unit: string
+  quantity: number
+  actor: string
+  time: string
+  reason: string
+}
+export interface InitialInventoryStatus {
+  origin_initialized: boolean
+  recorded: boolean
+  eligible: boolean
+  recorded_at: string | null
+  recorded_by: string | null
+  reason: string | null
+  operation_id: string | null
+  item_count: number
+  total_quantity: number
+  items: InitialInventoryItem[]
+  products: InitialInventoryProduct[]
+  unavailable_reason: string | null
+}
+export interface InventoryResponse {
+  ok: true
+  inventory: InventoryRow[]
+  initial_balance?: InitialInventoryStatus
+}
+export interface InitialInventoryRequest {
+  operation_id: string
+  reason?: string
+  items: Array<{ catalog_id: number; quantity: number }>
+}
+export interface InitialInventoryResponse {
+  ok: true
+  duplicate?: boolean
+  initial_balance: InitialInventoryStatus
+}
 export function listInventory(): Promise<InventoryResponse | null> {
   return apiPost<InventoryResponse>('/inventory', { action: 'list' })
+}
+export function getInitialInventoryStatus(): Promise<InitialInventoryResponse | null> {
+  return apiPost<InitialInventoryResponse>('/initial-inventory', { action: 'status' })
+}
+export function recordInitialInventory(
+  payload: InitialInventoryRequest,
+): Promise<InitialInventoryResponse | null> {
+  return apiPost<InitialInventoryResponse>('/initial-inventory', { action: 'record', ...payload })
 }
 
 // R03: status read-only. Legacy {shift, ref, qty} dipertahankan selama
