@@ -1,4 +1,4 @@
-"""Jalankan 31 tes Black Box dengan DB dan server lokal terisolasi."""
+"""Jalankan 35 tes Black Box dengan DB dan server lokal terisolasi."""
 import argparse
 import json
 import os
@@ -62,8 +62,8 @@ def main() -> int:
             if result.returncode:
                 return result.returncode
             stats = json.loads((out / 'playwright-results.json').read_text(encoding='utf-8'))['stats']
-            if stats['expected'] != 31 or any(stats[k] for k in ('skipped', 'unexpected', 'flaky')):
-                raise SystemExit('Hasil tidak memenuhi syarat 31 tes lulus tanpa skip atau retry.')
+            if stats['expected'] != 35 or any(stats[k] for k in ('skipped', 'unexpected', 'flaky')):
+                raise SystemExit('Hasil tidak memenuhi syarat 35 tes lulus tanpa skip atau retry.')
             return 0
         finally:
             http.shutdown()

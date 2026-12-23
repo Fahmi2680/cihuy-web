@@ -68,6 +68,25 @@ def run(db):
             elif op == 'fixture-password':
                 from backend.schema import _fixture_password
                 result = {'owner': _fixture_password(db, 'owner'), 'kasir': _fixture_password(db, 'kasir')}
+            elif op == 'initial-fixture':
+                with closing(connect_validated(db)) as d, d:
+                    for table in (
+                        'qr_reconciliation_event', 'qr_payment_evidence', 'qr_reconciliation',
+                        'stock_discrepancy_event', 'stock_discrepancy', 'duty_inventory_count',
+                        'delivery_item', 'delivery', 'delivery_legacy',
+                        'delivery_reference_allocation', 'correction_item', 'correction',
+                        'sale_item', 'sale', 'duty', 'stock_movement',
+                        'initial_inventory_balance', 'production_origin_marker',
+                    ):
+                        d.execute(f'delete from {table}')
+                    d.execute(
+                        "insert into stock_movement(branch_id,catalog_id,type,quantity,actor,reason) "
+                        "values('PLAJU',5,'awal',0,'sistem','Stok awal gabungan dimsum')"
+                    )
+                    d.execute("insert into production_origin_marker(branch_id) values('PLAJU')")
+                    d.execute("update catalog set is_active=0, stock_mode='shared_pool' where id between 0 and 4")
+                    d.execute("update catalog set is_active=1, stock_mode='independent', is_internal=1 where id=5")
+                    result = {'ok': True}
             elif op == 'db-query':
                 with closing(connect_validated(db)) as d, d:
                     result = [list(row) for row in d.execute(arg['sql'], arg.get('args') or [])]
