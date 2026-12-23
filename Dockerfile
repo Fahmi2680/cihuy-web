@@ -25,6 +25,9 @@ RUN /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
     && /opt/venv/bin/pip install --no-cache-dir -r /app/backend/requirements.txt
 
 COPY backend /app/backend
+# Defense in depth: test/fixture modules must never enter the runtime image.
+RUN test -z "$(find /app/backend -type f \( -name 'test_*.py' -o -name '*_test.py' \) -print)" \
+    && test ! -e /app/backend/requirements-test.txt
 COPY --from=frontend-build /app/frontend/dist /app/frontend/dist
 # f8.pdf references this asset directly; keep the PDF logo available in runtime.
 COPY frontend/src/assets/logo.jpg /app/frontend/src/assets/logo.jpg

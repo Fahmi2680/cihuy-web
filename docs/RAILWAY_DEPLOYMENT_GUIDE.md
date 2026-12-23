@@ -99,12 +99,25 @@ Cek health 200 dengan `wal:true`, `media:true`, `storage:true`; uploads QRIS/pro
 
 1. Build image di CI/lokal; pastikan exit 0 dan tidak ada warning yang menyembunyikan error.
 2. Jalankan container dengan volume `/data` dan DB uji bersih (schema v7, tanpa fixture) di path uji; cek `/api/health` semua true dan `wal:true`.
-3. Cek `/`, `/owner/dashboard`, `/pos` 200 HTML; `/api/does-not-exist` 404 JSON; `/.env` 404; traversal raw 404.
-4. Login Owner dan Kasir dengan DB uji; cek cookie/session, CSRF, `/api/session`, RBAC owner/kasir.
-5. Kirim `SIGTERM`/stop; cek exit 0, log `shutting down`, proses tidak tinggal, port tidak listening.
-6. Deployment Railway preview/staging jika disiplin data: gunakan DB ephemeral/tujuan uji, bukan produksi; cek health dan static di URL HTTPS; pastikan `Secure` cookie aktif (HTTPS), CSRF/origin benar.
-7. Setelah P0-2, ulangi dengan volume production dan backup; P0-3 (backup/restore QRIS) telah diimplementasikan dan lolos test targeted, tetapi drill cutover/rollback pada Railway produksi belum dijalankan — jangan mengklaim deployment production/data-ready tanpa drill itu.
-8. Catat waktu build, start, health, request contoh, exit code stop, dan gambar/image digest.
+3. **Bootstrap Owner pertama** (sekali saja pada volume baru):
+   ```bash
+   # Di container yang mengakses volume /data yang sama
+   docker exec -it <container> python -m backend.bootstrap_owner
+   # Atau di Railway: gunakan `railway run` atau shell container
+   # Akan meminta username, lalu password dua kali (getpass pada TTY, tanpa echo)
+   # Password minimal 12 karakter; non-TTY hanya membaca stdin pipe/file tanpa echo
+   ```
+   Verifikasi: Owner dapat login ke `/owner/dashboard`.
+4. Cek `/`, `/owner/dashboard`, `/pos` 200 HTML; `/api/does-not-exist` 404 JSON; `/.env` 404; traversal raw 404.
+5. **Owner mencatat Saldo Awal sebelum Kasir membuka shift pertama**: buka Inventori → Saldo Stok → **Catat Saldo Awal**, isi jumlah fisik produk (0 secara eksplisit bila toko memang belum berstok), periksa ringkasan, lalu konfirmasi. Jangan membuka shift terlebih dahulu; setelah shift pertama, pencatatan saldo awal tidak tersedia lagi. Jika volume production schema v7 sudah ada sebelum rilis fitur ini, selesaikan migrasi eksplisit di bagian “Kompatibilitas database production v7 pre-rilis” sebelum langkah ini.
+6. Owner membuat akun Kasir melalui `/owner/accounts` (action: add, role: kasir).
+7. Kasir login, buka shift pertama setelah saldo awal Owner tercatat; isi hitung fisik sesuai saldo aktual. Jangan mencatat saldo awal sebagai kiriman fiktif.
+8. POS menampilkan produk aktif, transaksi pertama berhasil, stok berkurang sesuai komposisi.
+9. Kirim `SIGTERM`/stop; cek exit 0, log `shutting down`, proses tidak tinggal, port tidak listening.
+10. Restart container dengan volume yang sama; verifikasi Owner dan Kasir persist, data utuh.
+11. Deployment Railway preview/staging jika disiplin data: gunakan DB ephemeral/tujuan uji, bukan produksi; cek health dan static di URL HTTPS; pastikan `Secure` cookie aktif (HTTPS), CSRF/origin benar.
+12. Setelah P0-2, ulangi dengan volume production dan backup; P0-3 (backup/restore QRIS) telah diimplementasikan dan lolos test targeted, tetapi drill cutover/rollback pada Railway produksi belum dijalankan — jangan mengklaim deployment production/data-ready tanpa drill itu.
+13. Catat waktu build, start, health, request contoh, exit code stop, dan gambar/image digest.
 
 ## 5. Rollback
 
@@ -149,5 +162,37 @@ Cek health 200 dengan `wal:true`, `media:true`, `storage:true`; uploads QRIS/pro
 - [ ] Drill restore pada Railway (cutover/rollback) dengan backup verifikasi dari volume production — belum dilakukan.
 - [ ] `/` dan deep-link 200; `/api/unknown` 404 JSON; `/.env`/traversal 404.
 - [ ] Login Owner/Kasir + CSRF/RBAC di DB uji; production tanpa fixture.
+- [ ] Owner mencatat Saldo Awal **sebelum** Kasir membuka shift pertama; tombol hilang setelah tercatat.
+- [ ] Tidak ada `backend/test_*.py` atau kredensial fixture di runtime image (`podman/docker run ... find /app/backend -name 'test_*.py'` kosong).
 - [ ] `SIGTERM` exit 0, tidak ada proses yatim.
 - [ ] Tidak ada secret/password/fixture di repo/image.
+
+## Ganti, reset, dan pemulihan kata sandi
+
+Owner dan Kasir: pilih identitas akun di sidebar → Ganti Kata Sandi. Isi kata sandi saat ini, kata sandi baru (12–128 karakter, bukan spasi saja, berbeda dari sebelumnya) dan konfirmasi. Setelah disimpan, masuk kembali. Semua sesi akun tersebut dicabut.
+
+Owner: setelah memverifikasi identitas Kasir lewat kontak terdaftar, buka Manajemen Akun → Reset Kata Sandi pada akun Kasir yang tepat. Verifikasi dengan kata sandi Owner sendiri. Jangan gunakan kata sandi Owner sebagai kata sandi Kasir. Serahkan kata sandi baru melalui saluran rahasia terverifikasi dan minta Kasir segera menggantinya. Reset tidak menutup shift; masuk kembali dengan akun Kasir yang sama. Jika verifikasi dibatasi, tunggu hingga jendela pembatasan berakhir. Batas verifikasi berlaku per akun pelaksana dalam proses server, terpisah dari login.
+
+### Pemulihan Owner yang sudah ada (bukan bootstrap)
+
+1. Admin berwenang memeriksa permintaan terhadap daftar Owner yang telah disahkan, menghubungi kembali nomor terdaftar yang diperoleh secara independen dan meminta persetujuan penanggung jawab kedua. Jika identitas atau otorisasi meragukan, hentikan. Catat nomor tiket, waktu, admin, persetujuan dan hasil saja, tanpa rahasia.
+2. Gunakan terminal interaktif privat pada layanan produksi dengan volume yang sama, dari direktori aplikasi. Pastikan `CIHUY_DATA_ROOT` dan `CIHUY_DB_PATH` menunjuk ke volume dan berkas yang benar, schema v7, serta `CIHUY_DEV_MODE=false` dan `CIHUY_TEST_MODE=false`. Jangan gunakan shell lokal tanpa volume, salinan DB, perekaman terminal, pipe, variabel kata sandi atau argumen rahasia.
+3. Jalankan `python -m backend.recover_owner`. Masukkan nama pengguna Owner aktif, lalu kata sandi baru dua kali lewat prompt tersembunyi. CLI ini tidak membuat atau mengaktifkan akun, tidak mengganti peran, dan mencabut seluruh sesi target. Tidak ada tautan atau endpoint pemulihan publik. Jangan memakai `bootstrap_owner` untuk pemulihan.
+4. Konfirmasikan pencabutan sesi lama dan login baru kepada Owner melalui saluran terverifikasi. Jika admin mengetahui kata sandi pengganti, Owner harus langsung menggantinya sendiri. Jika gagal, periksa akun, status aktif dan volume; jangan mengubah tabel secara manual.
+
+### Saldo awal inventori sebelum shift pertama
+
+Setelah Owner pertama dibuat dan login, buka Inventori → Saldo Stok → **Catat Saldo Awal** sebelum membuka shift pertama. Fitur ini hanya tersedia untuk database production baru yang dibuat oleh entrypoint production (memiliki penanda origin), belum memiliki aktivitas operasional, dan belum pernah mencatat saldo awal. Database legacy atau database yang sudah memiliki shift/penjualan/kiriman tidak dapat memakai fitur ini dan tidak diinisialisasi ulang.
+
+Masukkan jumlah fisik untuk produk independent aktif (termasuk Stok Gabungan Dimsum ID 5) dalam satuan produk. Nol adalah nilai sah bila toko memang belum memiliki persediaan. Isi alasan/catatan opsional bila diperlukan (default “Saldo awal inventori”); ringkasan menampilkan total jumlah lintas produk tanpa konversi satuan. Periksa ringkasan pada dialog konfirmasi lalu simpan. Setelah berhasil, saldo sistem langsung bertambah, mutasi bertipe Stok awal terlihat di Riwayat Mutasi, dan tombol Catat Saldo Awal tidak tersedia lagi. Untuk database non-origin/legacy halaman menampilkan alasan mengapa tombol tidak tersedia dan tidak melakukan inisialisasi ulang. Restart, backup, dan restore mempertahankan saldo serta status. Jangan mencatat saldo awal sebagai kiriman fiktif atau mengubah tabel secara manual.
+
+### Kompatibilitas database production v7 pre-rilis
+
+Database production schema v7 yang dibuat oleh implementasi first-run sebelum penanda origin tidak otomatis mendapatkan `production_origin_marker` saat restart (fail-closed). Jangan reset, reseed, menghapus, atau membuat marker manual. Jika database tersebut benar-benar belum memiliki aktivitas operasional dan masih default production, admin dapat menjalankan migrasi eksplisit berikut pada volume yang sama:
+
+1. Hentikan service dan buat backup database yang terverifikasi. Pastikan `CIHUY_DATA_ROOT`, `CIHUY_DB_PATH`, `CIHUY_DEV_MODE=false`, dan `CIHUY_TEST_MODE=false` menunjuk volume production; jalankan dari direktori aplikasi pada terminal privat.
+2. Jalankan `python -m backend.migrate_production_origin --confirm`. Perintah memverifikasi bukti ketat: schema v7, tidak ada aktivitas operasional (shift/penjualan/kiriman/koreksi/selisih/QRIS), hanya satu mutasi awal sistem nol untuk ID 5, lima paket default `shared_pool` terhubung kategori Dimsum dengan komposisi 8, produk internal ID 5 aktif independent, dan kategori Dimsum/Lainnya aktif. Perintah hanya menambahkan `production_origin_marker` dalam satu transaksi; tidak mengubah akun, katalog, stok, atau riwayat.
+3. Jika verifikasi gagal (`OPERATIONAL_ACTIVITY`, `UNSAFE_STATE`, `UNSAFE_MOVEMENTS`, `UNSAFE_CATALOG`, `UNSAFE_CATEGORY`, `UNSAFE_COMPOSITION`, `UNSAFE_BRANCH`), migrasi ditolak dan database tidak diubah. Untuk database yang sudah beroperasi, jangan memaksakan marker: saldo awal historis tidak dapat direkonstruksi tanpa mutasi fiktif; pertahankan data, lanjutkan operasional normal (kiriman/koreksi sesuai kejadian), dan gunakan volume baru hanya untuk deployment baru bila diperlukan. Jangan memakai `git clean`/reset database untuk mengatasi ini.
+4. Setelah migrasi berhasil, restart service, login Owner, dan lanjutkan langkah 5 (Catat Saldo Awal) sebelum shift pertama.
+
+Database production baru yang dibuat oleh entrypoint production sudah memiliki origin marker dan tidak perlu menjalankan migrasi ini. Database legacy dev/test tanpa marker tetap ditolak permanen.

@@ -1284,3 +1284,26 @@ owner melihat seluruh cabang. Foto bukti tidak tersedia publik tanpa auth.
   `qr_payment_evidence`, `f6_schema_marker`.
 - Upgrade v5→v6→v7 aditif/transaksional/fail-closed; idempotent; data historis
   dipertahankan; test memakai fixture `.local/test/`, bukan database operasional.
+
+## Manajemen kata sandi akun web
+
+POST JSON dengan cookie sesi aktif, Origin yang diizinkan dan `X-CSRF-Token` terikat sesi. Identitas pelaksana selalu dari sesi. Masukan bersifat rahasia dan tidak boleh direkam.
+
+- `POST /api/password-change` — Owner/Kasir: `current_password`, `new_password`, `confirm_password`. Cabut semua sesi sendiri dan kembali ke login.
+- `POST /api/password-reset` — hanya Owner: tiga kolom yang sama ditambah `target_user` (hanya Kasir). `current_password` milik Owner. Hanya sesi Kasir target dicabut; shift tetap berjalan.
+
+Kata sandi baru harus 12–128 karakter, tidak kosong, berbeda dari sebelumnya dan sesuai konfirmasi. Respons 200 `{"ok":true}`; 400 data/verifikasi salah, 401 sesi tidak sah, 403 CSRF/otorisasi, 429 pembatasan verifikasi. Pemulihan Owner hanya via CLI administratif, lihat RAILWAY_DEPLOYMENT_GUIDE.md.
+
+## Saldo awal inventori production
+
+Hanya database production baru yang memiliki baris `production_origin_marker` untuk cabang PLAJU dan belum memiliki aktivitas operasional (shift, penjualan, kiriman, koreksi, selisih, rekonsiliasi QRIS, atau mutasi selain stok awal sistem nol). Database legacy tanpa marker origin tidak pernah memperoleh akses inisialisasi ulang.
+
+- `POST /api/initial-inventory` action `status` (Owner) — status kelayakan, produk independent aktif, dan detail saldo awal tercatat.
+- `POST /api/initial-inventory` action `record` (hanya Owner; session + CSRF + RBAC) — payload `operation_id` (8–64 karakter alfanumerik/titik/garis), `reason` opsional maksimal 200 karakter, `items:[{catalog_id,quantity}]` tidak kosong, maksimal 100 item, quantity bilangan bulat 0–1000000. Produk harus active independent PLAJU; duplikat/shared_pool/untracked ditolak.
+- Respons 200 `{ok:true, duplicate:false|true, initial_balance:{...}}`; 400 input/produk tidak valid; 401 sesi; 403 CSRF/role; 409 sudah tercatat atau aktivitas operasional sudah ada (`ALREADY_RECORDED`, `OPERATIONAL_ACTIVITY`, `NOT_PRODUCTION_ORIGIN`).
+- Pencatatan berjalan dalam satu `BEGIN IMMEDIATE`, hanya menulis `stock_movement` bertipe `awal` dengan `reference_id=operation_id`, aktor, waktu, dan alasan, lalu menandai `initial_inventory_balance(branch_id,operation_id,payload_fingerprint,initialized_at,initialized_by,reason,item_count,total_quantity)`. Tidak membuat delivery, sale, atau stock_discrepancy. Double submit dengan operation_id dan payload sama mengembalikan 200 `duplicate:true`; operation_id sama dengan payload berbeda atau operasi berbeda mengembalikan 409.
+- `/api/inventory` action `list` untuk Owner menyertakan `initial_balance` status. Response list untuk Kasir tidak berubah.
+- Schema tetap `PRAGMA user_version=7`; dua tabel baru (`production_origin_marker`, `initial_inventory_balance`) ditambahkan aditif dan idempoten. Restart/backup/restore mempertahankan marker dan saldo.
+- UI Owner: tombol “Catat Saldo Awal” hanya tersedia sebelum aktivitas operasional; modal menampilkan nama/satuan produk, validasi bilangan bulat 0–1000000, alasan opsional (default “Saldo awal inventori”), ringkasan/konfirmasi, dan setelah sukses menampilkan status serta mutasi `awal`. Database non-origin menampilkan alasan tombol tidak tersedia.
+- Alias route `POST /api/initial-inventory-balance` diperlakukan sama dengan `/api/initial-inventory` dan terdaftar Owner-only di RBAC.
+- Untuk database production v7 yang dibuat sebelum penanda origin, gunakan migrasi eksplisit `python -m backend.migrate_production_origin --confirm` hanya setelah verifikasi bukti; lihat RAILWAY_DEPLOYMENT_GUIDE.md. Tidak ada marker otomatis atau migrasi data destruktif.

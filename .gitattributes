@@ -1,0 +1,3 @@
+# Ensure LF line endings for shell scripts and configuration
+docker/entrypoint.sh eol=lf
+*.sh eol=lf

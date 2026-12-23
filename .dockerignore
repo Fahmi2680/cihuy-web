@@ -19,5 +19,16 @@ frontend/dist
 **/photos
 **/product_photos
 docs/evidence
+# Test and development files must never enter the runtime image
+backend/test_*.py
+backend/f1_integration_test.py
+backend/requirements-test.txt
+frontend/src/tests
+frontend/e2e-tools
+frontend/audit-full.config.ts
+frontend/playwright*.config.ts
+frontend/test-results
+frontend/playwright-report
+test-results
 **/.env
 **/*.log
