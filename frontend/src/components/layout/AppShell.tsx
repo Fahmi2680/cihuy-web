@@ -10,6 +10,7 @@ import { PasswordModal } from '@/features/auth/PasswordModal'
 import logo from '@/assets/logo.jpg'
 import { ResponsiveDrawer } from '@/components/ui/ResponsiveDrawer'
 import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog'
+import { ShiftStatusProvider } from '@/features/f3/ShiftStatusProvider'
 
 interface AppShellProps {
   role: 'owner' | 'kasir'
@@ -252,7 +253,9 @@ export function AppShell({
 
       {/* Main content */}
       <div className="flex-1 basis-0 flex flex-col min-h-0 min-w-0 max-w-full overflow-x-hidden overflow-y-auto">
-        <Outlet context={{ role, toggleDrawer: () => setDrawerOpen((o) => !o) }} />
+        <ShiftStatusProvider userName={userName}>
+          <Outlet context={{ role, toggleDrawer: () => setDrawerOpen((o) => !o) }} />
+        </ShiftStatusProvider>
       </div>
     </div>
   );

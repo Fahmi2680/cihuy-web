@@ -330,7 +330,7 @@ export function CloseShiftPage() {
 
   return (
     <div>
-      <Header title="Tutup Shift" shiftStatus={kind === 'own' ? 'active' : kind === 'other' ? 'other' : 'inactive'} onMenuToggle={toggleDrawer} />
+      <Header title="Tutup Shift" onMenuToggle={toggleDrawer} />
       <main className="p-gutter-lg flex flex-col gap-gutter-md max-w-3xl">
         {result && (
           <Alert

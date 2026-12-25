@@ -37,7 +37,7 @@ export function SummaryCard({
       </header>
       <p className="font-headline text-headline-lg text-on-surface tabular-nums">{value}</p>
       {subtext && (
-        <p className="font-body text-body-sm text-on-surface-variant tabular-nums">{subtext}</p>
+        <p className="font-body text-body-sm text-on-surface-variant tabular-nums min-w-0 max-w-full break-words whitespace-normal">{subtext}</p>
       )}
     </article>
   );

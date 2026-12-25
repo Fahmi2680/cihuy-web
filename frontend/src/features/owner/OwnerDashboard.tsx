@@ -13,13 +13,13 @@ import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Header } from '@/components/layout/Header'
 import { formatCurrency } from '@/types/index'
-import { getHistory, getReportF6, getState } from '@/api/client'
-import type { F6Report, HistorySale } from '@/api/client'
+import { getReportF6 } from '@/api/client'
+import type { F6Report, ActiveShiftReport } from '@/api/client'
 import type { PeriodOption } from '@/types/index'
 import { periodRequest } from '@/lib/dateHelpers'
 import { ReportChartsSection } from '@/features/f6/ReportCharts'
+import { useShiftStatus } from '@/features/f3/ShiftStatusProvider'
 
-type ShiftStatus = 'none' | 'own' | 'other'
 type ReportStatus = 'idle' | 'loading' | 'ok' | 'error'
 
 interface Tx {
@@ -47,19 +47,15 @@ function formatWib(value: string | null | undefined): string {
   }).format(parsed)
 }
 
-function mapRecentTransactions(items: HistorySale[]): Tx[] {
-  return items.map((item) => ({
-    code: `TRX-${item.sale_id}`,
-    time: formatWib(item.created_at),
-    operator: item.operator || item.duty_user || '—',
-    shift: item.shift_slot || '—',
+function mapActiveTx(item: ActiveShiftReport['recent_transactions'][number]): Tx {
+  return {
+    code: `TRX-${item.id}`,
+    time: formatWib(item.created),
+    operator: item.seller || '—',
+    shift: '—',
     method: item.payment_method,
     total: item.total,
-  }))
-}
-
-function currentMonthWIB(): string {
-  return new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).slice(0, 7)
+  }
 }
 
 interface OwnerDashboardProps {
@@ -77,81 +73,70 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
   const toggleDrawer = context?.toggleDrawer ?? (() => {})
   const navigate = useNavigate()
   const greeting = `Selamat datang, ${greetingName?.trim() ? greetingName : operatorName}!`
-  const [status, setStatus] = useState<'loading' | 'error' | ShiftStatus>('loading')
-  const [error, setError] = useState<string | null>(null)
-  const [branch, setBranch] = useState('Cabang Plaju')
-  const [systemStock, setSystemStock] = useState<number | null>(null)
-  const [totalSales, setTotalSales] = useState<number | null>(null)
-  const [cashRevenue, setCashRevenue] = useState<number | null>(null)
-  const [qrisRevenue, setQrisRevenue] = useState<number | null>(null)
-  const [transactionCount, setTransactionCount] = useState<number | null>(null)
-  const [recentTransactions, setRecentTransactions] = useState<Tx[]>([])
-  const [active, setActive] = useState<{ id: number; slot: string; user: string } | null>(null)
-  const [discrepancyCount, setDiscrepancyCount] = useState<number | null>(null)
-  const [reportValue, setReportValue] = useState<PeriodOption>('today')
-  const [reportStatus, setReportStatus] = useState<ReportStatus>('idle')
-  const [reportError, setReportError] = useState<string | null>(null)
-  const [report, setReport] = useState<F6Report | null>(null)
-  const [chartStatus, setChartStatus] = useState<ReportStatus>('idle')
-  const [chartError, setChartError] = useState<string | null>(null)
-  const [chartReport, setChartReport] = useState<F6Report | null>(null)
+  const { status, state, error } = useShiftStatus()
+    const [branch, setBranch] = useState('Cabang Plaju')
+    const [systemStock, setSystemStock] = useState<number | null>(null)
+    const [recentTransactions, setRecentTransactions] = useState<Tx[]>([])
+    const [active, setActive] = useState<{ id: number; slot: string; user: string } | null>(null)
+    const [discrepancyCount, setDiscrepancyCount] = useState<number | null>(null)
+    const [reportValue, setReportValue] = useState<PeriodOption>('today')
+    const [reportStatus, setReportStatus] = useState<ReportStatus>('idle')
+    const [reportError, setReportError] = useState<string | null>(null)
+    const [report, setReport] = useState<F6Report | null>(null)
+    const [chartStatus, setChartStatus] = useState<ReportStatus>('idle')
+    const [chartError, setChartError] = useState<string | null>(null)
+    const [chartReport, setChartReport] = useState<F6Report | null>(null)
 
-  const loadState = async () => {
-    try {
-      const data = await getState()
-      if (!data) { setStatus('error'); setError('Sesi tidak valid. Silakan masuk kembali.'); return }
-      setBranch(data.branch || 'Cabang Plaju')
-      setSystemStock(data.stock ?? null)
-      setActive(data.active ?? null)
-      setDiscrepancyCount(typeof data.discrepancy_count === 'number' ? data.discrepancy_count : null)
-      const recent = await getHistory({ period: currentMonthWIB(), limit: 10, offset: 0 }).catch(() => null)
-      setRecentTransactions(mapRecentTransactions(recent?.items ?? []))
-      if (data.shift_state) { setStatus(data.shift_state); if (data.shift_state === 'none') return }
-      else if (!data.active) { setStatus('none'); return }
-      else { setStatus(data.active.user === operatorName ? 'own' : 'other') }
-      let total = 0, cash = 0, qr = 0, count = 0
-      data.history.forEach((h) => {
-        const amount = h.cash_sales + h.qr_sales
-        total += amount; cash += h.cash_sales; qr += h.qr_sales; count += 1
-      })
-      setTotalSales(total); setCashRevenue(cash); setQrisRevenue(qr); setTransactionCount(count)
-    } catch (err: any) {
-      setStatus('error')
-      setError(err?.type === 'UNAUTHENTICATED' ? 'Sesi tidak valid. Silakan masuk kembali.' :
-               err?.type === 'BACKEND_UNAVAILABLE' || err?.type === 'NETWORK'
-                 ? 'Server tidak dapat dijangkau. Periksa jaringan Wi-Fi toko lalu coba lagi.'
-                 : 'Gagal memuat data owner. Coba lagi.')
+    useEffect(() => {
+      if (!state) return
+      setBranch(state.branch || 'Cabang Plaju')
+      setSystemStock(state.stock ?? null)
+      setActive(state.active ?? null)
+      setDiscrepancyCount(typeof state.discrepancy_count === 'number' ? state.discrepancy_count : null)
+    }, [state])
+
+    useEffect(() => {
+          if (role !== 'owner') return
+          let mounted = true
+          const loadRecent = async () => {
+            // F-01: recent list follows the ACTIVE shift. Under Sore (0 sales) it stays empty.
+            if (!state || status !== 'own' || !state.active_shift_report) {
+              if (mounted) setRecentTransactions([])
+              return
+            }
+            const recent = state.active_shift_report.recent_transactions ?? []
+            if (mounted) setRecentTransactions(recent.map(mapActiveTx))
+          }
+          void loadRecent()
+          return () => { mounted = false }
+        }, [role, state, status])
+
+    const loadReport = async () => {
+      if (role !== 'owner') return
+      setReportStatus('loading'); setReportError(null)
+      try {
+        const res = await getReportF6(periodRequest(reportValue))
+        if (!res?.report) { setReportStatus('error'); setReportError('Laporan tidak tersedia dari server.'); return }
+        setReport(res.report)
+        setReportStatus('ok')
+      } catch (err: any) {
+        setReportStatus('error')
+        setReportError(err?.type === 'UNAUTHENTICATED' ? 'Sesi tidak valid. Silakan masuk kembali.' : 'Gagal memuat laporan. Coba lagi.')
+      }
     }
-  }
 
-  const loadReport = async () => {
-    if (role !== 'owner') return
-    setReportStatus('loading'); setReportError(null)
-    try {
-      const res = await getReportF6(periodRequest(reportValue))
-      if (!res?.report) { setReportStatus('error'); setReportError('Laporan tidak tersedia dari server.'); return }
-      setReport(res.report)
-      setReportStatus('ok')
-    } catch (err: any) {
-      setReportStatus('error')
-      setReportError(err?.type === 'UNAUTHENTICATED' ? 'Sesi tidak valid. Silakan masuk kembali.' : 'Gagal memuat laporan. Coba lagi.')
+    const loadChart = async () => {
+      setChartStatus('loading'); setChartError(null)
+      try {
+        const res = await getReportF6(periodRequest('last7days'))
+        if (!res?.report) { setChartStatus('error'); setChartError('Grafik 7 hari tidak tersedia dari server.'); return }
+        setChartReport(res.report)
+        setChartStatus('ok')
+      } catch (err: any) {
+        setChartStatus('error')
+        setChartError(err?.type === 'UNAUTHENTICATED' ? 'Sesi tidak valid. Silakan masuk kembali.' : 'Gagal memuat grafik 7 hari. Coba lagi.')
+      }
     }
-  }
-
-  const loadChart = async () => {
-    setChartStatus('loading'); setChartError(null)
-    try {
-      const res = await getReportF6(periodRequest('last7days'))
-      if (!res?.report) { setChartStatus('error'); setChartError('Grafik 7 hari tidak tersedia dari server.'); return }
-      setChartReport(res.report)
-      setChartStatus('ok')
-    } catch (err: any) {
-      setChartStatus('error')
-      setChartError(err?.type === 'UNAUTHENTICATED' ? 'Sesi tidak valid. Silakan masuk kembali.' : 'Gagal memuat grafik 7 hari. Coba lagi.')
-    }
-  }
-
-  useEffect(() => { loadState(); return () => {} }, [operatorName])
   useEffect(() => {
     if (role !== 'owner') return
     void loadReport()
@@ -159,6 +144,8 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
   }, [reportValue, role])
 
   const isOther = status === 'other'; const isOwn = status === 'own'; const hasShift = status === 'own' || status === 'other'
+  const activeReport = state?.active_shift_report ?? null
+  const totalSales = activeReport?.total ?? null
   const methodRows = (['Tunai', 'QRIS', 'Kombinasi'] as const).map((key) => {
     const data = report?.payment_methods?.[key] ?? { count: 0, tunai: 0, qr: 0, total: 0 }
     return { key, label: key, ...data, percent: report && report.total > 0 ? Math.round((data.total / report.total) * 100) : 0 }
@@ -167,7 +154,7 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
   if (status === 'loading') {
     return (
       <div className="w-full max-w-full min-w-0 basis-0 flex-none bg-surface text-on-surface" data-role={role}>
-        <Header title={greeting} shiftStatus="inactive" onMenuToggle={toggleDrawer} />
+        <Header title={greeting} onMenuToggle={toggleDrawer} />
         <main className="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-gutter-md">
             {[1,2,3,4,5].map(i => <LoadingSkeleton key={i} rows={3} />)}
@@ -178,10 +165,10 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
     )
   }
 
-  if (status === 'error') {
+  if (status === 'unavailable' || status === 'expired') {
     return (
       <div className="w-full max-w-full min-w-0 basis-0 flex-none bg-surface text-on-surface" data-role={role}>
-        <Header title={greeting} shiftStatus="inactive" onMenuToggle={toggleDrawer} />
+        <Header title={greeting} onMenuToggle={toggleDrawer} />
         <main className="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto">
           <div className="p-gutter-xl flex-col items-center justify-center text-center gap-gutter-md">
             <div className="w-12 h-12 rounded-full bg-error-container text-on-error-container flex items-center justify-center"><span className="material-symbols-outlined text-[24px]" aria-hidden="true">error</span></div>
@@ -196,7 +183,7 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
 
   return (
     <div className="w-full max-w-full min-w-0 basis-0 flex-none bg-surface text-on-surface" data-role={role}>
-      <Header title={greeting} shiftStatus={isOwn ? 'active' : isOther ? 'other' : 'inactive'} onMenuToggle={toggleDrawer} />
+      <Header title={greeting} onMenuToggle={toggleDrawer} />
       <main className="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto">
         {role === 'owner' && (
         <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
@@ -256,8 +243,8 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
                             <StatusBadge variant="success">Shift Aktif</StatusBadge>
                           </div>
                           <p className="font-body text-body-md text-on-surface-variant min-w-0 max-w-full">
-                            Dijalankan oleh Owner <span className="block min-w-0 max-w-full truncate" title={operatorName}>{operatorName}</span> di Cabang {branch}.
-                          </p>
+                                                      Dijalankan oleh Owner <span className="block min-w-0 max-w-full truncate" title={operatorName}>{operatorName}</span> di Cabang {branch}.
+                                                    </p>
                         </div>
           </div>
           <div className="flex flex-wrap items-center gap-gutter-sm">
@@ -269,13 +256,14 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
       )}
 
       <section aria-label="Metrik Utama Bisnis" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-gutter-md">
-        <SummaryCard label="Total Penjualan" value={totalSales === null ? 'Tidak tersedia' : formatCurrency(totalSales)} icon="payments" subtext="Periode saat ini" />
-        <SummaryCard label="Pendapatan Tunai" value={cashRevenue === null ? 'Tidak tersedia' : formatCurrency(cashRevenue)} icon="universal_currency_alt" subtext="Tunai dari transaksi" />
-        <SummaryCard label="Pendapatan QRIS" value={qrisRevenue === null ? 'Tidak tersedia' : formatCurrency(qrisRevenue)} icon="qr_code_2" subtext="QRIS dari transaksi" />
-        <SummaryCard label="Jumlah Transaksi" value={transactionCount === null ? 'Tidak tersedia' : `${transactionCount} transaksi`} icon="receipt_long" subtext={!hasShift || !active ? 'Belum ada shift hari ini' : `Shift ${active.slot} berjalan`} />
-        <SummaryCard label="Stok Tersedia" value={systemStock === null ? 'Tidak tersedia' : `${systemStock} buah`} icon="inventory_2" subtext="Cabang Plaju • Siap jual" />
-        <SummaryCard label="Selisih Pending" value={discrepancyCount === null ? 'Tidak tersedia' : `${discrepancyCount}`} icon="warning" subtext="Temuan menunggu review owner" />
-      </section>
+
+        <SummaryCard label="Penjualan Shift Aktif" value={activeReport ? formatCurrency(activeReport.total) : 'Tidak tersedia'} icon="payments" subtext={activeReport ? `Shift ${active?.slot ?? ''} • ${active?.user ?? operatorName}` : 'Belum ada shift aktif'} />
+              <SummaryCard label="Pendapatan Tunai Shift Aktif" value={activeReport ? formatCurrency(activeReport.tunai) : 'Tidak tersedia'} icon="universal_currency_alt" subtext="Tunai dari transaksi shift aktif" />
+              <SummaryCard label="Pendapatan QRIS Shift Aktif" value={activeReport ? formatCurrency(activeReport.qr) : 'Tidak tersedia'} icon="qr_code_2" subtext="QRIS dari transaksi shift aktif" />
+              <SummaryCard label="Jumlah Transaksi Shift Aktif" value={activeReport ? `${activeReport.count} transaksi` : 'Tidak tersedia'} icon="receipt_long" subtext={activeReport ? `Transaksi pada shift ${active?.slot ?? ''}` : 'Belum ada shift aktif'} />
+              <SummaryCard label="Stok Tersedia" value={systemStock === null ? 'Tidak tersedia' : `${systemStock} buah`} icon="inventory_2" subtext="Cabang Plaju • Siap jual" />
+              <SummaryCard label="Selisih Pending" value={discrepancyCount === null ? 'Tidak tersedia' : `${discrepancyCount}`} icon="warning" subtext="Temuan menunggu review owner" />
+            </section>
       {role === 'owner' && (
         <>
           <section className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-md items-stretch">
@@ -339,7 +327,12 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
           </section>
           <section className="flex flex-col gap-gutter-md">
             <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-              <h2 className="font-title text-title-lg text-on-surface">Laporan {PERIOD_LABELS[reportValue]}</h2>
+              <h2 className="font-title text-title-lg text-on-surface">
+                {reportValue === 'today' ? 'Penjualan Hari Ini' : `Penjualan ${PERIOD_LABELS[reportValue]}`}
+              </h2>
+              <span className="font-body text-body-sm text-on-surface-variant">
+                {report ? `${report.transaction_count} transaksi • laporan server` : 'Laporan server'}
+              </span>
               <span className="font-label text-label-md text-on-surface-variant">
                 {reportStatus === 'loading' ? 'Memuat...' : reportStatus === 'error' ? 'Laporan tidak tersedia' : 'Data dari server'}
               </span>
@@ -363,7 +356,7 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
               <div className="bg-surface-lowest border border-border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md text-center"><p className="font-body text-body-sm text-on-surface-variant">Pilih periode untuk memuat laporan.</p></div>
             )}
           </section>
-          <section className="bg-surface-lowest border border-border-outline-variant rounded-md shadow-sm flex flex-col">
+          <section aria-label="Transaksi Terbaru" className="bg-surface-lowest border border-border-outline-variant rounded-md shadow-sm flex flex-col min-w-0 overflow-x-auto">
             <header className="p-gutter-lg border-b border-border-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
               <div className="flex flex-col gap-gutter-xs">
                 <h2 className="font-title text-title-lg text-on-surface">Transaksi Terbaru</h2>
@@ -372,33 +365,33 @@ export function OwnerDashboard({ operatorName, greetingName, role }: OwnerDashbo
               
             </header>
             {recentTransactions.length > 0 ? (
-              <div className="w-full overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead className="bg-surface-container-low border-b border-border-outline-variant">
-                    <tr>
-                      <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Kode</span></th>
-                      <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Kasir</span></th>
-                      <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Shift</span></th>
-                      <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Waktu</span></th>
-                      <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Metode</span></th>
-                      <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant text-right"><span className="font-label text-label-md">Total</span></th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border-outline-variant">
-                    {recentTransactions.map(tx => (
-                      <tr key={tx.code} className="hover:bg-surface-container-low transition-colors duration-state-change">
-                        <td className="px-gutter-lg py-gutter-md"><span className="font-mono text-mono-md text-on-surface">{tx.code}</span></td>
-                        <td className="px-gutter-lg py-gutter-md"><span className="font-body text-body-md text-on-surface">{tx.operator}</span></td>
-                        <td className="px-gutter-lg py-gutter-md"><span className="font-mono text-mono-sm text-on-surface-variant">{tx.shift}</span></td>
-                        <td className="px-gutter-lg py-gutter-md"><span className="font-body text-body-sm text-on-surface-variant tabular-nums">{tx.time}</span></td>
-                        <td className="px-gutter-lg py-gutter-md"><span className="font-body text-body-sm text-on-surface">{tx.method}</span></td>
-                        <td className="px-gutter-lg py-gutter-md text-right"><span className="font-body text-body-md text-on-surface-variant tabular-nums">{formatCurrency(tx.total)}</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
+                          <div className="w-full min-w-0 overflow-x-auto">
+                            <table className="w-full text-left border-collapse">
+                                              <thead className="bg-surface-container-low border-b border-border-outline-variant">
+                                                <tr>
+                                                  <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Kode</span></th>
+                                                  <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Kasir</span></th>
+                                                  <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Shift</span></th>
+                                                  <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Waktu</span></th>
+                                                  <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Metode</span></th>
+                                                  <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant text-right"><span className="font-label text-label-md">Total</span></th>
+                                                </tr>
+                                              </thead>
+                                              <tbody className="divide-y divide-border-outline-variant">
+                                                {recentTransactions.map(tx => (
+                                                  <tr key={tx.code} className="hover:bg-surface-container-low transition-colors duration-state-change">
+                                                    <td className="px-gutter-lg py-gutter-md"><span className="font-mono text-mono-md text-on-surface">{tx.code}</span></td>
+                                                                            <td className="px-gutter-lg py-gutter-md"><span className="font-body text-body-md text-on-surface">{tx.operator}</span></td>
+                                    <td className="px-gutter-lg py-gutter-md"><span className="font-mono text-mono-sm text-on-surface-variant">{tx.shift}</span></td>
+                                    <td className="px-gutter-lg py-gutter-md"><span className="font-body text-body-sm text-on-surface-variant tabular-nums">{tx.time}</span></td>
+                                    <td className="px-gutter-lg py-gutter-md"><span className="font-body text-body-sm text-on-surface">{tx.method}</span></td>
+                                    <td className="px-gutter-lg py-gutter-md text-right"><span className="font-body text-body-md text-on-surface-variant tabular-nums">{formatCurrency(tx.total)}</span></td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : (
               <div className="p-gutter-xl flex-col items-center justify-center text-center gap-gutter-sm">
                 <div className="w-12 h-12 rounded-full bg-surface-container-low flex items-center justify-center text-outline"><span className="material-symbols-outlined text-[24px]" aria-hidden="true">receipt_long</span></div>
                 <h3 className="font-title text-title-md text-on-surface">Belum ada transaksi pada periode ini</h3>

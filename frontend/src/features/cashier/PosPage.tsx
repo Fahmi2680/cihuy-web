@@ -350,7 +350,7 @@ export function PosPage() {
   if (kind === 'loading') {
     return (
       <div className="w-full max-w-full min-w-0 basis-0 flex-none bg-surface text-on-surface">
-        <Header title="POS • Memuat..." shiftStatus="inactive" onMenuToggle={toggleDrawer} />
+        <Header title="POS • Memuat..." onMenuToggle={toggleDrawer} />
         <main className="flex-1 p-gutter-md lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto">
           <LoadingSkeleton rows={8} />
         </main>
@@ -361,7 +361,7 @@ export function PosPage() {
   if (kind === 'other') {
     return (
       <div className="w-full max-w-full min-w-0 basis-0 flex-none bg-surface text-on-surface">
-        <Header title="POS" shiftStatus="other" onMenuToggle={toggleDrawer} />
+        <Header title="POS" onMenuToggle={toggleDrawer} />
         <main className="flex-1 p-gutter-md lg:p-gutter-xl max-w-4xl w-full mx-auto">
           <Alert variant="error" title="Shift aktif milik operator lain" message="Anda tidak dapat mencatat penjualan pada shift milik kasir lain." />
         </main>
@@ -372,7 +372,7 @@ export function PosPage() {
   if (kind === 'unavailable') {
     return (
       <div className="w-full max-w-full min-w-0 basis-0 flex-none bg-surface text-on-surface">
-        <Header title="POS" shiftStatus="inactive" onMenuToggle={toggleDrawer} />
+        <Header title="POS" onMenuToggle={toggleDrawer} />
         <main className="flex-1 p-gutter-md lg:p-gutter-xl max-w-4xl w-full mx-auto">
           <Alert variant="error" title="Server tidak dapat dijangkau" message="Periksa jaringan lalu muat ulang halaman. Shift tidak disimpan secara lokal." />
         </main>
@@ -383,7 +383,7 @@ export function PosPage() {
   if (kind === 'none') {
     return (
       <div className="w-full max-w-full min-w-0 basis-0 flex-none bg-surface text-on-surface">
-        <Header title="POS" shiftStatus="inactive" onMenuToggle={toggleDrawer} />
+        <Header title="POS" onMenuToggle={toggleDrawer} />
         <main className="flex-1 p-gutter-md lg:p-gutter-xl max-w-3xl w-full mx-auto">
           <Alert variant="warning" title="Belum ada shift aktif" message="Buka shift terlebih dahulu sebelum mencatat penjualan." />
         </main>
@@ -393,7 +393,7 @@ export function PosPage() {
 
   return (
     <div className="w-full max-w-full min-w-0 basis-0 flex-none bg-surface text-on-surface">
-      <Header title={`POS • Shift ${shift?.slot ?? ''}`} shiftStatus="active" onMenuToggle={toggleDrawer} />
+      <Header title={`POS • Shift ${shift?.slot ?? ''}`} onMenuToggle={toggleDrawer} />
       <main className="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto pb-28 lg:pb-8">
         {pendingList.length > 0 && (
           <section className="bg-warning-container border border-warning rounded-md p-gutter-lg flex flex-col gap-gutter-sm" aria-label="Pending transaksi">

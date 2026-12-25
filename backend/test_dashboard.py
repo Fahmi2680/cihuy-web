@@ -133,6 +133,59 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual([x['id'] for x in r['recent_transactions']],['mine'])
         self.assertEqual(monitoring['report']['total'],62000)
 
+    def test_active_shift_report_is_shift_specific_not_daily(self):
+        # F-01 regression: the four numbers must follow the active shift id,
+        # while history stays the closed shifts and report stays the daily WIB
+        # aggregate. The old code used the daily report for the shift card.
+        owner = self.login('owner')
+        kasir = self.login('kasir')
+        now = datetime.now(WIB)
+        today = now.replace(hour=12, minute=0, second=0).astimezone(timezone.utc)
+        stamp = lambda dt: dt.strftime('%Y-%m-%d %H:%M:%S')
+        with closing(connect_validated(self.db)) as d:
+            pagi = self.duty(d, 'kasir', 'Pagi')
+            self.sale(d, pagi, 'kasir', 'sale-20k', stamp(today), 'Tunai', 20000, 0)
+            self.sale(d, pagi, 'kasir', 'sale-25k', stamp(today), 'Tunai', 25000, 0)
+            d.commit()
+        own = self.dashboard(kasir)
+        self.assertEqual(own['shift_state'], 'own')
+        self.assertEqual((own['active_shift_report']['count'], own['active_shift_report']['total']), (2, 45000))
+        self.assertEqual(own['active_shift_report']['shift_id'], pagi)
+        self.assertEqual(own['history'], [])
+        self.assertEqual((own['report']['count'], own['report']['total']), (2, 45000))
+        monitoring = self.dashboard(owner)
+        self.assertEqual(monitoring['shift_state'], 'other')
+        self.assertEqual((monitoring['active_shift_report']['count'], monitoring['active_shift_report']['total']), (2, 45000))
+        self.assertEqual(monitoring['active_shift_report']['shift_id'], pagi)
+        self.assertEqual(monitoring['history'], [])
+        # Contract: top-level active_shift_report.items is a name->quantity map;
+        # recent_transactions[].items is a display string. These must not be
+        # conflated after the report refactor.
+        for label, report in (
+            ('kasir', own['active_shift_report']),
+            ('owner', monitoring['active_shift_report']),
+        ):
+            self.assertIsInstance(report['items'], dict, label)
+            self.assertTrue(all(isinstance(qty, (int, float)) for qty in report['items'].values()), label)
+            self.assertTrue(report['recent_transactions'], label)
+            self.assertTrue(all(isinstance(tx.get('items'), str) for tx in report['recent_transactions']), label)
+        with closing(connect_validated(self.db)) as d:
+            d.execute('UPDATE duty SET closed=CURRENT_TIMESTAMP WHERE id=?', (pagi,))
+
+            sore = self.duty(d, 'kasir', 'Sore')
+            d.commit()
+        own_sore = self.dashboard(kasir)
+        self.assertEqual(own_sore['active']['id'], sore)
+        self.assertEqual((own_sore['active_shift_report']['count'], own_sore['active_shift_report']['total']), (0, 0))
+        self.assertEqual([(h['id'], h['slot'], h['cash_sales'], h['qr_sales']) for h in own_sore['history']],
+                         [(pagi, 'Pagi', 45000, 0)])
+        self.assertEqual((own_sore['report']['count'], own_sore['report']['total']), (2, 45000))
+        monitoring_sore = self.dashboard(owner)
+        self.assertEqual(monitoring_sore['active']['id'], sore)
+        self.assertEqual((monitoring_sore['active_shift_report']['count'], monitoring_sore['active_shift_report']['total']), (0, 0))
+        self.assertEqual([(h['id'], h['slot'], h['cash_sales']) for h in monitoring_sore['history']], [(pagi, 'Pagi', 45000)])
+        self.assertEqual((monitoring_sore['report']['count'], monitoring_sore['report']['total']), (2, 45000))
+
     def test_reports_share_exact_wib_period_and_scope(self):
         owner = self.login('owner')
         with closing(connect_validated(self.db)) as d:
@@ -159,7 +212,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual((day['count'],day['total'],day['tunai'],day['qr']),(2,55000,7000,48000))
         self.assertEqual(day['items'],{'Original':2,'Snapshot':2})
         self.assertEqual([r['id'] for r in day['recent_transactions']],['last','start'])
-        self.assertEqual(day['recent_transactions'][1],dict(id='start',shift_id=sid,seller='kasir',created='2025-12-31T17:00:00Z',payment_method='Kombinasi',cash_amount=7000,qr_amount=18000,total=25000))
+        self.assertEqual(day['recent_transactions'][1],dict(id='start',shift_id=sid,seller='kasir',created='2025-12-31T17:00:00Z',payment_method='Kombinasi',cash_amount=7000,qr_amount=18000,total=25000,items='Original x1; Snapshot x2'))
         month = report(period='2026-01')
         self.assertEqual((month['count'],month['total']),(3,80000))
         for empty in (report(date='2026-01-01',period='2026-02'),report(shift_id=999)):

@@ -16,7 +16,7 @@ describe('optional greeting projection', () => {
           switch (url) {
             case '/api/csrf-token': return { csrf_token: crypto.randomUUID() }
             case '/api/login': case '/api/session': return { user, role, display_name: display }
-            case '/api/state': return { branch: 'PLAJU', role, active: { id: 42, user, slot: 'Pagi' }, stock: 136, history: [] }
+            case '/api/state': return { branch: 'PLAJU', role, active: { id: 42, user, slot: 'Pagi' }, stock: 136, history: [], shift_state: 'own', busy: false, active_shift_report: { count: 0, total: 0, tunai: 0, qr: 0, items: {}, recent_transactions: [] }, report: { count: 0, total: 0, tunai: 0, qr: 0, items: {}, recent_transactions: [] } }
             case '/api/report': return { report: { total: 0, count: 0, tunai: 0, qr: 0 } }
             case '/api/logout': return {}
             default: throw new Error(`Unexpected unit fixture route: ${url}`)

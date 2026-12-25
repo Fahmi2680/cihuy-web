@@ -346,6 +346,31 @@ export function apiPost<T = unknown>(path: string, body: unknown): Promise<T | n
  * Returns current stock, branch, active shift status, and recent history.
  * Read-only — no business mutations.
  */
+export interface ActiveShiftReport {
+  branch: string
+  period?: string | null
+  date?: string | null
+  shift_id: number
+  count: number
+  total: number
+  tunai: number
+    qr: number
+    // Top-level: item name -> total quantity.
+    items: Record<string, number>
+    recent_transactions: Array<{
+      id: string
+      shift_id: number
+      seller: string
+      created: string
+      payment_method: 'Tunai' | 'QRIS' | 'Kombinasi'
+      cash_amount: number
+      qr_amount: number
+      total: number
+      // Recent transaction: display string, e.g. "Name x1; Name x2".
+      items: string
+    }>
+  }
+
 export interface StateResponse {
   ok: true
   supports_delivery: boolean
@@ -354,7 +379,7 @@ export interface StateResponse {
   role: 'owner' | 'kasir'
   active: { id: number; slot: string; user: string } | null
   busy: boolean
-  shift_state?: 'none' | 'own' | 'other'
+  shift_state?: 'none' | 'own' | 'other' | 'unavailable'
   discrepancy_count?: number | null
   history: Array<{
     id: number
@@ -365,6 +390,7 @@ export interface StateResponse {
     cash_diff: number
     cash_diff_reason?: string | null
   }>
+  active_shift_report?: ActiveShiftReport | null
 }
 
 export async function getState(): Promise<StateResponse | null> {

@@ -480,7 +480,7 @@ export function DeliveryPage() {
 
   return (
     <div>
-      <Header title="Terima Kiriman Stok" shiftStatus={kind === 'own' ? 'active' : kind === 'other' ? 'other' : 'inactive'} onMenuToggle={toggleDrawer} />
+      <Header title="Terima Kiriman Stok" onMenuToggle={toggleDrawer} />
       <main className="p-gutter-lg flex flex-col gap-gutter-md max-w-3xl">
         {notice && <Alert title="Status kiriman selesai" variant="success" message={notice} dismissible onDismiss={() => setNotice(null)} />}
         {pending && (

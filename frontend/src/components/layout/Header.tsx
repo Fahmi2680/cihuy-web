@@ -3,26 +3,32 @@
  * Sticky top contextual header with menu toggle, branch badge, shift status.
  */
 
+import { useShiftStatus } from '@/features/f3/ShiftStatusProvider'
+
 interface HeaderProps {
   title: string;
   subtitle?: string;
-  shiftStatus?: 'active' | 'inactive' | 'other';
   onMenuToggle: () => void;
 }
 
 export function Header({
   title,
   subtitle,
-  shiftStatus = 'inactive',
   onMenuToggle,
 }: HeaderProps) {
+  const { status } = useShiftStatus()
   const statusConfig = {
+    loading: {
+      badge: 'bg-surface-container-low text-on-surface-variant',
+      dot: 'bg-outline',
+      label: 'Memuat Shift...',
+    },
     active: {
       badge: 'bg-success-container text-on-success-container',
       dot: 'bg-success',
       label: 'Shift Aktif',
     },
-    inactive: {
+    none: {
       badge: 'bg-warning-container text-on-warning-container',
       dot: 'bg-warning',
       label: 'Belum Ada Shift Aktif',
@@ -32,9 +38,22 @@ export function Header({
       dot: 'bg-info',
       label: 'Operator Lain',
     },
+    unavailable: {
+      badge: 'bg-error-container text-on-error-container',
+      dot: 'bg-error',
+      label: 'Server Tidak Dijangkau',
+    },
+    expired: {
+      badge: 'bg-error-container text-on-error-container',
+      dot: 'bg-error',
+      label: 'Sesi Berakhir',
+    },
   };
 
-  const s = statusConfig[shiftStatus];
+  // The provider reports 'own' for the signed-in cashier/owner; the badge
+  // uses the same active treatment as the legacy 'active' status.
+  const statusKey = status === 'own' ? 'active' : status
+  const s = statusConfig[statusKey]
 
   return (
     <header

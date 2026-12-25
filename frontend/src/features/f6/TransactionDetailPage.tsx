@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useOutletContext } from 'react-router-dom'
 import { getTransactionDetail, uploadPhoto, type CorrectionDetail, type TransactionDetailResponse } from '@/api/client'
 import { Button, Alert, LoadingSkeleton, EmptyState, StatusBadge } from '@/components/ui'
 import { Header } from '@/components/layout/Header'
@@ -24,6 +24,8 @@ function text(value: unknown): string {
 
 export function TransactionDetailPage() {
   const { saleKey } = useParams()
+  const context = useOutletContext<{ toggleDrawer: () => void }>()
+  const toggleDrawer = context?.toggleDrawer ?? (() => {})
   const [data, setData] = useState<TransactionDetailResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -88,7 +90,7 @@ export function TransactionDetailPage() {
 
   return (
     <div>
-      <Header title="Detail Transaksi" onMenuToggle={() => {}} />
+      <Header title="Detail Transaksi" onMenuToggle={toggleDrawer} />
       <main className="p-gutter-lg flex flex-col gap-gutter-md max-w-6xl">
         {error && <Alert title="Detail transaksi" variant="error" message={error} dismissible onDismiss={() => setError(null)} />}
         {!data && <EmptyState icon="receipt_long" title="Transaksi tidak ditemukan" description="Periksa link atau kewenangan aksi." />}

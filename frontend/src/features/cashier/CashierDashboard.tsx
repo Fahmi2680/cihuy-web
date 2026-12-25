@@ -12,12 +12,11 @@ import { SummaryCard } from '@/components/ui/SummaryCard'
 import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton'
 import { Header } from '@/components/layout/Header'
 import { formatCurrency } from '@/types/index'
-import { getState } from '@/api/client'
-
-type ShiftStatus = 'none' | 'own' | 'other'
+import { useShiftStatus } from '@/features/f3/ShiftStatusProvider'
+import type { ActiveShiftReport } from '@/api/client'
 
 interface Tx {
-  code: string
+  id: string
   time: string
   item: string
   method: 'Tunai' | 'QRIS' | 'Kombinasi'
@@ -30,65 +29,60 @@ interface CashierDashboardProps {
   role: 'owner' | 'kasir'
 }
 
+function formatWib(value: string): string {
+  if (!value) return '—'
+  const date = new Date(value.includes('T') ? value : value.replace(' ', 'T') + 'Z')
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }).format(date)
+}
+
+function mapTx(tx: ActiveShiftReport['recent_transactions'][number]): Tx {
+  return {
+    id: tx.id,
+    time: formatWib(tx.created),
+    item: tx.items || '-',
+    method: tx.payment_method,
+    total: tx.total,
+  }
+}
+
 export function CashierDashboard({ operatorName, greetingName, role }: CashierDashboardProps) {
   const context = useOutletContext<{ toggleDrawer: () => void }>()
   const toggleDrawer = context?.toggleDrawer ?? (() => {})
   const navigate = useNavigate()
+  const { status, state, error, refresh } = useShiftStatus()
   const greeting = `Selamat datang, ${greetingName?.trim() ? greetingName : operatorName}!`
-  const [status, setStatus] = useState<'loading' | 'error' | ShiftStatus>('loading')
-  const [error, setError] = useState<string | null>(null)
   const [branch, setBranch] = useState('Cabang Plaju')
   const [systemStock, setSystemStock] = useState<number | null>(null)
-  const [totalSales, setTotalSales] = useState<number | null>(null)
-  const [cashRevenue, setCashRevenue] = useState<number | null>(null)
-  const [qrisRevenue, setQrisRevenue] = useState<number | null>(null)
-  const [transactionCount, setTransactionCount] = useState<number | null>(null)
-  const [recentTransactions, setRecentTransactions] = useState<Tx[]>([])
   const [active, setActive] = useState<{ id: number; slot: string; user: string } | null>(null)
+  const [recentTransactions, setRecentTransactions] = useState<Tx[]>([])
 
   useEffect(() => {
-    let mounted = true
-    const load = async () => {
-      try {
-        const data = await getState()
-        if (!mounted) return
-        if (!data) { setStatus('error'); setError('Sesi tidak valid. Silakan masuk kembali.'); return }
-        setBranch(data.branch || 'Cabang Plaju')
-        setSystemStock(data.stock ?? null)
-        setActive(data.active ?? null)
-        // STATE menyembunyikan identitas shift milik operator lain dari Kasir.
-        if (!data.active) { setStatus(data.busy ? 'other' : 'none'); return }
-        setStatus(data.active.user === operatorName ? 'own' : 'other')
-        const txs: Tx[] = []
-        let total = 0, cash = 0, qr = 0, count = 0
-        data.history.forEach((h) => {
-          const method = h.qr_sales > 0 && h.cash_sales > 0 ? 'Kombinasi' : h.qr_sales > 0 ? 'QRIS' : 'Tunai'
-          const amount = h.cash_sales + h.qr_sales
-          total += amount; cash += h.cash_sales; qr += h.qr_sales; count += 1
-          txs.push({ code: `TRX-${String(h.id).padStart(4,'0')}`, time: `Slot ${h.slot}`, item: '-', method, total: amount })
-        })
-        setTotalSales(total); setCashRevenue(cash); setQrisRevenue(qr); setTransactionCount(count)
-        setRecentTransactions(txs)
-      } catch (err: any) {
-        if (!mounted) return
-        setStatus('error')
-        setError(err?.type === 'UNAUTHENTICATED' ? 'Sesi tidak valid. Silakan masuk kembali.' :
-                 err?.type === 'BACKEND_UNAVAILABLE' || err?.type === 'NETWORK'
-                   ? 'Server tidak dapat dijangkau. Periksa jaringan Wi-Fi toko lalu coba lagi.'
-                   : 'Gagal memuat data shift. Coba lagi.')
-      }
+    if (!state) return
+    setBranch(state.branch || 'Cabang Plaju')
+    setSystemStock(state.stock ?? null)
+    setActive(state.active ?? null)
+    const report = state.active_shift_report
+    if (status === 'own' && report) {
+      setRecentTransactions(report.recent_transactions.map(mapTx))
+    } else {
+      setRecentTransactions([])
     }
-    load(); return () => { mounted = false }
-  }, [operatorName])
+  }, [state, status])
 
   const isOther = status === 'other'
   const isOwn = status === 'own'
-  const hasShift = status === 'own' || status === 'other'
+  const hasShift = isOwn || isOther
+  const activeReport = state?.active_shift_report ?? null
+  const totalSales = activeReport?.total ?? null
 
   if (status === 'loading') {
     return (
       <div className="w-full max-w-full min-w-0 basis-0 flex-none bg-surface text-on-surface" data-role={role}>
-        <Header title={greeting} shiftStatus="inactive" onMenuToggle={toggleDrawer} />
+        <Header title={greeting} onMenuToggle={toggleDrawer} />
         <main className="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-6xl w-full mx-auto">
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md">
             {[1,2,3,4].map(i => <LoadingSkeleton key={i} rows={3} />)}
@@ -99,27 +93,27 @@ export function CashierDashboard({ operatorName, greetingName, role }: CashierDa
     )
   }
 
-  if (status === 'error') {
-    return (
-      <div className="w-full max-w-full min-w-0 basis-0 flex-none bg-surface text-on-surface" data-role={role}>
-        <Header title={greeting} shiftStatus="inactive" onMenuToggle={toggleDrawer} />
-        <main className="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-6xl w-full mx-auto">
-          <div className="p-gutter-xl flex-col items-center justify-center text-center gap-gutter-md">
-            <div className="w-12 h-12 rounded-full bg-error-container text-on-error-container flex items-center justify-center">
-              <span className="material-symbols-outlined text-[24px]" aria-hidden="true">error</span>
+  if (status === 'unavailable' || status === 'expired') {
+      return (
+        <div className="w-full max-w-full min-w-0 basis-0 flex-none bg-surface text-on-surface" data-role={role}>
+          <Header title={greeting} onMenuToggle={toggleDrawer} />
+          <main className="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-6xl w-full mx-auto">
+            <div className="p-gutter-xl flex-col items-center justify-center text-center gap-gutter-md">
+              <div className="w-12 h-12 rounded-full bg-error-container text-on-error-container flex items-center justify-center">
+                <span className="material-symbols-outlined text-[24px]" aria-hidden="true">error</span>
+              </div>
+              <h4 className="font-title text-title-md text-on-surface">{status === 'expired' ? 'Sesi tidak valid' : 'Gagal memuat data shift'}</h4>
+              <p className="font-body text-body-sm text-on-surface-variant max-w-sm">{error ?? 'Coba lagi.'}</p>
+              <Button type="button" variant="primary" onClick={() => refresh()}>Muat Ulang</Button>
             </div>
-            <h4 className="font-title text-title-md text-on-surface">Gagal memuat data shift</h4>
-            <p className="font-body text-body-sm text-on-surface-variant max-w-sm">{error}</p>
-            <Button type="button" variant="primary" onClick={() => window.location.reload()}>Muat Ulang</Button>
-          </div>
-        </main>
-      </div>
-    )
-  }
+          </main>
+        </div>
+      )
+    }
 
   return (
     <div className="w-full max-w-full min-w-0 basis-0 flex-none bg-surface text-on-surface" data-role={role}>
-      <Header title={greeting} shiftStatus={isOwn ? 'active' : isOther ? 'other' : 'inactive'} onMenuToggle={toggleDrawer} />
+      <Header title={greeting} onMenuToggle={toggleDrawer} />
       <main className="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl flex flex-col gap-gutter-lg max-w-6xl w-full mx-auto">
 
         {isOwn && (
@@ -130,8 +124,8 @@ export function CashierDashboard({ operatorName, greetingName, role }: CashierDa
                 <StatusBadge variant="success">Aktif (Milik Anda)</StatusBadge>
               </div>
               <p className="font-body text-body-md text-on-surface-variant tabular-nums text-balance min-w-0">
-                Kasir: <span className="block min-w-0 max-w-full truncate font-medium text-on-surface" title={operatorName}>{operatorName}</span> • Cabang {branch}
-              </p>
+                              Kasir: <span className="block min-w-0 max-w-full truncate font-medium text-on-surface" title={operatorName}>{operatorName}</span> • Cabang {branch}
+                            </p>
             </div>
             <div className="flex flex-wrap items-center gap-gutter-sm">
               <Button type="button" variant="primary" onClick={() => navigate('/pos')}>
@@ -193,49 +187,49 @@ export function CashierDashboard({ operatorName, greetingName, role }: CashierDa
           </section>
         )}
 
-        {isOwn && (
-          <section aria-label="Ringkasan Shift Aktif" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md">
-            <SummaryCard label="Penjualan Shift Ini" value={totalSales === null ? 'Tidak tersedia' : formatCurrency(totalSales)} icon="payments" subtext={`${transactionCount === null ? 'Tidak tersedia' : transactionCount + ' transaksi'} shift ini`} />
-            <SummaryCard label="Pendapatan Tunai" value={cashRevenue === null ? 'Tidak tersedia' : formatCurrency(cashRevenue)} icon="universal_currency_alt" subtext="Tunai dari transaksi shift ini" />
-            <SummaryCard label="Pendapatan QRIS" value={qrisRevenue === null ? 'Tidak tersedia' : formatCurrency(qrisRevenue)} icon="qr_code_2" subtext="QRIS dari transaksi shift ini" />
-            <SummaryCard label="Stok Sistem Tersedia" value={systemStock === null ? 'Tidak tersedia' : `${systemStock} buah`} icon="inventory_2" subtext="Cabang Plaju • Siap jual" />
-          </section>
-        )}
+        {isOwn && activeReport && (
+                  <section aria-label="Ringkasan Shift Aktif" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md">
+                                      <SummaryCard label="Penjualan Shift Aktif" value={formatCurrency(activeReport.total)} icon="payments" subtext={`Shift ${active?.slot ?? ''} • ${active?.user ?? operatorName}`} />
+                                      <SummaryCard label="Pendapatan Tunai Shift Aktif" value={formatCurrency(activeReport.tunai)} icon="universal_currency_alt" subtext="Tunai dari transaksi shift aktif" />
+                                      <SummaryCard label="Pendapatan QRIS Shift Aktif" value={formatCurrency(activeReport.qr)} icon="qr_code_2" subtext="QRIS dari transaksi shift aktif" />
+                                      <SummaryCard label="Jumlah Transaksi Shift Aktif" value={`${activeReport.count} transaksi`} icon="receipt_long" subtext="Transaksi pada shift aktif" />
+                                    </section>
+                )}
 
-        <section className="bg-surface-lowest border border-border-outline-variant rounded-md shadow-sm flex flex-col">
-          <header className="p-gutter-lg border-b border-border-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
-            <div className="flex flex-col gap-gutter-xs">
-              <h3 className="font-title text-title-lg text-on-surface">Transaksi Terbaru</h3>
-              <p className="font-body text-body-sm text-on-surface-variant">Transaksi yang dicatat selama shift berjalan</p>
-            </div>
-            
-          </header>
+        {isOwn && (
+                  <section aria-label="Transaksi Shift Aktif" className="bg-surface-lowest border border-border-outline-variant rounded-md shadow-sm flex flex-col min-w-0 overflow-x-auto">
+                    <header className="p-gutter-lg border-b border-border-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+                      <div className="flex flex-col gap-gutter-xs">
+                        <h3 className="font-title text-title-lg text-on-surface">Transaksi Terbaru</h3>
+                        <p className="font-body text-body-sm text-on-surface-variant">Transaksi pada shift aktif</p>
+                      </div>
+                    </header>
           {recentTransactions.length > 0 ? (
-            <div className="w-full overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead className="bg-surface-container-low border-b border-border-outline-variant">
-                  <tr>
-                    <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Kode Transaksi</span></th>
-                    <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Waktu</span></th>
-                    <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Item</span></th>
-                    <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Metode</span></th>
-                    <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant text-right"><span className="font-label text-label-md">Total</span></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-outline-variant">
-                  {recentTransactions.map(tx => (
-                    <tr key={tx.code} className="hover:bg-surface-container-low transition-colors duration-state-change">
-                      <td className="px-gutter-lg py-gutter-md"><span className="font-mono text-mono-md text-on-surface">{tx.code}</span></td>
-                      <td className="px-gutter-lg py-gutter-md"><span className="font-body text-body-md text-on-surface-variant tabular-nums">{tx.time}</span></td>
-                      <td className="px-gutter-lg py-gutter-md"><span className="font-body text-body-md text-on-surface">{tx.item}</span></td>
-                      <td className="px-gutter-lg py-gutter-md"><span className={`inline-flex items-center px-gutter-sm py-gutter-xs rounded-full font-label text-label-md ${tx.method === 'Tunai' ? 'bg-success-container text-on-success-container' : tx.method === 'QRIS' ? 'bg-info-container text-on-info-container' : 'bg-warning-container text-on-warning-container'}`}>{tx.method}</span></td>
-                      <td className="px-gutter-lg py-gutter-md text-right"><span className="font-label text-label-lg text-on-surface tabular-nums">{formatCurrency(tx.total)}</span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
+                      <div className="w-full min-w-0 overflow-x-auto">
+                        <table className="w-full text-left border-collapse">
+                                        <thead className="bg-surface-container-low border-b border-border-outline-variant">
+                                          <tr>
+                                            <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">ID Transaksi</span></th>
+                                            <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Waktu</span></th>
+                                            <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Item</span></th>
+                                            <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant"><span className="font-label text-label-md">Metode</span></th>
+                                            <th scope="col" className="px-gutter-lg py-gutter-sm text-on-surface-variant text-right"><span className="font-label text-label-md">Total</span></th>
+                                          </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-border-outline-variant">
+                                          {recentTransactions.map(tx => (
+                                            <tr key={tx.id} className="hover:bg-surface-container-low transition-colors duration-state-change">
+                                              <td className="px-gutter-lg py-gutter-md"><span className="font-mono text-mono-md text-on-surface">{tx.id}</span></td>
+                                <td className="px-gutter-lg py-gutter-md"><span className="font-body text-body-md text-on-surface-variant tabular-nums">{tx.time}</span></td>
+                                <td className="px-gutter-lg py-gutter-md"><span className="font-body text-body-md text-on-surface">{tx.item}</span></td>
+                                <td className="px-gutter-lg py-gutter-md"><span className={`inline-flex items-center px-gutter-sm py-gutter-xs rounded-full font-label text-label-md ${tx.method === 'Tunai' ? 'bg-success-container text-on-success-container' : tx.method === 'QRIS' ? 'bg-info-container text-on-info-container' : 'bg-warning-container text-on-warning-container'}`}>{tx.method}</span></td>
+                                <td className="px-gutter-lg py-gutter-md text-right"><span className="font-label text-label-lg text-on-surface tabular-nums">{formatCurrency(tx.total)}</span></td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
             <div className="p-gutter-xl flex-col items-center justify-center text-center gap-gutter-sm">
               <div className="w-12 h-12 rounded-full bg-surface-container-low flex items-center justify-center text-outline"><span className="material-symbols-outlined text-[24px]" aria-hidden="true">point_of_sale</span></div>
               <h4 className="font-title text-title-md text-on-surface">Belum ada transaksi pada shift ini</h4>
@@ -246,8 +240,25 @@ export function CashierDashboard({ operatorName, greetingName, role }: CashierDa
             <span className="font-body text-body-sm">{branch} • {active?.slot ?? 'Belum ditetapkan'}</span>
             
           </footer>
-        </section>
-      </main>
+                    </section>
+                  )}
+
+                  {isOther && (
+                    <section aria-label="Transaksi Shift Operator Lain" className="bg-surface-lowest border border-border-outline-variant rounded-md shadow-sm flex flex-col">
+                      <header className="p-gutter-lg border-b border-border-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+                        <div className="flex flex-col gap-gutter-xs">
+                          <h3 className="font-title text-title-lg text-on-surface">Transaksi Terbaru</h3>
+                          <p className="font-body text-body-sm text-on-surface-variant">Transaksi milik operator lain</p>
+                        </div>
+                      </header>
+                      <div className="p-gutter-xl flex-col items-center justify-center text-center gap-gutter-sm">
+                        <div className="w-12 h-12 rounded-full bg-surface-container-low flex items-center justify-center text-outline"><span className="material-symbols-outlined text-[24px]" aria-hidden="true">lock_person</span></div>
+                        <h4 className="font-title text-title-md text-on-surface">Transaksi tidak ditampilkan</h4>
+                        <p className="font-body text-body-sm text-on-surface-variant max-w-sm">Shift ini milik operator lain. Kasir hanya dapat melihat transaksi shift milik sendiri.</p>
+                      </div>
+                    </section>
+                  )}
+                </main>
 
       <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-lowest border-t border-border-outline-variant p-gutter-sm px-gutter-md flex items-center justify-between gap-gutter-md">
         <div className="flex flex-col">

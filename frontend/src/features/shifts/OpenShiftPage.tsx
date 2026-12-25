@@ -172,7 +172,7 @@ export function OpenShiftPage() {
 
   return (
     <div>
-      <Header title={kind === 'own' ? 'Shift Aktif' : 'Buka Shift'} shiftStatus={kind === 'own' ? 'active' : kind === 'other' ? 'other' : 'inactive'} onMenuToggle={toggleDrawer} />
+      <Header title={kind === 'own' ? 'Shift Aktif' : 'Buka Shift'} onMenuToggle={toggleDrawer} />
       <main className="p-gutter-lg flex flex-col gap-gutter-md max-w-2xl">
         {result && (
           <Alert

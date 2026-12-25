@@ -52,7 +52,15 @@ function submit(value = newPassword, repeat = value, label = current, previous =
 }
 
 it('rejects invalid values without sending secrets', () => {
-  const fetch = vi.fn()
+  const fetch = vi.fn(async (url: string) => {
+    if (String(url).endsWith('/api/state')) {
+      return Response.json({ ok: true, shift_state: 'none', active: null, busy: false, branch: 'PLAJU', role: 'kasir', stock: 0, history: [], active_shift_report: null, report: { count: 0, total: 0, tunai: 0, qr: 0, items: {}, recent_transactions: [] } })
+    }
+    if (String(url).includes('/api/password')) {
+      return Response.json({ error: 'password endpoint must not be called' }, { status: 500 })
+    }
+    return Response.json({})
+  })
   vi.stubGlobal('fetch', fetch)
   shell()
   fireEvent.click(button(change))
@@ -66,7 +74,9 @@ it('rejects invalid values without sending secrets', () => {
   expect(screen.getByRole('alert')).toHaveTextContent('berbeda')
   submit(newPassword, 'lain')
   expect(screen.getByRole('alert')).toHaveTextContent('tidak cocok')
-  expect(fetch).not.toHaveBeenCalled()
+  // F-02: the app shell also reads /api/state for the shift badge; only
+  // password endpoints count as secret submissions.
+  expect(fetch.mock.calls.filter(([url]) => String(url).includes('/api/password'))).toHaveLength(0)
 })
 
 async function accounts(status = 200) {
@@ -79,8 +89,16 @@ async function accounts(status = 200) {
       { user: 'rani', role: 'owner', is_active: 1 },
       { user: 'budi', role: 'kasir', is_active: 1 },
     ] })
-    mutation(path, init)
-    return Response.json(status === 200 ? { ok: true } : { error: oldPassword }, { status })
+    // F-02: the shell's shift badge reads /api/state; keep it out of the
+    // password mutation count.
+    if (path.endsWith('/api/state')) {
+      return Response.json({ ok: true, shift_state: 'none', active: null, busy: false, branch: 'PLAJU', role: 'owner', stock: 0, history: [], active_shift_report: null, report: { count: 0, total: 0, tunai: 0, qr: 0, items: {}, recent_transactions: [] } })
+    }
+    if (path.endsWith('/api/password-change') || path.endsWith('/api/password-reset')) {
+      mutation(path, init)
+      return Response.json(status === 200 ? { ok: true } : { error: oldPassword }, { status })
+    }
+    return Response.json({})
   })
   await validateSession()
   window.history.replaceState({}, '', '/owner/accounts')

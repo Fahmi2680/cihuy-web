@@ -26,7 +26,7 @@ def _utc_bounds(field, text):
         raise ValueError('Periode atau tanggal tidak valid') from None
 
 
-def sales_report(d, filters, *, seller=None):
+def sales_report(d, filters, *, seller=None, close=True):
     """Amounts use historical sale_item subtotals; cash = total - qr_amount.
 
     This keeps cash tenders (cash_amount, which may include change) out of
@@ -65,7 +65,10 @@ def sales_report(d, filters, *, seller=None):
             'SELECT s.id,s.duty_id shift_id,s.seller,'
             "strftime('%Y-%m-%dT%H:%M:%SZ',s.created) created,s.payment_method,s.cash_amount,s.qr_amount,"
             'coalesce((SELECT sum(i.subtotal) FROM sale_item i WHERE i.sale_id=s.id), '
-            's.cash_amount+s.qr_amount) total FROM sale s' + scope +
+            's.cash_amount+s.qr_amount) total,'
+            "coalesce((SELECT group_concat(coalesce(i.historical_name,c.name) || ' x' || i.quantity, '; ') "
+            "FROM sale_item i JOIN catalog c ON c.id=i.catalog_id WHERE i.sale_id=s.id), '-') items "
+            'FROM sale s' + scope +
             ' ORDER BY s.created DESC,s.rowid DESC LIMIT 10', params)
         items = d.execute(
             'SELECT coalesce(i.historical_name,c.name),sum(i.quantity) FROM sale s '
@@ -84,7 +87,8 @@ def sales_report(d, filters, *, seller=None):
             recent_transactions=[dict(x) for x in rows],
         )
     finally:
-        d.close()
+        if close:
+            d.close()
 
 
 def dashboard_state(d, ctx):
@@ -100,6 +104,13 @@ def dashboard_state(d, ctx):
             'FROM summary WHERE branch_id=? AND closed IS NOT NULL' + ('' if owner else ' AND user=?') +
             ' ORDER BY id DESC LIMIT 30',
             (BRANCH,) if owner else (BRANCH, ctx['user']))
+        active_report = None
+        if active and (owner or state == 'own'):
+            active_report = sales_report(
+                d, {'shift_id': active['id']},
+                seller=None if owner else ctx['user'],
+                close=False,
+            )
         return dict(
             branch=BRANCH,
             stock=stock(d),
@@ -111,6 +122,7 @@ def dashboard_state(d, ctx):
             business_date=today,
             history=[dict(x) for x in history],
             discrepancy_count=(d.execute("select count(*) from stock_discrepancy where check_status='pending'").fetchone()[0] if owner else None),
+            active_shift_report=active_report,
             report=sales_report(d, {'date': today}, seller=None if owner else ctx['user']),
         )
     finally:
