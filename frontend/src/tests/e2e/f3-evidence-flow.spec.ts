@@ -394,7 +394,9 @@ test.describe("SCR-O-08 Inventori (owner)", () => {
       }),
     ).toBeVisible();
     await page.getByRole("tab", { name: /Riwayat Mutasi/ }).click();
-    await expect(page.getByText("Riwayat Mutasi Stok")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Riwayat Mutasi Stok", exact: true }),
+    ).toBeVisible();
     await expect(cell(page, "Stok awal")).toBeVisible();
     await expect(cell(page, "77")).toBeVisible();
     await expect(cell(page, "Masuk")).toBeVisible();
@@ -450,7 +452,9 @@ test.describe("SCR-K-20 Selisih pending (owner)", () => {
       }),
     ).toBeVisible();
     await page.getByRole("tab", { name: /Selisih Stok/ }).click();
-    await expect(page.getByText("Temuan Selisih Stok")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /^Temuan Selisih Stok/ }),
+    ).toBeVisible();
     const pendingRow = page.getByRole("row", { name: /136 133 -3/ });
     await expect(pendingRow).toBeVisible();
     await expect(pendingRow).toContainText("Menunggu");
@@ -459,7 +463,7 @@ test.describe("SCR-K-20 Selisih pending (owner)", () => {
       "stitch",
       "k20-pending-list-1440",
       page
-        .getByText("Temuan Selisih Stok")
+        .getByRole("heading", { name: /^Temuan Selisih Stok/ })
         .locator("xpath=ancestor::section[1]"),
     );
     test.info().annotations.push({

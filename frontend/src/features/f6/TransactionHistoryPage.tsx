@@ -395,8 +395,9 @@ export function TransactionHistoryPage() {
                     </td>
                     <td className="p-gutter-sm">
                       <Link
-                        to={`/transactions/${encodeURIComponent(item.sale_id)}?returnTo=${encodeURIComponent(`/history${location.search}`)}`}
-                      >
+                                              to={`/transactions/${encodeURIComponent(item.sale_id)}?returnTo=${encodeURIComponent(`/history${location.search}`)}`}
+                                              className="inline-flex items-center min-h-[24px]"
+                                            >
                         <Button variant="secondary" size="sm">
                           Detail
                         </Button>

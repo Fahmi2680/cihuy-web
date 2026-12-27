@@ -10,8 +10,16 @@ test.describe('BB-12 riwayat transaksi', () => {
     await expect(table.locator('tbody tr').first()).toBeVisible()
 
     await page.getByRole('combobox').first().selectOption('Tunai')
+    const filterResponse = page.waitForResponse((response) => {
+      if (response.request().method() !== 'POST') return false
+      if (!response.url().endsWith('/history')) return false
+      return /"payment_method"\s*:\s*"tunai"/i.test(response.request().postData() ?? '')
+    })
     await page.getByRole('button', { name: 'Terapkan filter' }).click()
+    const response = await filterResponse
+    expect(response.ok()).toBeTruthy()
     await expect(table.locator('tbody tr').first()).toBeVisible()
+    await expect(table.locator('tbody tr').first()).toContainText('Tunai')
     const rows = table.locator('tbody tr')
     const count = await rows.count()
     expect(count).toBeGreaterThan(0)
@@ -19,9 +27,18 @@ test.describe('BB-12 riwayat transaksi', () => {
       expect((await rows.nth(index).innerText()).toLowerCase()).toContain('tunai')
     }
     const first = (await rows.first().innerText()).trim()
+    const nextPageResponse = page.waitForResponse((response) => {
+      if (response.request().method() !== 'POST') return false
+      if (!response.url().endsWith('/history')) return false
+      return /"offset"\s*:\s*20([,}])?/i.test(response.request().postData() ?? '')
+    })
     await page.getByRole('button', { name: 'Berikutnya' }).click()
-    await expect(table.locator('tbody tr').first()).toBeVisible()
-    const second = (await rows.first().innerText()).trim()
+    await nextPageResponse
+    await expect(page.getByText(/Halaman 2 dari \d+/)).toBeVisible()
+    const tableAfter = page.locator('table').filter({ has: page.locator('th', { hasText: /ID|Referensi|Transaksi/ }) }).first()
+    const rowsAfter = tableAfter.locator('tbody tr')
+    await expect(rowsAfter.first()).toBeVisible()
+    const second = (await rowsAfter.first().innerText()).trim()
     expect(second).not.toBe(first)
     await evidence(page, 'BB-12-001', ['BEFORE', 'AFTER'])
     console.log(`BB-12 rows=${count} first=${first.slice(0, 200)}`)

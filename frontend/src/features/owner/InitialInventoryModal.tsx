@@ -51,7 +51,7 @@ export function InitialInventoryModal({ initial, onClose, onSuccess }: Props) {
 
   function validate(): boolean {
     if (initial.products.length === 0) {
-      setError('Tidak ada produk independent aktif untuk dicatat.')
+      setError('Tidak ada produk Stok Mandiri aktif untuk dicatat.')
       return false
     }
     if (reason.trim().length > 200) {
@@ -171,7 +171,7 @@ export function InitialInventoryModal({ initial, onClose, onSuccess }: Props) {
             tidak membuat kiriman atau penjualan.
           </p>
           {initial.products.length === 0 ? (
-            <p className="text-body-sm text-error">Tidak ada produk independent aktif untuk dicatat.</p>
+            <p className="text-body-sm text-error">Tidak ada produk Stok Mandiri aktif untuk dicatat.</p>
           ) : (
             <div className="flex flex-col gap-gutter-sm">
               {initial.products.map((product) => {

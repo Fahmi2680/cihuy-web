@@ -742,7 +742,10 @@ export function OwnerCorrectionsPage() {
                 ) : (
                   <>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-body-sm">
+                  <table
+                    className="w-full min-w-[640px] text-body-sm"
+                    data-testid="correction-items-table"
+                  >
                     <thead>
                       <tr className="text-left font-label text-label-md text-on-surface-variant">
                         <th className="py-gutter-xs">Produk</th>

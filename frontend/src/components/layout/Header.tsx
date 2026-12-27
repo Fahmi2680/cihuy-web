@@ -71,7 +71,12 @@ export function Header({
           </span>
         </button>
         <div className="flex flex-col min-w-0">
-          <h1 className="font-title text-title-md sm:text-title-lg text-on-surface truncate max-w-full min-w-0" title={title}>{title}</h1>
+          <h1
+                      className="font-title text-title-md sm:text-title-lg text-on-surface max-w-full min-w-0 break-words"
+                      title={title}
+                    >
+                      {title}
+                    </h1>
           {subtitle && <p className="font-body text-body-sm text-on-surface-variant tabular-nums truncate">{subtitle}</p>}
         </div>
       </div>

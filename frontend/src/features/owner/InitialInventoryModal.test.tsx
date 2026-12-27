@@ -44,7 +44,24 @@ describe('InitialInventoryModal', () => {
     expect(screen.getByRole('button', { name: 'Simpan Saldo Awal' })).toBeInTheDocument()
   })
 
-  it('rejects negative and fractional input before review', () => {
+  it('uses the Indonesian label when no independent products are available', () => {
+    render(
+      <InitialInventoryModal
+        initial={status({ products: [], eligible: false })}
+        onClose={() => {}}
+        onSuccess={() => {}}
+      />,
+    )
+    expect(
+      screen.getByText(/Tidak ada produk Stok Mandiri aktif untuk dicatat\./),
+    ).toBeInTheDocument()
+    expect(
+      (screen.getByRole('button', { name: 'Simpan Saldo Awal' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true)
+  })
+
+  it("rejects negative and fractional input before review", () => {
     render(<InitialInventoryModal initial={status()} onClose={() => {}} onSuccess={() => {}} />)
     const input = screen.getByTestId('initial-qty-5')
     for (const bad of ['-1', '1.5', 'abc', '1000001']) {

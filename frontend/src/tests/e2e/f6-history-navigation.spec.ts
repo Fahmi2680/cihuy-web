@@ -37,6 +37,9 @@ async function preparePage2(page: Page, operator: string): Promise<string> {
   await page.getByLabel('Status').selectOption('aktif')
   await page.getByRole('button', { name: 'Terapkan filter' }).click()
   await expect(page.getByText(/^25 transaksi$/)).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Berikutnya' }),
+  ).toBeEnabled()
   const firstOnPage1 = (
     await page
       .getByRole('row')
@@ -44,9 +47,17 @@ async function preparePage2(page: Page, operator: string): Promise<string> {
       .first()
       .innerText()
   ).trim()
+  const page2Response = page.waitForResponse(
+    (r) =>
+      r.request().method() === 'POST' &&
+      new URL(r.url()).pathname === '/api/history' &&
+      (r.request().postData()?.includes('"offset":20') ?? false),
+  )
   await page.getByRole('button', { name: 'Berikutnya' }).click()
+  const response = await page2Response
+  expect(response.ok()).toBeTruthy()
   const firstRow = page.getByRole('row').filter({ hasText: 'F6NAV-' }).first()
-  await expect(firstRow).not.toHaveText(firstOnPage1)
+  await expect(firstRow).not.toHaveText(firstOnPage1, { timeout: 20_000 })
   return firstOnPage1
 }
 

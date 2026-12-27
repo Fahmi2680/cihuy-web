@@ -93,7 +93,7 @@ test.describe('F5 owner discrepancy actions', () => {
 
     const row = page.locator('tr', { hasText: 'Uji UI #100' }).filter({ hasText: 'Menunggu' })
     await expect(row).toHaveCount(1)
-    await row.getByRole('button', { name: 'Approve' }).click()
+    await row.getByRole('button', { name: 'Setujui' }).click()
     const dialog = page.getByRole('dialog', { name: 'Detail selisih stok' })
     await expect(dialog).toBeVisible()
     await dialog.locator('textarea').fill('Disetujui lewat UI')
@@ -108,7 +108,7 @@ test.describe('F5 owner discrepancy actions', () => {
     expect(await dbScalar(control, 'select count(*) from stock_discrepancy_event where discrepancy_id=(select id from stock_discrepancy where catalog_id=100 and case_version=1)')).toBe('1')
   })
 
-  test('owner rejects to recount_required and recounts without stock adjustment', async ({ page, control }) => {
+  test('owner rejects to perlu hitung ulang and recounts without stock adjustment', async ({ page, control }) => {
     await seedF5(control)
     await login(page, 'owner')
         await page.goto('/owner/inventory')
@@ -117,22 +117,22 @@ test.describe('F5 owner discrepancy actions', () => {
 
     const pending = page.locator('tr', { hasText: 'Uji UI #101' }).filter({ hasText: 'Menunggu' })
     await expect(pending).toHaveCount(1)
-    await pending.getByRole('button', { name: 'Reject' }).click()
+    await pending.getByRole('button', { name: 'Tolak' }).click()
     let dialog = page.getByRole('dialog', { name: 'Detail selisih stok' })
     await expect(dialog).toBeVisible()
     await dialog.locator('textarea').fill('Rusak, perlu hitung ulang')
     await dialog.getByRole('button', { name: 'Tolak & minta recount' }).click()
-    await expect(page.getByText(/ditolak; status berubah menjadi recount_required/)).toBeVisible()
+    await expect(page.getByText(/ditolak; status berubah menjadi Perlu hitung ulang/)).toBeVisible()
 
     const recountRow = page.locator('tr', { hasText: 'Uji UI #101' }).filter({ hasText: 'Perlu hitung ulang' })
     await expect(recountRow).toHaveCount(1)
-    await recountRow.getByRole('button', { name: 'Recount' }).click()
+    await recountRow.getByRole('button', { name: 'Hitung ulang' }).click()
     dialog = page.getByRole('dialog', { name: 'Detail selisih stok' })
     await expect(dialog).toBeVisible()
     await dialog.locator('input[type=number]').fill('100')
     await dialog.getByLabel(/Catatan \(opsional\)/i).fill('Fisik kembali 100')
     await dialog.getByRole('button', { name: 'Simpan hitung ulang' }).click()
-    await expect(page.getByText(/Recount disimpan/)).toBeVisible()
+    await expect(page.getByText(/Hitung ulang disimpan/)).toBeVisible()
     await expect(page.locator('tr', { hasText: 'Uji UI #101' }).filter({ hasText: 'Reconciled tanpa penyesuaian' })).toHaveCount(1)
 
     expect(await dbScalar(control, "select check_status from stock_discrepancy where catalog_id=101 and case_version=2")).toBe('reconciled_without_adjustment')
@@ -149,7 +149,7 @@ test.describe('F5 owner discrepancy actions', () => {
 
     const row = page.locator('tr', { hasText: 'Uji UI #102' }).filter({ hasText: 'Menunggu' })
     await expect(row).toHaveCount(1)
-    await row.getByRole('button', { name: 'Approve' }).click()
+    await row.getByRole('button', { name: 'Setujui' }).click()
     const dialog = page.getByRole('dialog', { name: 'Detail selisih stok' })
     await expect(dialog).toBeVisible()
     await dialog.locator('textarea').fill('Stale UI')

@@ -80,10 +80,32 @@ describe('OwnerDashboard server-derived states', () => {
         total: 1, limit: 10, offset: 0, scope: 'owner',
       })
       renderDashboard()
-      await waitFor(() => expect(screen.getByText('Shift Aktif (Milik Owner)')).toBeInTheDocument())
-      expect(screen.getAllByText('Rp50.000').length).toBeGreaterThan(0)
-      await waitFor(() => expect(screen.getByText('TRX-0001')).toBeInTheDocument())
-    })
+            await screen.findByText('Shift Aktif (Milik Owner)')
+            expect(screen.getAllByText('Rp50.000').length).toBeGreaterThan(0)
+            await screen.findByText('TRX-0001')
+            expect(
+              screen.getByRole('region', { name: 'Metrik Utama Bisnis' }).querySelectorAll('article'),
+            ).toHaveLength(6)
+          })
+
+          it('renders six skeleton cards while owner state is loading', async () => {
+            mockedGetState.mockImplementation(() => new Promise<never>(() => {}))
+            const { container } = renderDashboard()
+            const grid = container.querySelector('.grid') as HTMLElement | null
+            await waitFor(() => expect(grid).not.toBeNull())
+            if (!grid) throw new Error('Grid loading tidak terrender')
+            expect(grid.children).toHaveLength(6)
+            for (const child of Array.from(grid.children)) {
+              expect(child.querySelector('.animate-pulse')).not.toBeNull()
+            }
+          })
+
+          it('shows the owner state error instead of a metric grid', async () => {
+            mockedGetState.mockRejectedValue(new Error('fixture failure'))
+            renderDashboard()
+            await screen.findByText(/Gagal memuat data owner/)
+            expect(screen.queryByRole('region', { name: 'Metrik Utama Bisnis' })).toBeNull()
+          })
 
     it('renders another operator active shift while preserving management access', async () => {
       mockedGetState.mockResolvedValue({

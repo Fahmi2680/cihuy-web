@@ -37,7 +37,7 @@ describe('ReportChartsSection', () => {
     expect(screen.getByRole('img', { name: /Tren penjualan per jam/i })).toBeInTheDocument()
     expect(screen.getByRole('img', { name: /Perbandingan penjualan bruto dan net/i })).toBeInTheDocument()
     const paymentChart = screen.getByRole('img', { name: /Komposisi pembayaran tunai dan QRIS/i })
-    expect(paymentChart).toHaveClass('h-52', 'w-52')
+    expect(paymentChart).toHaveClass('aspect-square', 'shrink-0', 'w-[clamp(220px,55%,320px)]')
     expect(paymentChart.parentElement).toHaveClass('min-h-[220px]', 'flex-1')
     expect(screen.getByRole('img', { name: /Produk terlaris/i })).toBeInTheDocument()
     expect(screen.getByRole('img', { name: /Jumlah transaksi per bucket waktu/i })).toBeInTheDocument()

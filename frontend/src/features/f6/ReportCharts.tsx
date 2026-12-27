@@ -171,7 +171,12 @@ function PaymentDonut({ tunai, qr }: { tunai: number; qr: number }) {
   const qrLength = total > 0 ? (qris / total) * circumference : 0
   return (
     <div className="flex min-h-[220px] min-w-0 flex-1 flex-col items-center justify-center gap-gutter-sm sm:flex-row sm:items-center sm:justify-center">
-      <svg viewBox="0 0 180 180" className="h-52 w-52 shrink-0" role="img" aria-label="Komposisi pembayaran tunai dan QRIS">
+      <svg
+        viewBox="0 0 180 180"
+        className="aspect-square h-auto w-[clamp(220px,55%,320px)] shrink-0"
+        role="img"
+        aria-label="Komposisi pembayaran tunai dan QRIS"
+      >
         <circle cx="90" cy="90" r={radius} fill="none" stroke="#E4E4E7" strokeWidth={stroke} />
         {total > 0 && (
           <>

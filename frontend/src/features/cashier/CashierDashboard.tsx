@@ -56,15 +56,13 @@ export function CashierDashboard({ operatorName, greetingName, role }: CashierDa
   const { status, state, error, refresh } = useShiftStatus()
   const greeting = `Selamat datang, ${greetingName?.trim() ? greetingName : operatorName}!`
   const [branch, setBranch] = useState('Cabang Plaju')
-  const [systemStock, setSystemStock] = useState<number | null>(null)
-  const [active, setActive] = useState<{ id: number; slot: string; user: string } | null>(null)
-  const [recentTransactions, setRecentTransactions] = useState<Tx[]>([])
+    const [systemStock, setSystemStock] = useState<number | null>(null)
+    const [recentTransactions, setRecentTransactions] = useState<Tx[]>([])
 
   useEffect(() => {
     if (!state) return
     setBranch(state.branch || 'Cabang Plaju')
     setSystemStock(state.stock ?? null)
-    setActive(state.active ?? null)
     const report = state.active_shift_report
     if (status === 'own' && report) {
       setRecentTransactions(report.recent_transactions.map(mapTx))
@@ -120,7 +118,7 @@ export function CashierDashboard({ operatorName, greetingName, role }: CashierDa
           <section id="k2-own-shift-banner" className="bg-surface-lowest border border-border-outline-variant rounded-md p-gutter-lg shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-gutter-lg">
             <div className="flex flex-col gap-gutter-xs">
               <div className="flex flex-wrap items-center gap-gutter-sm">
-                <h2 className="font-headline text-headline-md text-on-surface">Shift {active?.slot ?? 'Belum ditetapkan'}</h2>
+                <h2 className="font-headline text-headline-md text-on-surface">Shift {state.active?.slot ?? 'Belum ditetapkan'}</h2>
                 <StatusBadge variant="success">Aktif (Milik Anda)</StatusBadge>
               </div>
               <p className="font-body text-body-md text-on-surface-variant tabular-nums text-balance min-w-0">
@@ -156,7 +154,7 @@ export function CashierDashboard({ operatorName, greetingName, role }: CashierDa
                   <StatusBadge variant="info">Operator Lain</StatusBadge>
                 </div>
                 <p className="font-body text-body-md text-on-surface-variant">
-                  Shift sedang dijalankan oleh <span className="font-medium text-on-surface">{active?.user ?? 'Operator lain'}</span>. Anda tidak dapat mencatat penjualan, menerima stok, atau menutup shift milik kasir lain.
+                  Shift sedang dijalankan oleh <span className="font-medium text-on-surface">{state.active?.user ?? 'Operator lain'}</span>. Anda tidak dapat mencatat penjualan, menerima stok, atau menutup shift milik kasir lain.
                 </p>
               </div>
             </div>
@@ -189,7 +187,7 @@ export function CashierDashboard({ operatorName, greetingName, role }: CashierDa
 
         {isOwn && activeReport && (
                   <section aria-label="Ringkasan Shift Aktif" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md">
-                                      <SummaryCard label="Penjualan Shift Aktif" value={formatCurrency(activeReport.total)} icon="payments" subtext={`Shift ${active?.slot ?? ''} • ${active?.user ?? operatorName}`} />
+                                      <SummaryCard label="Penjualan Shift Aktif" value={formatCurrency(activeReport.total)} icon="payments" subtext={`Shift ${state.active?.slot ?? ''} • ${state.active?.user ?? operatorName}`} />
                                       <SummaryCard label="Pendapatan Tunai Shift Aktif" value={formatCurrency(activeReport.tunai)} icon="universal_currency_alt" subtext="Tunai dari transaksi shift aktif" />
                                       <SummaryCard label="Pendapatan QRIS Shift Aktif" value={formatCurrency(activeReport.qr)} icon="qr_code_2" subtext="QRIS dari transaksi shift aktif" />
                                       <SummaryCard label="Jumlah Transaksi Shift Aktif" value={`${activeReport.count} transaksi`} icon="receipt_long" subtext="Transaksi pada shift aktif" />
@@ -237,7 +235,7 @@ export function CashierDashboard({ operatorName, greetingName, role }: CashierDa
             </div>
           )}
           <footer className="px-gutter-lg py-gutter-sm border-t border-border-outline-variant flex items-center justify-between text-outline">
-            <span className="font-body text-body-sm">{branch} • {active?.slot ?? 'Belum ditetapkan'}</span>
+            <span className="font-body text-body-sm">{branch} • {state.active?.slot ?? 'Belum ditetapkan'}</span>
             
           </footer>
                     </section>
@@ -262,7 +260,7 @@ export function CashierDashboard({ operatorName, greetingName, role }: CashierDa
 
       <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-lowest border-t border-border-outline-variant p-gutter-sm px-gutter-md flex items-center justify-between gap-gutter-md">
         <div className="flex flex-col">
-          <span className="font-label text-label-md text-on-surface-variant">Shift {active?.slot ?? 'Belum ditetapkan'} • {systemStock === null ? '-' : systemStock} buah</span>
+          <span className="font-label text-label-md text-on-surface-variant">Shift {state.active?.slot ?? 'Belum ditetapkan'} • {systemStock === null ? '-' : systemStock} buah</span>
           <span className="font-label text-label-lg text-on-surface tabular-nums">{totalSales === null ? '-' : formatCurrency(totalSales)}</span>
         </div>
         <Button type="button" variant="primary" onClick={() => navigate('/pos')}>
