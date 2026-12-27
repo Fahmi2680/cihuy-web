@@ -303,4 +303,167 @@ test.describe(`P2-C inventory ${PHASE}`, () => {
     await expect(page).toHaveURL((url) => url.pathname === '/dashboard')
     await expect(page.getByRole('heading', { name: 'Inventori & Mutasi Stok' })).toHaveCount(0)
   })
+
+  test('mutasi: error halaman lama tidak muncul di sesi baru', async ({ page, control }) => {
+    test.skip(PHASE === 'before', 'baseline belum punya guard request')
+    await seedInventoryFixture(control)
+    await login(page, 'owner')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/owner/inventory')
+    await page.getByRole('tab', { name: /Riwayat Mutasi/ }).click()
+    const table = mutationTable(page)
+    await expect(table.locator('tbody tr')).toHaveCount(50)
+
+    let releaseOldPage = () => {}
+    const oldGate = new Promise<void>((resolve) => {
+      releaseOldPage = resolve
+    })
+    let resolveOldRequestStarted = () => {}
+    const oldRequestStarted = new Promise<void>((resolve) => {
+      resolveOldRequestStarted = resolve
+    })
+    let gated = false
+    await page.route('**/api/stock-movement', async (route) => {
+      let body: { offset?: number } = {}
+      try {
+        body = JSON.parse(route.request().postData() ?? '{}') as { offset?: number }
+      } catch {
+        body = {}
+      }
+      if (body.offset === 50 && !gated) {
+        gated = true
+        resolveOldRequestStarted()
+        await oldGate
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: false, error: 'Gagal memuat mutasi lama' }),
+        })
+        return
+      }
+      await route.continue()
+    })
+
+    await page.getByRole('button', { name: /Muat Lebih Banyak/i }).click()
+    await oldRequestStarted
+    await expect(page.getByText(/Memuat mutasi tambahan/i)).toBeVisible()
+
+    const newFirstPage = page.waitForResponse((res) =>
+      res.request().method() === 'POST' &&
+      new URL(res.url()).pathname === '/api/stock-movement' &&
+      JSON.parse(res.request().postData() ?? '{}').offset === 0 &&
+      res.ok(),
+    )
+
+    await page.getByRole('tab', { name: /Selisih Stok/ }).click()
+    await page.getByRole('tab', { name: /Riwayat Mutasi/ }).click()
+    await newFirstPage
+    await expect(table.locator('tbody tr')).toHaveCount(50)
+    await expect(table.locator('tbody tr td:first-child').first()).toHaveText('61')
+
+    releaseOldPage()
+    const oldError = page.waitForResponse((res) =>
+      res.request().method() === 'POST' &&
+      new URL(res.url()).pathname === '/api/stock-movement' &&
+      JSON.parse(res.request().postData() ?? '{}').offset === 50 &&
+      res.status() === 500,
+    )
+    await oldError
+    await expect(table.locator('tbody tr')).toHaveCount(50)
+    await expect(page.getByText(/Gagal memuat mutasi tambahan/i)).toHaveCount(0)
+    await expect(page.getByText(/Gagal memuat mutasi lama/i)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Muat Lebih Banyak/i })).toBeEnabled()
+  })
+
+  test('mutasi: mutasi baru selama request lama tidak membuat duplikat', async ({
+    page,
+    control,
+  }) => {
+    test.skip(PHASE === 'before', 'baseline belum punya guard request')
+    await seedInventoryFixture(control)
+    await login(page, 'owner')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/owner/inventory')
+    await page.getByRole('tab', { name: /Riwayat Mutasi/ }).click()
+    const table = mutationTable(page)
+    await expect(table.locator('tbody tr')).toHaveCount(50)
+
+    let releaseOldPage = () => {}
+    const oldGate = new Promise<void>((resolve) => {
+      releaseOldPage = resolve
+    })
+    let resolveOldRequestStarted = () => {}
+    const oldRequestStarted = new Promise<void>((resolve) => {
+      resolveOldRequestStarted = resolve
+    })
+    let gated = false
+    await page.route('**/api/stock-movement', async (route) => {
+      let body: { offset?: number } = {}
+      try {
+        body = JSON.parse(route.request().postData() ?? '{}') as { offset?: number }
+      } catch {
+        body = {}
+      }
+      if (body.offset === 50 && !gated) {
+        gated = true
+        resolveOldRequestStarted()
+        await oldGate
+        await route.continue()
+        return
+      }
+      await route.continue()
+    })
+
+    await page.getByRole('button', { name: /Muat Lebih Banyak/i }).click()
+    await oldRequestStarted
+    await expect(page.getByText(/Memuat mutasi tambahan/i)).toBeVisible()
+
+    await control('db-query', {
+      sql: `
+        INSERT INTO stock_movement(
+          id, branch_id, catalog_id, type, quantity, time, actor, reference_id, reason
+        )
+        VALUES (
+          62, 'PLAJU', 5, 'masuk', 3,
+          strftime('%Y-%m-%d %H:%M:%S', '2026-12-20 00:00:00', '+61 hours'),
+          'fixture', 'P2C-062', 'Uji pagination mutasi 62'
+        )
+      `,
+    })
+
+    const newFirstPage = page.waitForResponse((res) =>
+      res.request().method() === 'POST' &&
+      new URL(res.url()).pathname === '/api/stock-movement' &&
+      JSON.parse(res.request().postData() ?? '{}').offset === 0 &&
+      res.ok(),
+    )
+
+    await page.getByRole('tab', { name: /Selisih Stok/ }).click()
+    await page.getByRole('tab', { name: /Riwayat Mutasi/ }).click()
+    await newFirstPage
+    await expect(table.locator('tbody tr')).toHaveCount(50)
+    await expect(table.locator('tbody tr td:first-child').first()).toHaveText('62')
+    const firstIds = (await table.locator('tbody tr td:first-child').allTextContents()).map(Number)
+    expect(firstIds).toEqual(Array.from({ length: 50 }, (_, index) => 62 - index))
+
+    releaseOldPage()
+    const oldResponse = page.waitForResponse((res) =>
+      res.request().method() === 'POST' &&
+      new URL(res.url()).pathname === '/api/stock-movement' &&
+      JSON.parse(res.request().postData() ?? '{}').offset === 50 &&
+      res.ok(),
+    )
+    await oldResponse
+    await expect(table.locator('tbody tr')).toHaveCount(50)
+    await expect(page.getByRole('button', { name: /Muat Lebih Banyak/i })).toBeEnabled()
+
+    await page.getByRole('button', { name: /Muat Lebih Banyak/i }).click()
+    await expect(table.locator('tbody tr')).toHaveCount(62)
+    const ids = (await table.locator('tbody tr td:first-child').allTextContents()).map(Number)
+    expect(new Set(ids).size).toBe(62)
+    expect(ids).toEqual(Array.from({ length: 62 }, (_, index) => 62 - index))
+    expect(ids).toContain(1)
+    expect(ids).toContain(62)
+    await expect(page.getByRole('button', { name: /Muat Lebih Banyak/i })).toHaveCount(0)
+  })
 })

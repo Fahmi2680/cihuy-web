@@ -1,6 +1,6 @@
 // F3-C: Inventori & mutasi stok + selisih (SCR-O-08) — Owner.
 // F5-01..03: detail selisih, book/projected/pending/safe, approve/reject/recount.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import {
   listStockMovements,
@@ -144,9 +144,13 @@ export function InventoryPage() {
   const [movementLoading, setMovementLoading] = useState(false);
   const [movementError, setMovementError] = useState<string | null>(null);
   const [movementHasMore, setMovementHasMore] = useState(true);
+  const movementRequestRef = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++movementRequestRef.current;
     setLoading(true);
+    setMovementLoading(false);
+    setMovementError(null);
     try {
       const [dash, mov, disc, inv] = await Promise.all([
         getState(),
@@ -154,12 +158,12 @@ export function InventoryPage() {
         listStockDiscrepancies(filter || undefined),
         listInventory(),
       ]);
+      if (requestId !== movementRequestRef.current) return;
       setState(dash);
       const loadedMovements = mov?.stock_movement ?? [];
       setMovements(loadedMovements);
       setMovementOffset(loadedMovements.length);
       setMovementHasMore(loadedMovements.length === MOVEMENT_PAGE_SIZE);
-      setMovementError(null);
       setDiscrepancies(disc?.discrepancies ?? []);
       setInventory(inv?.inventory ?? []);
       setInitialBalance(inv?.initial_balance ?? null);
@@ -169,19 +173,22 @@ export function InventoryPage() {
       setDiscLimit(typeof disc?.limit === "number" ? disc.limit : null);
       setError(null);
     } catch {
+      if (requestId !== movementRequestRef.current) return;
       setError("Gagal memuat inventori.");
     } finally {
-      setLoading(false);
+      if (requestId === movementRequestRef.current) setLoading(false);
     }
   }, [filter]);
 
   const loadMoreMovements = useCallback(async () => {
     if (movementLoading || !movementHasMore) return;
+    const requestId = ++movementRequestRef.current;
     setMovementLoading(true);
     setMovementError(null);
     try {
       const page = await listStockMovements(MOVEMENT_PAGE_SIZE, movementOffset);
       if (!page) throw new Error("Gagal memuat mutasi tambahan.");
+      if (requestId !== movementRequestRef.current) return;
       const items = page.stock_movement ?? [];
       setMovements((prev) => {
         const seen = new Set(prev.map((movement) => movement.id));
@@ -190,9 +197,10 @@ export function InventoryPage() {
       setMovementOffset((prev) => prev + items.length);
       setMovementHasMore(items.length === MOVEMENT_PAGE_SIZE);
     } catch {
+      if (requestId !== movementRequestRef.current) return;
       setMovementError("Gagal memuat mutasi tambahan. Coba kembali.");
     } finally {
-      setMovementLoading(false);
+      if (requestId === movementRequestRef.current) setMovementLoading(false);
     }
   }, [movementHasMore, movementLoading, movementOffset]);
 
@@ -231,6 +239,8 @@ export function InventoryPage() {
   const changeTab = (next: InventoryTab) => {
     setTab(next);
     closeDetail();
+    movementRequestRef.current += 1;
+    setMovementLoading(false);
     if (next === "mutasi") {
       setMovements([]);
       setMovementOffset(0);
